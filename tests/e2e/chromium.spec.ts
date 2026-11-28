@@ -910,10 +910,16 @@ test("minimal common controls expose labels, focus, disabled/error states, and d
   await expect(dialog).toHaveAccessibleDescription(
     "A token-styled modal with Escape handling and focus management.",
   )
-  expect(await dialog.evaluate((element) => element.contains(document.activeElement))).toBe(true)
+  // Base UI briefly focuses an inert guard when Tab crosses the modal boundary before its
+  // focusin handler returns focus inside. Wait for that transition rather than sampling it.
+  await expect
+    .poll(() => dialog.evaluate((element) => element.contains(document.activeElement)))
+    .toBe(true)
   for (let attempt = 0; attempt < 6; attempt += 1) {
     await page.keyboard.press("Tab")
-    expect(await dialog.evaluate((element) => element.contains(document.activeElement))).toBe(true)
+    await expect
+      .poll(() => dialog.evaluate((element) => element.contains(document.activeElement)))
+      .toBe(true)
   }
   await page.keyboard.press("Escape")
   await expect(dialog).toBeHidden()
