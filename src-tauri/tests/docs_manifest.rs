@@ -116,7 +116,7 @@ fn v3_database_upgrades_to_v4_and_preserves_registration() {
             row.get(0)
         })
         .expect("count migrations");
-    assert_eq!(migration_count, 4);
+    assert_eq!(migration_count, 5);
     let project_name: String = connection
         .query_row(
             "SELECT name FROM projects WHERE id = '11111111-1111-4111-8111-111111111111'",

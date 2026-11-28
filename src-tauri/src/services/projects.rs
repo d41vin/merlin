@@ -604,7 +604,10 @@ impl<'a> ProjectService<'a> {
             .join(project_id))
     }
 
-    fn ensure_project_store(&self, project_id: &str) -> Result<PathBuf, AppError> {
+    /// Ensures the deterministic Project Store skeleton exists and is confined to application
+    /// data. Callers must already have validated the project ID against a persisted project.
+    pub(crate) fn ensure_project_store(&self, project_id: &str) -> Result<PathBuf, AppError> {
+        validate_project_id(project_id)?;
         let data_directory = self.database.data_directory();
         let base = data_directory.join(PROJECT_STORE_DIRECTORY);
         std::fs::create_dir_all(&base)

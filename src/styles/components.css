@@ -379,6 +379,96 @@
   border-top: var(--border-width) solid var(--border-hairline);
 }
 
+.merlin-docs-backup {
+  display: grid;
+  gap: var(--panel-padding);
+  min-width: 0;
+  padding-top: var(--section-padding);
+  border-top: var(--border-width) solid var(--border-hairline);
+}
+
+.merlin-docs-backup-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--panel-padding);
+}
+
+.merlin-docs-backup-header .merlin-section-title {
+  margin: 0;
+}
+
+.merlin-backup-state {
+  padding: 1px 6px;
+  border: var(--border-width) solid var(--border-hairline);
+  border-radius: var(--radius-control);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: var(--tracking-metadata);
+  text-transform: uppercase;
+}
+
+.merlin-backup-state[data-state="current"] {
+  border-color: var(--success);
+  color: var(--success);
+}
+
+.merlin-backup-state[data-state="stale"] {
+  border-color: var(--warning);
+  color: var(--warning);
+}
+
+.merlin-backup-state[data-state="recovery_required"] {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.merlin-backup-state[data-state="unavailable"] {
+  border-color: var(--warning);
+  color: var(--warning);
+}
+
+.merlin-backup-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: var(--panel-padding);
+  margin: 0;
+}
+
+.merlin-backup-facts div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.merlin-backup-facts dt {
+  color: var(--text-tertiary);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: var(--tracking-metadata);
+  text-transform: uppercase;
+}
+
+.merlin-backup-facts dd {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: 12px;
+}
+
+.merlin-backup-location {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.merlin-backup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--panel-padding);
+}
+
 .merlin-docs-toolbar {
   display: flex;
   flex-wrap: wrap;

@@ -53,6 +53,10 @@ pub fn run() {
             commands::docs::docs_manifest_get,
             commands::docs::docs_manifest_scan,
             commands::docs::docs_document_read,
+            commands::docs::docs_backup_status,
+            commands::docs::docs_backup_enroll,
+            commands::docs::docs_backup_defer,
+            commands::docs::docs_backup_refresh,
         ])
         .run(tauri::generate_context!())
         .expect("Merlin encountered a fatal Tauri runtime error");

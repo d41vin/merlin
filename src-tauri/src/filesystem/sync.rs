@@ -307,7 +307,10 @@ impl<'a> SyncService<'a> {
         {
             return self.pause(operation);
         }
-        atomic_replace_same_directory(&operation.staging_path, &operation.destination_path)?;
+        crate::filesystem::atomic::replace_file(
+            &operation.staging_path,
+            &operation.destination_path,
+        )?;
         if interruption == Some(InterruptionPoint::AfterReplacement) {
             return Ok(report(
                 operation,
@@ -540,50 +543,4 @@ fn write_new_file(path: &Path, bytes: &[u8]) -> Result<(), AppError> {
     file.sync_all()
         .map_err(|error| AppError::io("flush an internal staging or snapshot file", &error))?;
     Ok(())
-}
-
-#[cfg(windows)]
-fn atomic_replace_same_directory(staging: &Path, destination: &Path) -> Result<(), AppError> {
-    use windows::core::PCWSTR;
-    use windows::Win32::Storage::FileSystem::{
-        MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
-    };
-
-    let staging_wide = wide_null(staging)?;
-    let destination_wide = wide_null(destination)?;
-    // SAFETY: both paths are NUL-terminated UTF-16 and live through the call. Both files are
-    // generated/validated in the destination directory, so this same-volume MoveFileExW replaces
-    // the destination atomically without a shell or an intermediate cross-volume copy.
-    unsafe {
-        MoveFileExW(
-            PCWSTR(staging_wide.as_ptr()),
-            PCWSTR(destination_wide.as_ptr()),
-            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
-        )
-    }
-    .map_err(|_| AppError::new(AppErrorCode::Io, "atomic same-directory replacement failed"))?;
-    Ok(())
-}
-
-#[cfg(not(windows))]
-fn atomic_replace_same_directory(staging: &Path, destination: &Path) -> Result<(), AppError> {
-    // std::fs::rename maps to rename(2) on supported Unix targets. Same-directory renaming replaces
-    // the destination atomically there. The Windows proof above uses MoveFileExW instead.
-    std::fs::rename(staging, destination)
-        .map_err(|error| AppError::io("atomically replace the destination", &error))
-}
-
-#[cfg(windows)]
-fn wide_null(path: &Path) -> Result<Vec<u16>, AppError> {
-    use std::os::windows::ffi::OsStrExt;
-
-    let mut wide: Vec<u16> = path.as_os_str().encode_wide().collect();
-    if wide.contains(&0) {
-        return Err(AppError::new(
-            AppErrorCode::PathUnavailable,
-            "filesystem path contains an interior NUL",
-        ));
-    }
-    wide.push(0);
-    Ok(wide)
 }

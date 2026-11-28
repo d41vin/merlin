@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import path from "node:path"
 
 import AxeBuilder from "@axe-core/playwright"
@@ -531,7 +531,7 @@ test("project registration and docs-root confirmation persist through a native r
     await expect(createDialog).toBeHidden()
     await expect(session.page.getByRole("button", { name: /WebView2 project/ })).toBeVisible()
     const detail = session.page.getByRole("region", { name: "Project registration" })
-    await expect(detail.getByText(/Merlin Project Store/)).toBeVisible()
+    await expect(detail.getByText("Merlin Project Store · Available")).toBeVisible()
     const projectsAccessibility = await new AxeBuilder({ page: session.page })
       .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
       .analyze()
@@ -556,6 +556,48 @@ test("project registration and docs-root confirmation persist through a native r
     await expect(docsDialog).toBeHidden()
     await expect(session.page.getByText("Docs root confirmed.")).toBeVisible()
     await expect(detail.getByText(/docs · Available/)).toBeVisible()
+
+    const backupPanel = session.page.getByRole("region", { name: "Docs backup" })
+    await expect(backupPanel.getByText("No backup yet")).toBeVisible()
+    await backupPanel.getByRole("button", { name: "Create backup" }).click()
+    const backupDialog = session.page.getByRole("dialog", {
+      name: "Create Project Store backup?",
+    })
+    await backupDialog.getByRole("button", { name: "Create backup" }).click()
+    await expect(backupDialog).toBeHidden()
+    await expect(backupPanel.getByText("Backup current")).toBeVisible()
+    await expect(backupPanel.getByText(/Project Store backup created\./)).toBeVisible()
+
+    const projects = await invokeNative<{ id: string; name: string }[]>(
+      session.page,
+      "projects_list",
+    )
+    const projectId = projects.find((project) => project.name === "WebView2 project")?.id
+    if (!projectId) throw new Error("WebView2 project ID is unavailable")
+    const backupGuide = path.join(
+      process.cwd(),
+      "test-results",
+      "webview2",
+      "data",
+      "project-store",
+      projectId,
+      "docs",
+      "guide.md",
+    )
+    await expect.poll(() => existsSync(backupGuide)).toBe(true)
+    expect(readFileSync(backupGuide, "utf8")).toBe(guideSource)
+    expect(existsSync(path.join(path.dirname(backupGuide), "asset.bin"))).toBe(true)
+    expect(existsSync(path.join(path.dirname(backupGuide), ".git", "config"))).toBe(false)
+    const backupStatus = await invokeNative<{
+      state: string
+      fileCount: number
+      baselineCount: number
+    }>(session.page, "docs_backup_status", { projectId })
+    expect({
+      state: backupStatus.state,
+      fileCount: backupStatus.fileCount,
+      baselineCount: backupStatus.baselineCount,
+    }).toEqual({ state: "current", fileCount: 4, baselineCount: 4 })
 
     const docsBrowser = session.page.getByRole("region", { name: "Docs browser" })
     await docsBrowser.getByRole("button", { name: "Refresh manifest" }).click()
@@ -605,6 +647,19 @@ test("project registration and docs-root confirmation persist through a native r
     const restartedDetail = session.page.getByRole("region", { name: "Project registration" })
     await expect(restartedDetail.getByText(repositoryDirectory)).toBeVisible()
     await expect(restartedDetail.getByText(/docs · Available/)).toBeVisible()
+    const restartedBackup = session.page.getByRole("region", { name: "Docs backup" })
+    await expect(restartedBackup.getByText("Backup current")).toBeVisible()
+    expect(existsSync(backupGuide)).toBe(true)
+    const restartedStatus = await invokeNative<{
+      state: string
+      fileCount: number
+      baselineCount: number
+    }>(session.page, "docs_backup_status", { projectId })
+    expect({
+      state: restartedStatus.state,
+      fileCount: restartedStatus.fileCount,
+      baselineCount: restartedStatus.baselineCount,
+    }).toEqual({ state: "current", fileCount: 4, baselineCount: 4 })
     const restartedDocs = session.page.getByRole("region", { name: "Docs browser" })
     await expect(restartedDocs.getByRole("treeitem", { name: "guide.md" })).toBeVisible()
     await expect(restartedDocs.getByRole("button", { name: "Refresh manifest" })).toBeVisible()

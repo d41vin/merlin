@@ -12,6 +12,7 @@ pub enum AppErrorCode {
     InvalidDocsRoot,
     InvalidDocsFile,
     DocsManifest,
+    DocsBackup,
     ProjectStore,
     Database,
     Io,

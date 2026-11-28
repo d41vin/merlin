@@ -334,6 +334,8 @@ V4 migration, scanner/reader, read-only UI, tests, and documentation.
 
 ### P2-M3 — Backup enrollment and baseline
 
+**Status 2026-11-29:** Implemented and automatically verified under D-069. V5 adds metadata-only backup state, per-file backup metadata, and last-synced baselines. Enrollment is explicit; the confirmed repository Docs root is copied into the Project Store through same-directory staging, staged/source hash verification, and atomic publication. Only files that still match the last verified baseline are replaced; divergent or unreadable copies are preserved and reported. Missing sources remain ambiguous and stale, store-only projects have no repository baseline, and an unavailable repository can be explicitly deferred. Repository HEAD/branch acquisition remains with P2-M5. Product-owner manual acceptance and hosted CI remain pending and are not inferred. The policy is recorded in D-073.
+
 **Objective and user-visible outcome**
 
 Merlin creates a verified Project Store backup of the confirmed Docs root and records a

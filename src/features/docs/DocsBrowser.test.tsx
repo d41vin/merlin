@@ -58,6 +58,18 @@ function createFakeStore(initial: DocsManifest, scanResult?: DocsManifest) {
       if (!target) throw new Error("missing")
       return documentFor(target, `# ${target.relativePath}\n`)
     }),
+    getBackupStatus: vi.fn(async () => {
+      throw new Error("backup status is not used by browser tests")
+    }),
+    enrollBackup: vi.fn(async () => {
+      throw new Error("backup enrollment is not used by browser tests")
+    }),
+    deferBackup: vi.fn(async () => {
+      throw new Error("backup deferral is not used by browser tests")
+    }),
+    refreshBackup: vi.fn(async () => {
+      throw new Error("backup refresh is not used by browser tests")
+    }),
   }
   return store
 }

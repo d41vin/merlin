@@ -7,6 +7,7 @@ import { Dialog } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
+import { DocsBackupPanel } from "@/features/docs/DocsBackupPanel"
 import { DocsBrowser } from "@/features/docs/DocsBrowser"
 import {
   docsRootLabel,
@@ -611,6 +612,13 @@ function NativeProjectsPage({ store, docsStore }: { store: ProjectStore; docsSto
                     Docs root is missing at its registered location. Merlin does not treat absence
                     as deletion and will not scan outside the confirmed root.
                   </p>
+                ) : null}
+                {docsRoot && docsRoot.status !== "skipped" ? (
+                  <DocsBackupPanel
+                    key={`${selected.id}-backup`}
+                    projectId={selected.id}
+                    store={docsStore}
+                  />
                 ) : null}
                 {docsRoot && docsRoot.status === "active" && docsRoot.available ? (
                   <>

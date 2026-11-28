@@ -45,6 +45,43 @@ export interface DocsDocument {
   features: MarkdownFeature[]
 }
 
+export type DocsBackupState =
+  | "not_created"
+  | "store_only"
+  | "deferred"
+  | "current"
+  | "stale"
+  | "unavailable"
+  | "recovery_required"
+
+export interface DocsBackupSummary {
+  projectId: string
+  state: DocsBackupState
+  backupRootPath: string
+  backupRootAvailable: boolean
+  docsRootConfigured: boolean
+  docsRootChanged: boolean
+  repositoryConnected: boolean
+  repositoryBacked: boolean
+  repositoryAvailable: boolean
+  fileCount: number
+  baselineCount: number
+  missingSourceCount: number
+  divergentCount: number
+  enrolledAt: string | null
+  lastRefreshedAt: string | null
+  lastVerifiedAt: string | null
+}
+
+export interface DocsBackupReport {
+  summary: DocsBackupSummary
+  copied: number
+  unchanged: number
+  preserved: number
+  missing: number
+  skipped: number
+}
+
 export interface DocsFolderNode {
   kind: "folder"
   path: string
