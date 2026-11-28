@@ -74,7 +74,7 @@ fn write_fixture_repository(root: &Path) {
 }
 
 #[test]
-fn v3_database_upgrades_to_v4_and_preserves_registration() {
+fn v3_database_upgrades_to_current_and_preserves_registration() {
     let directory = tempfile::tempdir().expect("temporary data directory");
     let database_path = directory.path().join("merlin.sqlite3");
     {
@@ -116,7 +116,7 @@ fn v3_database_upgrades_to_v4_and_preserves_registration() {
             row.get(0)
         })
         .expect("count migrations");
-    assert_eq!(migration_count, 5);
+    assert_eq!(migration_count, 6);
     let project_name: String = connection
         .query_row(
             "SELECT name FROM projects WHERE id = '11111111-1111-4111-8111-111111111111'",
@@ -158,6 +158,9 @@ fn scan_builds_a_bounded_manifest_and_survives_restart() {
     assert!(paths.contains(&"readme.txt"));
     assert!(paths.contains(&"bom.md"));
     assert!(!paths.iter().any(|path| path.starts_with(".git")));
+    assert!(manifest.folders.contains(&"nested".to_owned()));
+    assert!(manifest.folders.contains(&"nested/personal".to_owned()));
+    assert!(!manifest.folders.iter().any(|path| path.starts_with(".git")));
 
     let guide = manifest
         .files

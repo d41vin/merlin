@@ -422,6 +422,8 @@ migration, copy/baseline services, status UI, tests, and documentation.
 
 ### P2-M4 — Editor, autosave, revisions, and offline active-copy editing
 
+**Status 2026-11-29:** Implemented and automatically verified under D-069. V6 adds metadata-only folders, revisions, edit state, and blocked-save records. The dedicated editor uses Milkdown only after the measured exact round-trip probe and otherwise preserves source exactly. It edits the repository when available, the Project Store backup when the repository is unavailable, and the Project Store for store-only projects; repository projects require an enrolled backup first. Saves validate the expected hash, snapshot the previous content into bounded content-addressed revisions, stage and atomically replace, verify, and only then record edit state. Blocked saves preserve the editor buffer in recovery storage and never overwrite. Autosave, Ctrl+S, save-state announcements, backup-pending status, file/folder creation, and empty-folder visibility are implemented. Product-owner manual acceptance and hosted CI remain pending and are not inferred. The policy is recorded in D-074.
+
 **Objective and user-visible outcome**
 
 A user can open a Markdown document in a dedicated full-size editor, edit with Milkdown when the

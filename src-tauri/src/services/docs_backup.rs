@@ -8,6 +8,7 @@ use uuid::Uuid;
 use crate::db::backups::{
     DocsBackupFileRecord, DocsBackupRepository, DocsBackupStateRecord, DocsBaselineRecord,
 };
+use crate::db::edits::DocsEditRepository;
 use crate::db::projects::ProjectsRepository;
 use crate::db::{utc_timestamp, AppDatabase};
 use crate::error::{AppError, AppErrorCode};
@@ -100,6 +101,7 @@ pub struct DocsBackupSummary {
     pub baseline_count: usize,
     pub missing_source_count: usize,
     pub divergent_count: usize,
+    pub pending_edit_count: usize,
     pub enrolled_at: Option<String>,
     pub last_refreshed_at: Option<String>,
     pub last_verified_at: Option<String>,
@@ -126,7 +128,7 @@ pub enum BackupInterruptionPoint {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DocsBackupOutcome {
-    Completed(DocsBackupReport),
+    Completed(Box<DocsBackupReport>),
     Interrupted(BackupInterruptionPoint),
 }
 
@@ -135,6 +137,7 @@ pub struct DocsBackupService<'a> {
     projects: ProjectService<'a>,
     project_records: ProjectsRepository<'a>,
     backups: DocsBackupRepository<'a>,
+    edits: DocsEditRepository<'a>,
 }
 
 impl<'a> DocsBackupService<'a> {
@@ -144,6 +147,7 @@ impl<'a> DocsBackupService<'a> {
             projects: ProjectService::new(database),
             project_records: ProjectsRepository::new(database),
             backups: DocsBackupRepository::new(database),
+            edits: DocsEditRepository::new(database),
         }
     }
 
@@ -154,7 +158,7 @@ impl<'a> DocsBackupService<'a> {
 
     pub fn enroll(&self, project_id: &str) -> Result<DocsBackupReport, AppError> {
         match self.enroll_with_interruption(project_id, None)? {
-            DocsBackupOutcome::Completed(report) => Ok(report),
+            DocsBackupOutcome::Completed(report) => Ok(*report),
             DocsBackupOutcome::Interrupted(_) => Err(invalid_backup(
                 "backup enrollment was interrupted before any baseline was recorded",
             )),
@@ -166,7 +170,7 @@ impl<'a> DocsBackupService<'a> {
         project_id: &str,
         interruption: Option<BackupInterruptionPoint>,
     ) -> Result<DocsBackupOutcome, AppError> {
-        let _operation = self.database.try_lock_backup_operation()?;
+        let _operation = self.database.try_lock_docs_filesystem_operation()?;
         let context = self.context(project_id)?;
         self.require_repository_root(&context)?;
         if !context.docs_root_available {
@@ -195,7 +199,7 @@ impl<'a> DocsBackupService<'a> {
 
     pub fn refresh(&self, project_id: &str) -> Result<DocsBackupReport, AppError> {
         match self.refresh_with_interruption(project_id, None)? {
-            DocsBackupOutcome::Completed(report) => Ok(report),
+            DocsBackupOutcome::Completed(report) => Ok(*report),
             DocsBackupOutcome::Interrupted(_) => Err(invalid_backup(
                 "backup refresh was interrupted before any baseline was recorded",
             )),
@@ -207,7 +211,7 @@ impl<'a> DocsBackupService<'a> {
         project_id: &str,
         interruption: Option<BackupInterruptionPoint>,
     ) -> Result<DocsBackupOutcome, AppError> {
-        let _operation = self.database.try_lock_backup_operation()?;
+        let _operation = self.database.try_lock_docs_filesystem_operation()?;
         let context = self.context(project_id)?;
         self.require_repository_root(&context)?;
         if !context.docs_root_available {
@@ -230,7 +234,7 @@ impl<'a> DocsBackupService<'a> {
     }
 
     pub fn defer(&self, project_id: &str) -> Result<DocsBackupSummary, AppError> {
-        let _operation = self.database.try_lock_backup_operation()?;
+        let _operation = self.database.try_lock_docs_filesystem_operation()?;
         let context = self.context(project_id)?;
         self.require_repository_root(&context)?;
         if !context.docs_root_configured {
@@ -362,6 +366,12 @@ impl<'a> DocsBackupService<'a> {
             .iter()
             .filter(|baseline| baseline.state == StoredBackupState::Current.as_str())
             .count();
+        let pending_edit_count = match (context.existing_state.as_ref(), docs_root) {
+            (Some(_), Some(root)) => self
+                .edits
+                .count_pending_edits(&context.project.id, &root.docs_root_id)?,
+            _ => 0,
+        };
 
         let stored_state = context
             .existing_state
@@ -399,6 +409,7 @@ impl<'a> DocsBackupService<'a> {
                     DocsBackupState::RecoveryRequired
                 }
                 StoredBackupState::Current if missing_source_count > 0 => DocsBackupState::Stale,
+                StoredBackupState::Current if pending_edit_count > 0 => DocsBackupState::Stale,
                 StoredBackupState::Current => DocsBackupState::Current,
             }
         };
@@ -424,6 +435,7 @@ impl<'a> DocsBackupService<'a> {
             baseline_count,
             missing_source_count,
             divergent_count,
+            pending_edit_count,
             enrolled_at: context
                 .existing_state
                 .as_ref()
@@ -617,14 +629,14 @@ impl<'a> DocsBackupService<'a> {
         self.backups
             .commit_snapshot(&backup_state, &files, &baselines)?;
         let summary = self.status(&context.project.id)?;
-        Ok(DocsBackupOutcome::Completed(DocsBackupReport {
+        Ok(DocsBackupOutcome::Completed(Box::new(DocsBackupReport {
             summary,
             copied,
             unchanged,
             preserved,
             missing,
             skipped: source_scan.skipped,
-        }))
+        })))
     }
 }
 

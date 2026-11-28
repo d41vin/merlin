@@ -149,6 +149,25 @@ impl<'a> DocsBackupRepository<'a> {
         Ok(baselines)
     }
 
+    pub(crate) fn get_baseline(
+        &self,
+        project_id: &str,
+        docs_root_id: &str,
+        relative_path: &str,
+    ) -> Result<Option<DocsBaselineRecord>, AppError> {
+        let connection = self.database.lock()?;
+        Ok(connection
+            .query_row(
+                &format!(
+                    "SELECT {BASELINE_COLUMNS} FROM docs_baselines \
+                     WHERE project_id = ?1 AND docs_root_id = ?2 AND relative_path = ?3"
+                ),
+                params![project_id, docs_root_id, relative_path],
+                baseline_from_row,
+            )
+            .optional()?)
+    }
+
     /// Replaces the complete metadata snapshot for one Docs root in a single transaction. Backup
     /// files themselves are never deleted or rewritten by this method.
     pub(crate) fn commit_snapshot(
@@ -165,6 +184,10 @@ impl<'a> DocsBackupRepository<'a> {
         )?;
         transaction.execute(
             "DELETE FROM docs_backup_files WHERE project_id = ?1 AND docs_root_id = ?2",
+            params![state.project_id, state.docs_root_id],
+        )?;
+        transaction.execute(
+            "DELETE FROM docs_edit_state WHERE project_id = ?1 AND docs_root_id = ?2",
             params![state.project_id, state.docs_root_id],
         )?;
 

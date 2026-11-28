@@ -1,5 +1,6 @@
 pub mod backups;
 pub mod docs;
+pub mod edits;
 pub mod path;
 pub mod projects;
 pub mod settings;
@@ -31,7 +32,7 @@ const CREDENTIAL_REFERENCE_PROOF_KEY: &str = "preflight.credential_reference_pro
 
 pub struct AppDatabase {
     connection: Mutex<Connection>,
-    backup_operation: Mutex<()>,
+    docs_filesystem_operation: Mutex<()>,
     file_path: PathBuf,
     data_directory: PathBuf,
 }
@@ -66,7 +67,7 @@ impl AppDatabase {
 
         Ok(Self {
             connection: Mutex::new(connection),
-            backup_operation: Mutex::new(()),
+            docs_filesystem_operation: Mutex::new(()),
             file_path: file_path.to_path_buf(),
             data_directory,
         })
@@ -215,16 +216,18 @@ impl AppDatabase {
             .map_err(|_| AppError::new(AppErrorCode::Database, "SQLite connection lock failed"))
     }
 
-    pub(crate) fn try_lock_backup_operation(&self) -> Result<MutexGuard<'_, ()>, AppError> {
-        match self.backup_operation.try_lock() {
+    pub(crate) fn try_lock_docs_filesystem_operation(
+        &self,
+    ) -> Result<MutexGuard<'_, ()>, AppError> {
+        match self.docs_filesystem_operation.try_lock() {
             Ok(guard) => Ok(guard),
             Err(std::sync::TryLockError::WouldBlock) => Err(AppError::new(
                 AppErrorCode::DocsBackup,
-                "another backup operation is already running",
+                "another Docs filesystem operation is already running",
             )),
             Err(std::sync::TryLockError::Poisoned(_)) => Err(AppError::new(
                 AppErrorCode::DocsBackup,
-                "the backup operation lock is unavailable",
+                "the Docs filesystem operation lock is unavailable",
             )),
         }
     }

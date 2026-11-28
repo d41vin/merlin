@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { DocsBackupPanel } from "@/features/docs/DocsBackupPanel"
 import { DocsBrowser } from "@/features/docs/DocsBrowser"
+import { DocsEditor } from "@/features/docs/DocsEditor"
 import {
   docsRootLabel,
   PROJECT_STATUS_LABELS,
@@ -57,9 +58,14 @@ function NativeProjectsPage({ store, docsStore }: { store: ProjectStore; docsSto
   const [docsDialog, setDocsDialog] = useState<DocsDialog>(null)
   const [choosePath, setChoosePath] = useState("")
   const [docsError, setDocsError] = useState<string | null>(null)
+  const [editingPath, setEditingPath] = useState<string | null>(null)
 
   const selected = projects?.find((project) => project.id === selectedId) ?? null
   const selectedRepositoryPath = selected?.repository?.path ?? null
+
+  useEffect(() => {
+    setEditingPath(null)
+  }, [selectedId])
 
   useEffect(() => {
     let active = true
@@ -613,22 +619,39 @@ function NativeProjectsPage({ store, docsStore }: { store: ProjectStore; docsSto
                     as deletion and will not scan outside the confirmed root.
                   </p>
                 ) : null}
-                {docsRoot && docsRoot.status !== "skipped" ? (
-                  <DocsBackupPanel
-                    key={`${selected.id}-backup`}
+                {editingPath ? (
+                  <DocsEditor
+                    key={`${selected.id}:${editingPath}`}
                     projectId={selected.id}
+                    relativePath={editingPath}
                     store={docsStore}
+                    onClose={() => setEditingPath(null)}
                   />
-                ) : null}
-                {docsRoot && docsRoot.status === "active" && docsRoot.available ? (
+                ) : (
                   <>
-                    <p className="merlin-reading">
-                      Browsing is read-only in this milestone. Merlin does not save, rename, delete,
-                      watch, or synchronize documents yet.
-                    </p>
-                    <DocsBrowser key={selected.id} projectId={selected.id} store={docsStore} />
+                    {docsRoot && docsRoot.status !== "skipped" ? (
+                      <DocsBackupPanel
+                        key={`${selected.id}-backup`}
+                        projectId={selected.id}
+                        store={docsStore}
+                      />
+                    ) : null}
+                    {docsRoot && docsRoot.status === "active" && docsRoot.available ? (
+                      <>
+                        <p className="merlin-reading">
+                          Select a document to preview it, then choose Edit. Merlin saves to the
+                          active copy and shows when the other copy is pending reconciliation.
+                        </p>
+                        <DocsBrowser
+                          key={selected.id}
+                          projectId={selected.id}
+                          store={docsStore}
+                          onEdit={setEditingPath}
+                        />
+                      </>
+                    ) : null}
                   </>
-                ) : null}
+                )}
               </>
             ) : (
               <p className="merlin-reading">Select a project to view or update its registration.</p>

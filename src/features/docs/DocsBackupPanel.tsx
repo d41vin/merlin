@@ -228,6 +228,14 @@ function NativeDocsBackupPanel({ projectId, store }: { projectId: string; store:
             </p>
           ) : null}
 
+          {summary.pendingEditCount > 0 ? (
+            <p className="merlin-status" data-kind="warning" role="status">
+              {summary.pendingEditCount}{" "}
+              {summary.pendingEditCount === 1 ? "document has" : "documents have"} been saved since
+              the last verified backup. Reconciliation is pending.
+            </p>
+          ) : null}
+
           {showFacts ? (
             <dl className="merlin-backup-facts">
               <div>
@@ -238,6 +246,12 @@ function NativeDocsBackupPanel({ projectId, store }: { projectId: string; store:
                 <dt>Verified baselines</dt>
                 <dd>{summary.baselineCount}</dd>
               </div>
+              {summary.pendingEditCount > 0 ? (
+                <div>
+                  <dt>Pending edits</dt>
+                  <dd>{summary.pendingEditCount}</dd>
+                </div>
+              ) : null}
               {summary.missingSourceCount > 0 ? (
                 <div>
                   <dt>Source missing</dt>

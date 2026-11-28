@@ -31,6 +31,7 @@ export interface DocsManifest {
   docsRootKind: DocsRootKind
   docsRootRelativePath: string
   files: DocsFileSummary[]
+  folders: string[]
   scannedAt: string | null
 }
 
@@ -68,6 +69,7 @@ export interface DocsBackupSummary {
   baselineCount: number
   missingSourceCount: number
   divergentCount: number
+  pendingEditCount: number
   enrolledAt: string | null
   lastRefreshedAt: string | null
   lastVerifiedAt: string | null
@@ -80,6 +82,38 @@ export interface DocsBackupReport {
   preserved: number
   missing: number
   skipped: number
+}
+
+export type DocsActiveSide = "repository" | "backup" | "project_store"
+
+export interface DocsEditorDocument {
+  projectId: string
+  relativePath: string
+  activeSide: DocsActiveSide
+  source: string
+  contentHash: string
+  sizeBytes: number
+  encoding: DocsEncoding
+  features: MarkdownFeature[]
+  baselineHash: string | null
+  backupPending: boolean
+  blockedSaveCount: number
+  lastSavedAt: string | null
+}
+
+export interface DocsSaveResult {
+  relativePath: string
+  activeSide: DocsActiveSide
+  contentHash: string
+  savedAt: string
+  revisionCreated: boolean
+  backupPending: boolean
+  baselineHash: string | null
+}
+
+export interface DocsFolderResult {
+  relativePath: string
+  activeSide: DocsActiveSide
 }
 
 export interface DocsFolderNode {
@@ -106,16 +140,17 @@ export function compareDocsNames(left: string, right: string): number {
   return left < right ? -1 : 1
 }
 
-export function buildDocsTree(files: DocsFileSummary[]): DocsTreeNode[] {
+export function buildDocsTree(
+  files: DocsFileSummary[],
+  folderPaths: string[] = [],
+): DocsTreeNode[] {
   const root: DocsFolderNode = { kind: "folder", path: "", name: "", children: [] }
   const folders = new Map<string, DocsFolderNode>([["", root]])
 
-  for (const file of files) {
-    const segments = file.relativePath.split("/").filter(Boolean)
-    if (segments.length === 0) continue
+  const ensureFolder = (segments: string[]): DocsFolderNode => {
     let parent = root
     let prefix = ""
-    for (const segment of segments.slice(0, -1)) {
+    for (const segment of segments) {
       prefix = prefix ? `${prefix}/${segment}` : segment
       let folder = folders.get(prefix)
       if (!folder) {
@@ -125,6 +160,17 @@ export function buildDocsTree(files: DocsFileSummary[]): DocsTreeNode[] {
       }
       parent = folder
     }
+    return parent
+  }
+
+  for (const folderPath of folderPaths) {
+    const segments = folderPath.split("/").filter(Boolean)
+    if (segments.length > 0) ensureFolder(segments)
+  }
+  for (const file of files) {
+    const segments = file.relativePath.split("/").filter(Boolean)
+    if (segments.length === 0) continue
+    const parent = ensureFolder(segments.slice(0, -1))
     parent.children.push({
       kind: "file",
       path: file.relativePath,

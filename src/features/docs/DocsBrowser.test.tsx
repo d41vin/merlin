@@ -1,8 +1,8 @@
-import { render, screen, waitFor } from "@testing-library/react"
+import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vitest"
 
-import type { DocsDocument, DocsFileSummary, DocsManifest } from "@/docs/model"
+import type { DocsDocument, DocsFileSummary, DocsManifest, DocsSaveResult } from "@/docs/model"
 import type { DocsStore } from "@/docs/store"
 
 import { DocsBrowser } from "./DocsBrowser"
@@ -25,12 +25,17 @@ function file(relativePath: string, overrides: Partial<DocsFileSummary> = {}): D
   }
 }
 
-function manifest(files: DocsFileSummary[], scannedAt: string | null = null): DocsManifest {
+function manifest(
+  files: DocsFileSummary[],
+  scannedAt: string | null = null,
+  folders: string[] = [],
+): DocsManifest {
   return {
     projectId: PROJECT_ID,
     docsRootKind: "repository",
     docsRootRelativePath: "docs",
     files,
+    folders,
     scannedAt,
   }
 }
@@ -48,8 +53,19 @@ function documentFor(file: DocsFileSummary, source: string): DocsDocument {
   }
 }
 
-function createFakeStore(initial: DocsManifest, scanResult?: DocsManifest) {
-  const store: DocsStore = {
+function saveResult(relativePath: string): DocsSaveResult {
+  return {
+    relativePath,
+    activeSide: "repository",
+    contentHash: "c".repeat(64),
+    savedAt: "2026-11-29T05:00:00Z",
+    revisionCreated: true,
+    backupPending: true,
+    baselineHash: null,
+  }
+}
+
+function createFakeStore(initial: DocsManifest, scanResult?: DocsManifest) {  const store: DocsStore = {
     kind: "native",
     getManifest: vi.fn(async () => initial),
     scanManifest: vi.fn(async () => scanResult ?? initial),
@@ -69,6 +85,18 @@ function createFakeStore(initial: DocsManifest, scanResult?: DocsManifest) {
     }),
     refreshBackup: vi.fn(async () => {
       throw new Error("backup refresh is not used by browser tests")
+    }),
+    openDocument: vi.fn(async () => {
+      throw new Error("editing is not used by browser tests")
+    }),
+    saveDocument: vi.fn(async () => {
+      throw new Error("editing is not used by browser tests")
+    }),
+    createDocument: vi.fn(async () => {
+      throw new Error("file creation is not used by browser tests")
+    }),
+    createFolder: vi.fn(async () => {
+      throw new Error("folder creation is not used by browser tests")
     }),
   }
   return store
@@ -193,5 +221,66 @@ describe("docs browser", () => {
       expect(screen.getByText(/This document could not be read/)).toBeInTheDocument(),
     )
     expect(screen.queryByLabelText("Document source")).toBeNull()
+  })
+
+  it("shows empty folders and opens the editor on request", async () => {
+    const user = userEvent.setup()
+    const guide = file("guide.md")
+    const store = createFakeStore(manifest([guide], null, ["empty"]))
+    const onEdit = vi.fn()
+    render(<DocsBrowser projectId={PROJECT_ID} store={store} onEdit={onEdit} />)
+
+    expect(await screen.findByRole("treeitem", { name: "empty" })).toBeInTheDocument()
+    await user.click(screen.getByRole("treeitem", { name: "guide.md" }))
+    await user.click(await screen.findByRole("button", { name: "Edit" }))
+    expect(onEdit).toHaveBeenCalledWith("guide.md")
+  })
+
+  it("creates a Markdown file explicitly and refreshes the manifest", async () => {
+    const user = userEvent.setup()
+    const guide = file("guide.md")
+    const created = file("new.md")
+    const store = createFakeStore(manifest([guide]), manifest([guide, created], null, ["notes"]))
+    vi.mocked(store.createDocument).mockResolvedValueOnce(saveResult("new.md"))
+    const onEdit = vi.fn()
+    render(<DocsBrowser projectId={PROJECT_ID} store={store} onEdit={onEdit} />)
+
+    await screen.findByRole("treeitem", { name: "guide.md" })
+    await user.click(screen.getByRole("button", { name: "New file" }))
+    const dialog = screen.getByRole("dialog", { name: "New Markdown file" })
+    await user.type(within(dialog).getByRole("textbox", { name: "File path" }), "new.md")
+    await user.type(
+      within(dialog).getByRole("textbox", { name: "Initial content (optional)" }),
+      "# New\n",
+    )
+    await user.click(within(dialog).getByRole("button", { name: "Create file" }))
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    expect(store.createDocument).toHaveBeenCalledWith(PROJECT_ID, "new.md", "# New\n")
+    expect(store.scanManifest).toHaveBeenCalledWith(PROJECT_ID)
+    expect(await screen.findByText(/Created file new.md in the repository/)).toBeInTheDocument()
+    expect(screen.getByRole("treeitem", { name: "notes" })).toBeInTheDocument()
+    expect(onEdit).toHaveBeenCalledWith("new.md")
+  })
+
+  it("creates a folder explicitly and keeps it visible", async () => {
+    const user = userEvent.setup()
+    const store = createFakeStore(manifest([]), manifest([], null, ["notes"]))
+    vi.mocked(store.createFolder).mockResolvedValueOnce({
+      relativePath: "notes",
+      activeSide: "repository",
+    })
+    render(<DocsBrowser projectId={PROJECT_ID} store={store} />)
+
+    await screen.findByText(/No entries in this Docs root yet/)
+    await user.click(screen.getByRole("button", { name: "New folder" }))
+    const dialog = screen.getByRole("dialog", { name: "New folder" })
+    await user.type(within(dialog).getByRole("textbox", { name: "Folder path" }), "notes")
+    await user.click(within(dialog).getByRole("button", { name: "Create folder" }))
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    expect(store.createFolder).toHaveBeenCalledWith(PROJECT_ID, "notes")
+    expect(await screen.findByRole("treeitem", { name: "notes" })).toBeInTheDocument()
+    expect(screen.getByText(/Created folder notes in the repository/)).toBeInTheDocument()
   })
 })

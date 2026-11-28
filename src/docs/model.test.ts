@@ -42,6 +42,15 @@ describe("docs model", () => {
     expect(collectFolderPaths(tree)).toEqual(["alpha", "alpha/a"])
   })
 
+  it("keeps empty folders visible in the tree", () => {
+    const tree = buildDocsTree([file("alpha/b.md")], ["empty", "alpha/empty-child"])
+    expect(tree.map((node) => node.name)).toEqual(["alpha", "empty"])
+    const alpha = tree[0]
+    if (alpha.kind !== "folder") throw new Error("expected folder")
+    expect(alpha.children.map((node) => node.name)).toEqual(["empty-child", "b.md"])
+    expect(collectFolderPaths(tree)).toEqual(["alpha", "alpha/empty-child", "empty"])
+  })
+
   it("lists recent present Markdown documents by modification time", () => {
     const files = [
       file("older.md", { modifiedAt: "2026-11-01T00:00:00Z" }),

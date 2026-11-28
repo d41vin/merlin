@@ -3,8 +3,12 @@ use tauri::State;
 use crate::commands::settings::ContentFreeString;
 use crate::db::AppDatabase;
 use crate::error::AppError;
+use crate::error::AppErrorCode;
 use crate::services::docs::{DocsDocument, DocsManifest, DocsService};
 use crate::services::docs_backup::{DocsBackupReport, DocsBackupService, DocsBackupSummary};
+use crate::services::docs_edit::{
+    DocsActiveSide, DocsEditService, DocsEditorDocument, DocsFolderResult, DocsSaveResult,
+};
 
 pub fn get_manifest(database: &AppDatabase, project_id: &str) -> Result<DocsManifest, AppError> {
     DocsService::new(database).get_manifest(project_id)
@@ -48,6 +52,44 @@ pub fn refresh_backup(
     project_id: &str,
 ) -> Result<DocsBackupReport, AppError> {
     DocsBackupService::new(database).refresh(project_id)
+}
+
+pub fn open_document(
+    database: &AppDatabase,
+    project_id: &str,
+    relative_path: &str,
+) -> Result<DocsEditorDocument, AppError> {
+    DocsEditService::new(database).open(project_id, relative_path)
+}
+
+pub fn save_document(
+    database: &AppDatabase,
+    project_id: &str,
+    relative_path: &str,
+    side: &str,
+    expected_hash: &str,
+    source: &str,
+) -> Result<DocsSaveResult, AppError> {
+    let side = DocsActiveSide::parse(side)
+        .ok_or_else(|| AppError::new(AppErrorCode::DocsEdit, "the active copy side is invalid"))?;
+    DocsEditService::new(database).save(project_id, relative_path, side, expected_hash, source)
+}
+
+pub fn create_document(
+    database: &AppDatabase,
+    project_id: &str,
+    relative_path: &str,
+    source: &str,
+) -> Result<DocsSaveResult, AppError> {
+    DocsEditService::new(database).create_file(project_id, relative_path, source)
+}
+
+pub fn create_folder(
+    database: &AppDatabase,
+    project_id: &str,
+    relative_path: &str,
+) -> Result<DocsFolderResult, AppError> {
+    DocsEditService::new(database).create_folder(project_id, relative_path)
 }
 
 #[tauri::command]
@@ -105,4 +147,51 @@ pub fn docs_backup_refresh(
     database: State<'_, AppDatabase>,
 ) -> Result<DocsBackupReport, AppError> {
     refresh_backup(database.inner(), &project_id.0)
+}
+
+#[tauri::command]
+pub fn docs_editor_open(
+    project_id: ContentFreeString,
+    relative_path: ContentFreeString,
+    database: State<'_, AppDatabase>,
+) -> Result<DocsEditorDocument, AppError> {
+    open_document(database.inner(), &project_id.0, &relative_path.0)
+}
+
+#[tauri::command]
+pub fn docs_editor_save(
+    project_id: ContentFreeString,
+    relative_path: ContentFreeString,
+    side: ContentFreeString,
+    expected_hash: ContentFreeString,
+    source: ContentFreeString,
+    database: State<'_, AppDatabase>,
+) -> Result<DocsSaveResult, AppError> {
+    save_document(
+        database.inner(),
+        &project_id.0,
+        &relative_path.0,
+        &side.0,
+        &expected_hash.0,
+        &source.0,
+    )
+}
+
+#[tauri::command]
+pub fn docs_file_create(
+    project_id: ContentFreeString,
+    relative_path: ContentFreeString,
+    source: ContentFreeString,
+    database: State<'_, AppDatabase>,
+) -> Result<DocsSaveResult, AppError> {
+    create_document(database.inner(), &project_id.0, &relative_path.0, &source.0)
+}
+
+#[tauri::command]
+pub fn docs_folder_create(
+    project_id: ContentFreeString,
+    relative_path: ContentFreeString,
+    database: State<'_, AppDatabase>,
+) -> Result<DocsFolderResult, AppError> {
+    create_folder(database.inner(), &project_id.0, &relative_path.0)
 }

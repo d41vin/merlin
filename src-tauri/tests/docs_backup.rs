@@ -75,7 +75,7 @@ fn write_standard_docs(repository: &Path) {
 }
 
 #[test]
-fn v4_database_upgrades_to_v5_and_preserves_manifest_rows() {
+fn v4_database_upgrades_to_current_and_preserves_manifest_rows() {
     let directory = tempfile::tempdir().expect("temporary data directory");
     let database_path = directory.path().join("merlin.sqlite3");
     {
@@ -130,7 +130,7 @@ fn v4_database_upgrades_to_v5_and_preserves_manifest_rows() {
             row.get(0)
         })
         .expect("count migrations");
-    assert_eq!(migration_count, 5);
+    assert_eq!(migration_count, 6);
     let manifest_path: String = connection
         .query_row("SELECT relative_path FROM docs_files", [], |row| row.get(0))
         .expect("read preserved manifest");

@@ -176,7 +176,7 @@ describe("projects page", () => {
     expect(store.confirmDocsRoot).toHaveBeenCalledWith(existing.id, "docs")
     expect(
       screen.getByText(
-        "Browsing is read-only in this milestone. Merlin does not save, rename, delete, watch, or synchronize documents yet.",
+        "Select a document to preview it, then choose Edit. Merlin saves to the active copy and shows when the other copy is pending reconciliation.",
       ),
     ).toBeInTheDocument()
     expect(screen.getByRole("region", { name: "Docs browser" })).toBeInTheDocument()

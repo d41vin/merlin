@@ -13,6 +13,8 @@ pub enum AppErrorCode {
     InvalidDocsFile,
     DocsManifest,
     DocsBackup,
+    DocsEdit,
+    SaveBlocked,
     ProjectStore,
     Database,
     Io,

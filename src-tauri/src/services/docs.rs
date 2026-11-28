@@ -4,7 +4,7 @@ use std::path::{Component, Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 
-use crate::db::docs::{DocsFileRecord, DocsFilesRepository};
+use crate::db::docs::{DocsFileRecord, DocsFilesRepository, DocsFolderRecord};
 use crate::db::projects::{DocsRootRecord, ProjectsRepository};
 use crate::db::{utc_timestamp, AppDatabase};
 use crate::error::{AppError, AppErrorCode};
@@ -170,6 +170,7 @@ pub struct DocsManifest {
     pub docs_root_kind: DocsRootKind,
     pub docs_root_relative_path: String,
     pub files: Vec<DocsFileSummary>,
+    pub folders: Vec<String>,
     pub scanned_at: Option<String>,
 }
 
@@ -212,10 +213,13 @@ impl<'a> DocsService<'a> {
     pub fn get_manifest(&self, project_id: &str) -> Result<DocsManifest, AppError> {
         let resolved = self.resolve_root(project_id)?;
         let records = self.files.list(project_id, &resolved.docs_root_id)?;
+        let folders = self
+            .files
+            .list_folders(project_id, &resolved.docs_root_id)?;
         let scanned_at = self
             .files
             .manifest_scanned_at(project_id, &resolved.docs_root_id)?;
-        self.manifest_from_records(project_id, &resolved, records, scanned_at)
+        self.manifest_from_records(project_id, &resolved, records, folders, scanned_at)
     }
 
     /// Scans only the confirmed Docs root and replaces the current manifest view.
@@ -231,6 +235,7 @@ impl<'a> DocsService<'a> {
         let resolved = self.resolve_root(project_id)?;
         let timestamp = utc_timestamp()?;
         let mut records = Vec::new();
+        let mut folders = Vec::new();
         scan_directory(
             project_id,
             &resolved.docs_root_id,
@@ -240,9 +245,15 @@ impl<'a> DocsService<'a> {
             limits,
             &timestamp,
             &mut records,
+            &mut folders,
         )?;
-        self.files
-            .replace_manifest(project_id, &resolved.docs_root_id, &records, &timestamp)?;
+        self.files.replace_manifest(
+            project_id,
+            &resolved.docs_root_id,
+            &records,
+            &folders,
+            &timestamp,
+        )?;
         self.files.record_manifest_scan(
             project_id,
             &resolved.docs_root_id,
@@ -250,7 +261,16 @@ impl<'a> DocsService<'a> {
             records.len(),
         )?;
         let persisted = self.files.list(project_id, &resolved.docs_root_id)?;
-        self.manifest_from_records(project_id, &resolved, persisted, Some(timestamp))
+        let persisted_folders = self
+            .files
+            .list_folders(project_id, &resolved.docs_root_id)?;
+        self.manifest_from_records(
+            project_id,
+            &resolved,
+            persisted,
+            persisted_folders,
+            Some(timestamp),
+        )
     }
 
     /// Reads a Markdown-family document through the confirmed root. No content is persisted.
@@ -363,6 +383,7 @@ impl<'a> DocsService<'a> {
         project_id: &str,
         resolved: &ResolvedDocsRoot,
         records: Vec<DocsFileRecord>,
+        folders: Vec<String>,
         scanned_at: Option<String>,
     ) -> Result<DocsManifest, AppError> {
         let files = records
@@ -374,6 +395,7 @@ impl<'a> DocsService<'a> {
             docs_root_kind: resolved.kind,
             docs_root_relative_path: resolved.relative_path.clone(),
             files,
+            folders,
             scanned_at,
         })
     }
@@ -389,6 +411,7 @@ fn scan_directory(
     limits: DocsScanLimits,
     timestamp: &str,
     records: &mut Vec<DocsFileRecord>,
+    folders: &mut Vec<DocsFolderRecord>,
 ) -> Result<(), AppError> {
     let entries = std::fs::read_dir(directory)
         .map_err(|_| docs_manifest_error("Docs tree could not be read"))?;
@@ -415,6 +438,7 @@ fn scan_directory(
         if is_link_like(&metadata) {
             push_entry(
                 records,
+                folders.len(),
                 limits,
                 scan_entry(
                     project_id,
@@ -442,6 +466,12 @@ fn scan_directory(
                     "Docs tree is deeper than the supported scan limit",
                 ));
             }
+            push_folder(
+                folders,
+                limits,
+                records.len(),
+                DocsFolderRecord::new(project_id, docs_root_id, relative_path.clone(), timestamp),
+            )?;
             scan_directory(
                 project_id,
                 docs_root_id,
@@ -451,6 +481,7 @@ fn scan_directory(
                 limits,
                 timestamp,
                 records,
+                folders,
             )?;
             continue;
         }
@@ -458,6 +489,7 @@ fn scan_directory(
         if !file_type.is_file() {
             push_entry(
                 records,
+                folders.len(),
                 limits,
                 scan_entry(
                     project_id,
@@ -538,7 +570,7 @@ fn scan_directory(
                 timestamp,
             ),
         };
-        push_entry(records, limits, summary)?;
+        push_entry(records, folders.len(), limits, summary)?;
     }
     Ok(())
 }
@@ -575,15 +607,31 @@ fn scan_entry(
 
 fn push_entry(
     records: &mut Vec<DocsFileRecord>,
+    folder_count: usize,
     limits: DocsScanLimits,
     record: DocsFileRecord,
 ) -> Result<(), AppError> {
-    if records.len() >= limits.max_entries {
+    if records.len() + folder_count >= limits.max_entries {
         return Err(docs_manifest_error(
             "Docs tree exceeds the supported manifest entry limit",
         ));
     }
     records.push(record);
+    Ok(())
+}
+
+fn push_folder(
+    folders: &mut Vec<DocsFolderRecord>,
+    limits: DocsScanLimits,
+    file_count: usize,
+    record: DocsFolderRecord,
+) -> Result<(), AppError> {
+    if folders.len() + file_count >= limits.max_entries {
+        return Err(docs_manifest_error(
+            "Docs tree exceeds the supported manifest entry limit",
+        ));
+    }
+    folders.push(record);
     Ok(())
 }
 
@@ -604,7 +652,7 @@ fn file_summary(record: &DocsFileRecord) -> Result<DocsFileSummary, AppError> {
     })
 }
 
-fn file_kind(relative_path: &str) -> DocsFileKind {
+pub(crate) fn file_kind(relative_path: &str) -> DocsFileKind {
     let extension = Path::new(relative_path)
         .extension()
         .and_then(|value| value.to_str())
@@ -725,7 +773,7 @@ fn normalize_relative_path(value: &str) -> Result<String, AppError> {
     Ok(components.join("/"))
 }
 
-fn classify_markdown(source: &str) -> Vec<MarkdownFeature> {
+pub(crate) fn classify_markdown(source: &str) -> Vec<MarkdownFeature> {
     let body = source.strip_prefix('\u{feff}').unwrap_or(source);
     let lines: Vec<&str> = body
         .split('\n')

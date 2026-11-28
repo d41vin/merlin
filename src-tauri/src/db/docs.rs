@@ -23,6 +23,17 @@ pub(crate) struct DocsFileRecord {
     pub(crate) updated_at: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct DocsFolderRecord {
+    pub(crate) id: String,
+    pub(crate) project_id: String,
+    pub(crate) docs_root_id: String,
+    pub(crate) relative_path: String,
+    pub(crate) first_seen_at: String,
+    pub(crate) last_seen_at: String,
+    pub(crate) updated_at: String,
+}
+
 pub(crate) struct DocsFilesRepository<'a> {
     database: &'a AppDatabase,
 }
@@ -51,15 +62,56 @@ impl<'a> DocsFilesRepository<'a> {
         Ok(files)
     }
 
+    pub(crate) fn list_folders(
+        &self,
+        project_id: &str,
+        docs_root_id: &str,
+    ) -> Result<Vec<String>, AppError> {
+        let connection = self.database.lock()?;
+        let mut statement = connection.prepare(
+            "SELECT relative_path FROM docs_folders \
+             WHERE project_id = ?1 AND docs_root_id = ?2 \
+             ORDER BY relative_path COLLATE NOCASE, relative_path",
+        )?;
+        let rows = statement.query_map(params![project_id, docs_root_id], |row| {
+            row.get::<_, String>(0)
+        })?;
+        let mut folders = Vec::new();
+        for folder in rows {
+            folders.push(folder?);
+        }
+        Ok(folders)
+    }
+
     pub(crate) fn replace_manifest(
         &self,
         project_id: &str,
         docs_root_id: &str,
         files: &[DocsFileRecord],
+        folders: &[DocsFolderRecord],
         timestamp: &str,
     ) -> Result<(), AppError> {
         let mut connection = self.database.lock()?;
         let transaction = connection.transaction()?;
+        transaction.execute(
+            "DELETE FROM docs_folders WHERE project_id = ?1 AND docs_root_id = ?2",
+            params![project_id, docs_root_id],
+        )?;
+        for folder in folders {
+            transaction.execute(
+                "INSERT INTO docs_folders (\
+                    id, project_id, docs_root_id, relative_path, first_seen_at, last_seen_at, \
+                    updated_at\
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?5)",
+                params![
+                    folder.id,
+                    project_id,
+                    docs_root_id,
+                    folder.relative_path,
+                    timestamp,
+                ],
+            )?;
+        }
         for file in files {
             transaction.execute(
                 "INSERT INTO docs_files (\
@@ -181,6 +233,25 @@ impl DocsFileRecord {
             encoding: encoding.to_owned(),
             features_json,
             status: status.to_owned(),
+            first_seen_at: timestamp.to_owned(),
+            last_seen_at: timestamp.to_owned(),
+            updated_at: timestamp.to_owned(),
+        }
+    }
+}
+
+impl DocsFolderRecord {
+    pub(crate) fn new(
+        project_id: &str,
+        docs_root_id: &str,
+        relative_path: String,
+        timestamp: &str,
+    ) -> Self {
+        Self {
+            id: Uuid::new_v4().to_string(),
+            project_id: project_id.to_owned(),
+            docs_root_id: docs_root_id.to_owned(),
+            relative_path,
             first_seen_at: timestamp.to_owned(),
             last_seen_at: timestamp.to_owned(),
             updated_at: timestamp.to_owned(),

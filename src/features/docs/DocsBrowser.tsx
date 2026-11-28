@@ -1,7 +1,11 @@
-import { ChevronDown, ChevronRight, FileQuestion, FileText } from "lucide-react"
+import { ChevronDown, ChevronRight, FilePlus2, FileQuestion, FileText, FolderPlus } from "lucide-react"
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
 
 import { Button } from "@/components/ui/button"
+import { Dialog } from "@/components/ui/dialog"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { Textarea } from "@/components/ui/textarea"
 import {
   buildDocsTree,
   collectFolderPaths,
@@ -21,9 +25,10 @@ import { DocumentRenderer } from "@/markdown/renderer"
 interface DocsBrowserProps {
   projectId: string
   store?: DocsStore
+  onEdit?: (relativePath: string) => void
 }
 
-export function DocsBrowser({ projectId, store: providedStore }: DocsBrowserProps) {
+export function DocsBrowser({ projectId, store: providedStore, onEdit }: DocsBrowserProps) {
   const [store] = useState(() => providedStore ?? createDocsStore())
   if (store.kind === "browser-unavailable") {
     return (
@@ -34,7 +39,7 @@ export function DocsBrowser({ projectId, store: providedStore }: DocsBrowserProp
       </section>
     )
   }
-  return <NativeDocsBrowser projectId={projectId} store={store} />
+  return <NativeDocsBrowser projectId={projectId} store={store} onEdit={onEdit} />
 }
 
 type LoadState = "loading" | "ready" | "error"
@@ -81,9 +86,10 @@ function parentFolderPath(path: string): string | null {
 function mergeExpandedFolders(
   current: ReadonlySet<string>,
   files: DocsFileSummary[],
+  folders: string[],
 ): Set<string> {
   const merged = new Set(current)
-  for (const path of collectFolderPaths(buildDocsTree(files))) merged.add(path)
+  for (const path of collectFolderPaths(buildDocsTree(files, folders))) merged.add(path)
   return merged
 }
 
@@ -110,7 +116,15 @@ function formatTimestamp(value: string | null): string {
   }).format(parsed)
 }
 
-function NativeDocsBrowser({ projectId, store }: { projectId: string; store: DocsStore }) {
+function NativeDocsBrowser({
+  projectId,
+  store,
+  onEdit,
+}: {
+  projectId: string
+  store: DocsStore
+  onEdit?: (relativePath: string) => void
+}) {
   const [manifest, setManifest] = useState<DocsManifest | null>(null)
   const [loadState, setLoadState] = useState<LoadState>("loading")
   const [scanning, setScanning] = useState(false)
@@ -123,10 +137,18 @@ function NativeDocsBrowser({ projectId, store }: { projectId: string; store: Doc
   const [readerError, setReaderError] = useState<string | null>(null)
   const [viewMode, setViewMode] = useState<ViewMode>("preview")
   const [activeRowId, setActiveRowId] = useState<string | null>(null)
+  const [createKind, setCreateKind] = useState<"file" | "folder" | null>(null)
+  const [createPath, setCreatePath] = useState("")
+  const [createContent, setCreateContent] = useState("")
+  const [createError, setCreateError] = useState<string | null>(null)
+  const [creating, setCreating] = useState(false)
   const rowRefs = useRef(new Map<string, HTMLElement>())
   const readRequest = useRef(0)
 
-  const tree = useMemo(() => buildDocsTree(manifest?.files ?? []), [manifest])
+  const tree = useMemo(
+    () => buildDocsTree(manifest?.files ?? [], manifest?.folders ?? []),
+    [manifest],
+  )
   const rows = useMemo(() => flattenRows(tree, expanded), [tree, expanded])
   const recent = useMemo(() => recentDocuments(manifest?.files ?? []), [manifest])
   const selectedFile =
@@ -140,7 +162,7 @@ function NativeDocsBrowser({ projectId, store }: { projectId: string; store: Doc
       .then((next) => {
         if (!active) return
         setManifest(next)
-        setExpanded((current) => mergeExpandedFolders(current, next.files))
+        setExpanded((current) => mergeExpandedFolders(current, next.files, next.folders))
         setLoadState("ready")
       })
       .catch(() => {
@@ -182,7 +204,7 @@ function NativeDocsBrowser({ projectId, store }: { projectId: string; store: Doc
     try {
       const next = await store.scanManifest(projectId)
       setManifest(next)
-      setExpanded((current) => mergeExpandedFolders(current, next.files))
+      setExpanded((current) => mergeExpandedFolders(current, next.files, next.folders))
       setLoadState("ready")
       setAnnouncement(
         `Manifest refreshed. ${next.files.length} ${
@@ -195,6 +217,47 @@ function NativeDocsBrowser({ projectId, store }: { projectId: string; store: Doc
       )
     } finally {
       setScanning(false)
+    }
+  }
+
+  async function handleCreate() {
+    const relativePath = createPath.trim()
+    if (!relativePath) {
+      setCreateError("Enter a file or folder path.")
+      return
+    }
+    if (!createKind) return
+    const kind = createKind
+    setCreating(true)
+    setCreateError(null)
+    setAnnouncement(null)
+    try {
+      const result =
+        kind === "file"
+          ? await store.createDocument(projectId, relativePath, createContent)
+          : await store.createFolder(projectId, relativePath)
+      setCreateKind(null)
+      setCreatePath("")
+      setCreateContent("")
+      setAnnouncement(
+        `Created ${kind === "file" ? "file" : "folder"} ${result.relativePath} in the ${result.activeSide.replaceAll("_", " ")}.`,
+      )
+      if (kind === "file") onEdit?.(result.relativePath)
+      try {
+        const next = await store.scanManifest(projectId)
+        setManifest(next)
+        setExpanded((current) => mergeExpandedFolders(current, next.files, next.folders))
+      } catch {
+        setScanError(
+          "The item was created, but the manifest could not be refreshed. Refresh the manifest manually.",
+        )
+      }
+    } catch {
+      setCreateError(
+        "The path could not be created. It may already exist, the Docs root may be unavailable, or a Project Store backup may be required before editing a repository.",
+      )
+    } finally {
+      setCreating(false)
     }
   }
 
@@ -319,6 +382,94 @@ function NativeDocsBrowser({ projectId, store }: { projectId: string; store: Doc
           >
             {scanning ? "Refreshing manifest…" : "Refresh manifest"}
           </Button>
+          <Dialog
+            open={createKind === "file"}
+            onOpenChange={(open) => {
+              setCreateKind(open ? "file" : null)
+              if (!open) {
+                setCreatePath("")
+                setCreateContent("")
+                setCreateError(null)
+              }
+            }}
+            trigger={
+              <Button type="button" size="sm" variant="outline">
+                <FilePlus2 aria-hidden="true" size={14} />
+                New file
+              </Button>
+            }
+            title="New Markdown file"
+            description="Create a file in the active Docs copy. Existing files are never overwritten."
+            footer={
+              <Button type="button" onClick={() => void handleCreate()} disabled={creating}>
+                Create file
+              </Button>
+            }
+          >
+            <div>
+              <Label htmlFor="new-doc-file-path">File path</Label>
+              <Input
+                id="new-doc-file-path"
+                value={createPath}
+                onChange={(event) => setCreatePath(event.target.value)}
+                placeholder="notes/new-page.md"
+                autoComplete="off"
+              />
+            </div>
+            <div>
+              <Label htmlFor="new-doc-file-content">Initial content (optional)</Label>
+              <Textarea
+                id="new-doc-file-content"
+                rows={4}
+                value={createContent}
+                onChange={(event) => setCreateContent(event.target.value)}
+              />
+            </div>
+            {createError ? (
+              <p className="merlin-status" data-kind="error" role="alert">
+                {createError}
+              </p>
+            ) : null}
+          </Dialog>
+          <Dialog
+            open={createKind === "folder"}
+            onOpenChange={(open) => {
+              setCreateKind(open ? "folder" : null)
+              if (!open) {
+                setCreatePath("")
+                setCreateError(null)
+              }
+            }}
+            trigger={
+              <Button type="button" size="sm" variant="outline">
+                <FolderPlus aria-hidden="true" size={14} />
+                New folder
+              </Button>
+            }
+            title="New folder"
+            description="Create a folder in the active Docs copy. Existing paths are never overwritten."
+            footer={
+              <Button type="button" onClick={() => void handleCreate()} disabled={creating}>
+                Create folder
+              </Button>
+            }
+          >
+            <div>
+              <Label htmlFor="new-doc-folder-path">Folder path</Label>
+              <Input
+                id="new-doc-folder-path"
+                value={createPath}
+                onChange={(event) => setCreatePath(event.target.value)}
+                placeholder="notes/archive"
+                autoComplete="off"
+              />
+            </div>
+            {createError ? (
+              <p className="merlin-status" data-kind="error" role="alert">
+                {createError}
+              </p>
+            ) : null}
+          </Dialog>
         </div>
       </div>
 
@@ -342,7 +493,7 @@ function NativeDocsBrowser({ projectId, store }: { projectId: string; store: Doc
           The Docs manifest could not be loaded. Refresh the manifest after confirming the Docs
           root.
         </p>
-      ) : manifest && manifest.files.length === 0 ? (
+      ) : manifest && manifest.files.length === 0 && manifest.folders.length === 0 ? (
         <p className="merlin-reading">
           No entries in this Docs root yet. Add Markdown files in the repository or Project Store,
           then refresh the manifest. Merlin does not scan outside the confirmed Docs root.
@@ -446,30 +597,48 @@ function NativeDocsBrowser({ projectId, store }: { projectId: string; store: Doc
                     </p>
                   </div>
                   {readerState === "ready" && document ? (
-                    canPreview ? (
-                      <div className="merlin-docs-view-toggle" role="group" aria-label="Document view">
+                    <div className="merlin-docs-reader-actions">
+                      {canPreview ? (
+                        <div
+                          className="merlin-docs-view-toggle"
+                          role="group"
+                          aria-label="Document view"
+                        >
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant={viewMode === "preview" ? "secondary" : "ghost"}
+                            aria-pressed={viewMode === "preview"}
+                            onClick={() => setViewMode("preview")}
+                          >
+                            Preview
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant={viewMode === "source" ? "secondary" : "ghost"}
+                            aria-pressed={viewMode === "source"}
+                            onClick={() => setViewMode("source")}
+                          >
+                            Source
+                          </Button>
+                        </div>
+                      ) : (
+                        <span className="merlin-metadata">Source only</span>
+                      )}
+                      {onEdit &&
+                      selectedFile.kind !== "file" &&
+                      selectedFile.status === "present" ? (
                         <Button
                           type="button"
                           size="sm"
-                          variant={viewMode === "preview" ? "secondary" : "ghost"}
-                          aria-pressed={viewMode === "preview"}
-                          onClick={() => setViewMode("preview")}
+                          variant="outline"
+                          onClick={() => onEdit(selectedFile.relativePath)}
                         >
-                          Preview
+                          Edit
                         </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant={viewMode === "source" ? "secondary" : "ghost"}
-                          aria-pressed={viewMode === "source"}
-                          onClick={() => setViewMode("source")}
-                        >
-                          Source
-                        </Button>
-                      </div>
-                    ) : (
-                      <span className="merlin-metadata">Source only</span>
-                    )
+                      ) : null}
+                    </div>
                   ) : null}
                 </div>
 

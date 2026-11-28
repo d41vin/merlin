@@ -1,6 +1,15 @@
 import { invoke } from "@tauri-apps/api/core"
 
-import type { DocsBackupReport, DocsBackupSummary, DocsDocument, DocsManifest } from "@/docs/model"
+import type {
+  DocsActiveSide,
+  DocsBackupReport,
+  DocsBackupSummary,
+  DocsDocument,
+  DocsEditorDocument,
+  DocsFolderResult,
+  DocsManifest,
+  DocsSaveResult,
+} from "@/docs/model"
 
 export interface DocsStore {
   readonly kind: "native" | "browser-unavailable"
@@ -11,6 +20,20 @@ export interface DocsStore {
   enrollBackup(projectId: string): Promise<DocsBackupReport>
   deferBackup(projectId: string): Promise<DocsBackupSummary>
   refreshBackup(projectId: string): Promise<DocsBackupReport>
+  openDocument(projectId: string, relativePath: string): Promise<DocsEditorDocument>
+  saveDocument(
+    projectId: string,
+    relativePath: string,
+    side: DocsActiveSide,
+    expectedHash: string,
+    source: string,
+  ): Promise<DocsSaveResult>
+  createDocument(
+    projectId: string,
+    relativePath: string,
+    source: string,
+  ): Promise<DocsSaveResult>
+  createFolder(projectId: string, relativePath: string): Promise<DocsFolderResult>
 }
 
 export function createDocsStore(): DocsStore {
@@ -26,6 +49,20 @@ export function createDocsStore(): DocsStore {
       enrollBackup: (projectId) => invoke<DocsBackupReport>("docs_backup_enroll", { projectId }),
       deferBackup: (projectId) => invoke<DocsBackupSummary>("docs_backup_defer", { projectId }),
       refreshBackup: (projectId) => invoke<DocsBackupReport>("docs_backup_refresh", { projectId }),
+      openDocument: (projectId, relativePath) =>
+        invoke<DocsEditorDocument>("docs_editor_open", { projectId, relativePath }),
+      saveDocument: (projectId, relativePath, side, expectedHash, source) =>
+        invoke<DocsSaveResult>("docs_editor_save", {
+          projectId,
+          relativePath,
+          side,
+          expectedHash,
+          source,
+        }),
+      createDocument: (projectId, relativePath, source) =>
+        invoke<DocsSaveResult>("docs_file_create", { projectId, relativePath, source }),
+      createFolder: (projectId, relativePath) =>
+        invoke<DocsFolderResult>("docs_folder_create", { projectId, relativePath }),
     }
   }
 
@@ -42,5 +79,9 @@ export function createDocsStore(): DocsStore {
     enrollBackup: unavailable,
     deferBackup: unavailable,
     refreshBackup: unavailable,
+    openDocument: unavailable,
+    saveDocument: unavailable,
+    createDocument: unavailable,
+    createFolder: unavailable,
   }
 }

@@ -617,6 +617,68 @@
   gap: 2px;
 }
 
+.merlin-docs-reader-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--panel-padding);
+}
+
+.merlin-docs-editor {
+  display: grid;
+  gap: var(--panel-padding);
+  min-width: 0;
+  padding-top: var(--section-padding);
+  border-top: var(--border-width) solid var(--border-hairline);
+}
+
+.merlin-docs-editor-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--panel-padding);
+}
+
+.merlin-docs-editor-actions,
+.merlin-docs-editor-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--panel-padding);
+}
+
+.merlin-docs-editor-toolbar {
+  justify-content: space-between;
+}
+
+.merlin-docs-editor-host {
+  width: 100%;
+  min-height: 60vh;
+  max-width: 80ch;
+  margin-inline: auto;
+  padding: var(--section-padding);
+}
+
+.merlin-docs-editor-source {
+  width: 100%;
+  min-height: 60vh;
+  resize: vertical;
+  padding: var(--section-padding);
+  border: var(--border-width) solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.65;
+  outline-offset: 2px;
+}
+
+.merlin-docs-editor-source:focus-visible {
+  outline: 2px solid var(--border-focus);
+}
+
 .merlin-docs-source {
   max-height: 520px;
   overflow: auto;

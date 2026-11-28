@@ -24,6 +24,7 @@ function backupSummary(overrides: Partial<DocsBackupSummary> = {}): DocsBackupSu
     baselineCount: 0,
     missingSourceCount: 0,
     divergentCount: 0,
+    pendingEditCount: 0,
     enrolledAt: null,
     lastRefreshedAt: null,
     lastVerifiedAt: null,
@@ -70,6 +71,18 @@ function createFakeStore(initial: DocsBackupSummary) {
         unchanged: 2,
       }),
     ),
+    openDocument: vi.fn(async () => {
+      throw new Error("not used")
+    }),
+    saveDocument: vi.fn(async () => {
+      throw new Error("not used")
+    }),
+    createDocument: vi.fn(async () => {
+      throw new Error("not used")
+    }),
+    createFolder: vi.fn(async () => {
+      throw new Error("not used")
+    }),
   }
   return store
 }

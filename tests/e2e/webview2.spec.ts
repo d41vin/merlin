@@ -627,6 +627,60 @@ test("project registration and docs-root confirmation persist through a native r
     await docsBrowser.getByRole("treeitem", { name: /asset\.bin/ }).click()
     await expect(docsBrowser.getByText(/not a Markdown document/)).toBeVisible()
 
+    await docsBrowser.getByRole("treeitem", { name: "guide.md" }).click()
+    await docsBrowser.getByRole("button", { name: "Edit" }).click()
+    const editor = session.page.getByRole("region", { name: "Document editor: guide.md" })
+    await expect(editor).toBeVisible()
+    const richEditor = editor.locator("[contenteditable='true']")
+    await expect(richEditor).toHaveAccessibleName("Markdown rich editor")
+    await richEditor.click()
+    await session.page.keyboard.press("Control+End")
+    await session.page.keyboard.type("\n\nEdited in WebView2.")
+    await expect
+      .poll(() => readFileSync(path.join(docsDirectory, "guide.md"), "utf8"), {
+        timeout: 15_000,
+      })
+      .toContain("Edited in WebView2.")
+    await expect(editor.getByText(/Project Store backup is not current/)).toBeVisible()
+
+    await richEditor.click()
+    await session.page.keyboard.press("Control+End")
+    await session.page.keyboard.type(" CtrlS.")
+    await session.page.keyboard.press("Control+s")
+    await expect
+      .poll(() => readFileSync(path.join(docsDirectory, "guide.md"), "utf8"))
+      .toContain("CtrlS.")
+    await editor.getByRole("button", { name: "Close editor" }).click()
+    await expect(editor).toBeHidden()
+    await expect(backupPanel.getByText("Backup needs review")).toBeVisible()
+
+    const docsAfterEdit = session.page.getByRole("region", { name: "Docs browser" })
+    await docsAfterEdit.getByRole("button", { name: "New folder" }).click()
+    const folderDialog = session.page.getByRole("dialog", { name: "New folder" })
+    await folderDialog.getByRole("textbox", { name: "Folder path" }).fill("empty-folder")
+    await folderDialog.getByRole("button", { name: "Create folder" }).click()
+    await expect(folderDialog).toBeHidden()
+    await expect(docsAfterEdit.getByRole("treeitem", { name: "empty-folder" })).toBeVisible()
+
+    await docsAfterEdit.getByRole("button", { name: "New file" }).click()
+    const fileDialog = session.page.getByRole("dialog", { name: "New Markdown file" })
+    await fileDialog.getByRole("textbox", { name: "File path" }).fill("created.md")
+    await fileDialog
+      .getByRole("textbox", { name: "Initial content (optional)" })
+      .fill("# Created\n\nInitial.\n")
+    await fileDialog.getByRole("button", { name: "Create file" }).click()
+    await expect(fileDialog).toBeHidden()
+    const createdEditor = session.page.getByRole("region", {
+      name: "Document editor: created.md",
+    })
+    await expect(createdEditor).toBeVisible()
+    await expect(createdEditor.locator("[contenteditable='true']")).toBeVisible()
+    await createdEditor.getByRole("button", { name: "Close editor" }).click()
+    await expect(createdEditor).toBeHidden()
+    expect(readFileSync(path.join(docsDirectory, "created.md"), "utf8")).toBe(
+      "# Created\n\nInitial.\n",
+    )
+
     const docsAccessibility = await new AxeBuilder({ page: session.page })
       .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
       .analyze()
@@ -648,20 +702,29 @@ test("project registration and docs-root confirmation persist through a native r
     await expect(restartedDetail.getByText(repositoryDirectory)).toBeVisible()
     await expect(restartedDetail.getByText(/docs · Available/)).toBeVisible()
     const restartedBackup = session.page.getByRole("region", { name: "Docs backup" })
-    await expect(restartedBackup.getByText("Backup current")).toBeVisible()
+    await expect(restartedBackup.getByText("Backup needs review")).toBeVisible()
     expect(existsSync(backupGuide)).toBe(true)
+    expect(readFileSync(backupGuide, "utf8")).toBe(guideSource)
     const restartedStatus = await invokeNative<{
       state: string
       fileCount: number
       baselineCount: number
+      pendingEditCount: number
     }>(session.page, "docs_backup_status", { projectId })
     expect({
       state: restartedStatus.state,
       fileCount: restartedStatus.fileCount,
       baselineCount: restartedStatus.baselineCount,
-    }).toEqual({ state: "current", fileCount: 4, baselineCount: 4 })
+      pendingEditCount: restartedStatus.pendingEditCount,
+    }).toEqual({
+      state: "stale",
+      fileCount: 4,
+      baselineCount: 4,
+      pendingEditCount: 2,
+    })
     const restartedDocs = session.page.getByRole("region", { name: "Docs browser" })
     await expect(restartedDocs.getByRole("treeitem", { name: "guide.md" })).toBeVisible()
+    await expect(restartedDocs.getByRole("treeitem", { name: "created.md" })).toBeVisible()
     await expect(restartedDocs.getByRole("button", { name: "Refresh manifest" })).toBeVisible()
     expect(consoleErrors).toEqual([])
   } finally {
