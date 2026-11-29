@@ -1,14 +1,14 @@
 # Phase 2 — Docs and Vault Milestone Plan
 
-Status: **In progress; P2-M1–P2-M8 implemented and automatically verified under D-069. P2-M9 is next.** Phase 1
+Status: **In progress; P2-M1–P2-M8 implemented, automatically verified, and pushed under D-069. P2-M9 is next.** Phase 1
 manual Windows 11 acceptance and hosted CI for a pushed commit remain pending and are recorded
 separately. This document sequences Phase 2 work and may not weaken the authoritative product
 contract.
 
 Date: 2026-11-26
 
-Status update 2026-11-29: P2-M1–P2-M8 are implemented and automatically verified; the P2-M8 feature
-commit is recorded in `BUILD-STATUS.md`. Manual Windows 11 acceptance for P2-M1–P2-M8 and hosted CI
+Status update 2026-11-29: P2-M1–P2-M8 are implemented, automatically verified, and pushed; the latest
+verified feature tip is `752de55` (P2-M8). Manual Windows 11 acceptance for P2-M1–P2-M8 and hosted CI
 remain pending and are never inferred. P2-M9 is the next unblocked slice.
 
 Authoritative requirements:
@@ -798,7 +798,7 @@ migration, resolution/recovery services, UI, tests, and documentation.
 
 ### P2-M8 — Deletion, tombstones, trash, branch and reconnect safety
 
-**Status 2026-11-29:** Implemented and automatically verified under D-069. V10 adds metadata-only deletion tombstones and trash entries. Explicit Markdown/MDX deletion writes a verified trash payload before recording the tombstone and removing the active copies; divergent copies or a changed expected hash are refused. Active tombstones suppress reconciliation/propagation for the path, so absence is never deletion or resurrection. Trash supports restore to both active copies with no-overwrite writes and baseline advancement only after verification, verified export into the Project Store, and explicit purge with payload verification; retention is 30 days with no automatic purge. Branch/HEAD changes still pause propagation and now have an explicit acknowledgement that retains the backup, baseline, and pending items without recreating old-branch files. Reconnect comparison reports path, remote, Docs configuration, manifest count, last observed context, and backup state before an explicit open; a removed repository leaves the project and Trash intact. Product-owner manual acceptance and hosted CI remain pending and are not inferred. The policy is recorded in D-079.
+**Status 2026-11-29:** Implemented, automatically verified, and pushed as `752de55` (`feat: add docs trash and branch recovery safety`). Product-owner manual acceptance and hosted CI are pending and are not inferred. V10 adds metadata-only deletion tombstones and trash entries. Explicit Markdown/MDX deletion writes a verified trash payload before recording the tombstone and removing the active copies; divergent copies or a changed expected hash are refused. Active tombstones suppress reconciliation/propagation for the path, so absence is never deletion or resurrection. Trash supports restore to both active copies with no-overwrite writes and baseline advancement only after verification, verified export into the Project Store, and explicit purge with payload verification; retention is 30 days with no automatic purge. Branch/HEAD changes still pause propagation and now have an explicit acknowledgement that retains the backup, baseline, and pending items without recreating old-branch files. Reconnect comparison reports path, remote, Docs configuration, manifest count, last observed context, and backup state before an explicit open; a removed repository leaves the project and Trash intact. Product-owner manual acceptance and hosted CI remain pending and are not inferred. The policy is recorded in D-079.
 
 **Objective and user-visible outcome**
 

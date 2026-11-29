@@ -4,10 +4,10 @@ Last updated: 2026-11-29
 
 ## Now
 
-- P2-M1–P2-M8 are implemented and automatically verified. The P2-M8 feature slice is committed with this record; the exact feature SHA and push state are recorded below after the commit.
+- P2-M1–P2-M8 are implemented, automatically verified, and pushed. The latest verified feature tip is `752de55` (P2-M8).
 - P2-M8 adds explicit deletion, tombstones, recoverable Trash, branch-context acknowledgement, and reconnect comparison (D-079). V10 adds metadata-only `deletion_tombstones` and `trash_entries`. A verified trash payload is durable before a tombstone/trash transaction removes the path metadata and the active copies; divergent copies or a changed expected hash are refused. Active tombstones suppress reconciliation/propagation for that path. Restore writes both active copies without overwriting an existing differing file and advances the baseline only after verification; export writes a verified Project Store copy; purge requires explicit confirmation and verifies the payload. Branch context changes still pause propagation and now require explicit acknowledgement without recreating old-branch files. Reconnect comparison shows path, remote, Docs configuration, manifest count, last context, and backup state before opening an existing project. P2-M1–P2-M7 remain in place (D-071–D-078).
 - Phase 1 M4 automated closure is complete; M4.2 is product-owner accepted. Manual Windows 11 acceptance for M4.3–M4.6 and P2-M1–P2-M8 remains pending and is not inferred.
-- Branch `main` is synchronized with `origin/main` after the verified P2-M8 feature commit is pushed; the exact push state is recorded in the follow-up status commit. Hosted CI is unverified locally because `gh` is not installed.
+- Branch `main` is synchronized with `origin/main` after this status commit is pushed; the P2-M8 feature tip `752de55` is on `origin`. Hosted CI is unverified locally because `gh` is not installed.
 - No uncommitted work is expected. Use `powershell -NoProfile -File scripts/native.ps1 <command>` for native and verification commands.
 
 ## Next
@@ -23,7 +23,8 @@ Last updated: 2026-11-29
 
 ## Last verified
 
-- 2026-11-29 — P2-M8 feature slice verified on Windows 11 with the exact commands below. The feature commit is the latest local feature tip; push state is recorded in the follow-up status commit.
+- 2026-11-29 — P2-M8 feature `752de55` was pushed to `origin/main`; local `main` is synchronized and has no commits ahead. Hosted CI is unverified locally.
+- The feature slice was verified on Windows 11 with the exact commands below before the push.
 - `format:check` exit 0. `typecheck` exit 0. `lint:frontend`, `lint:rust`, and `lint:rust:harness` exit 0 with `--max-warnings=0` / `-D warnings`.
 - `test:themes` 74 required/declared pairings, 1 theme, 47 production source files.
 - `test:frontend` 27 files, 159 tests. Includes delete confirmation, Trash restore/export/purge confirmations, unavailable-payload disabling, branch-context confirmation, and reconnect comparison.
