@@ -183,7 +183,7 @@ Milestone 4 automated closure is complete under the autonomous operating mandate
 
 ## Phase 2 — Docs and Vault
 
-**Planning status (2026-11-29):** P2-M1–P2-M6 are implemented, automatically verified, and pushed; P2-M7 is next. Phase 1 manual acceptance and hosted CI remain pending. The detailed milestone plan is in `docs/PHASE-2-PLAN.md`. M4-D5 Option B and D-070 are recorded. The summary below remains the authoritative Phase 2 outcome contract; the detailed plan may not weaken it.
+**Planning status (2026-11-29):** P2-M1–P2-M8 are implemented, automatically verified, and pushed; P2-M9 is in progress with the versioned attachment envelope implemented and pushed. Phase 1 manual acceptance and hosted CI remain pending. The detailed milestone plan is in `docs/PHASE-2-PLAN.md`. M4-D5 Option B and D-070 are recorded. The summary below remains the authoritative Phase 2 outcome contract; the detailed plan may not weaken it.
 
 Phase 2 includes the minimum stable project identity, optional repository connection, and Docs-root registration that Docs requires. Phase 3 extends those records into the full Projects area; it must not create a second project identity. The rest of the Phase 2 build list below remains unchanged.
 

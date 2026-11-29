@@ -7,10 +7,10 @@ contract.
 
 Date: 2026-11-26
 
-Status update 2026-11-29: P2-M1–P2-M8 are implemented, automatically verified, and pushed; the latest
-verified feature tip is `752de55` (P2-M8). P2-M9's required versioned attachment envelope is
-implemented (D-080); attachment storage and UI remain. Manual Windows 11 acceptance for P2-M1–P2-M8
-and hosted CI remain pending and are never inferred.
+Status update 2026-11-29: P2-M1–P2-M8 are implemented, automatically verified, and pushed; the P2-M8
+feature tip is `752de55`. P2-M9's required versioned attachment envelope is implemented, verified,
+and pushed as `24d2b1c` (D-080); attachment storage and UI remain. Manual Windows 11 acceptance for
+P2-M1–P2-M8 and hosted CI remain pending and are never inferred.
 
 Authoritative requirements:
 
@@ -888,7 +888,7 @@ migration, trash/reconnect services, UI, tests, and documentation.
 
 ### P2-M9 — Attachments and shared/private assets
 
-**Status 2026-11-29:** In progress. The versioned production attachment envelope required by open decision 4 is implemented and automatically verified (D-080). Private attachment storage, references, shared `docs/assets/` handling, preview/export UI, and the V11 schema remain to be implemented.
+**Status 2026-11-29:** In progress. The versioned production attachment envelope required by open decision 4 is implemented, automatically verified, and pushed as `24d2b1c` (D-080). Private attachment storage, references, shared `docs/assets/` handling, preview/export UI, and the V11 schema remain to be implemented.
 
 **Objective and user-visible outcome**
 
