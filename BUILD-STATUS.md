@@ -4,56 +4,33 @@ Last updated: 2026-11-29
 
 ## Now
 
-- **Phase 2 P2-M6 — Three-way propagation and conflict records** is committed as `a6dfc2d` (`feat: add docs three-way reconciliation`). Automated gates pass. Manual Windows 11 acceptance and hosted CI remain pending.
-- P2-M6 extends the existing persisted sync-operation protocol with V8 Docs identity/finalization and metadata-only `sync_conflicts`; adds safe repository↔backup propagation, atomic new-file publication, identical-change synchronization, divergent conflict records, missing-ambiguity handling, propagation checkpoints, transactional baseline/manifest finalization, restart recovery, and a read-only conflict/propagation surface. Propagation is explicit and pauses on unavailable Docs root, backup, or changed/unavailable Git context. Policy is recorded in D-076.
-- **Phase 2 P2-M5 — Watcher, reconciliation detection, and Git context** is committed as `8b3f208` (`feat: add docs watcher and reconciliation detection`). Manual Windows 11 acceptance and hosted CI remain pending.
-- **Phase 2 P2-M4 — Editor, autosave, revisions, and offline active-copy editing** is committed as `b0dd3b9` (`feat: add source-preserving docs editor and revisions`). Manual Windows 11 acceptance and hosted CI remain pending.
-- **Phase 2 P2-M3 — Backup enrollment and baseline** remains committed as `1bfe64f` (`feat: add docs backup and baseline`). Manual Windows 11 acceptance and hosted CI remain pending.
-- **Phase 2 P2-M2 — Docs manifest and read-only source browser** remains committed as `8125497` (`feat: add read-only docs manifest and browser`). Manual Windows 11 acceptance and hosted CI remain pending.
-- **Phase 2 P2-M1 — project identity, registration, and Project Store foundation** remains committed as `0dc77bc` (`feat: add project and docs registration foundation`). Manual Windows 11 acceptance and hosted CI remain pending.
-- **Phase 1 M4 automated closure** is committed (`7b62f61`). M4.2 is product-owner accepted; M4.3–M4.6 automated gates pass but manual Windows 11 acceptance remains pending and is not inferred.
-- Branch `main`; `origin/main` contains the verified P2-M6 history through `5c4dec6`, including the P2-M5, P2-M4, and P2-M3 slices. Hosted CI for this new tip cannot be queried locally because GitHub CLI is not installed; it is unverified and not inferred. The history through `c40e9a9` previously passed both hosted jobs.
-- **Agent workflow:** `.opencode/agents/merlin.md` uses `steps: 400` and an explicit continuous-execution rule. A `/merlin` command at `.opencode/commands/merlin.md` runs the next roadmap work as the `merlin` agent; use `/merlin <instructions>` or select `merlin` in the agent picker. Verify the active agent before relying on these instructions.
-- Workflow: one primary agent (`merlin`), optional read-only support, local commits and verified-slice pushes, `/wrap` for session handoff.
+- P2-M1–P2-M6 are implemented, automatically verified, and pushed. The latest verified feature tip is `a6dfc2d` (P2-M6); wrap documentation is through `01a5347`.
+- P2-M6 extends the persisted sync-operation protocol for three-way repository/backup propagation, atomic new-file sync, transactional baseline finalization, restart recovery, and read-only conflict records (D-076). P2-M1–P2-M5 remain in place (D-071–D-075).
+- Phase 1 M4 automated closure is complete; M4.2 is product-owner accepted. Manual Windows 11 acceptance for M4.3–M4.6 and P2-M1–P2-M6 remains pending and is not inferred.
+- Branch `main` is synchronized with `origin/main` after this wrap commit; no commits ahead. Hosted CI is unverified locally because `gh` is not installed.
+- No uncommitted work is expected. Use `powershell -NoProfile -File scripts/native.ps1 <command>` for native and verification commands.
 
 ## Next
 
-- Begin **Phase 2, P2-M7 — Conflict resolution and recovery surface** (`docs/PHASE-2-PLAN.md` §P2-M7, `docs/DOCS-AND-VAULT.md` §6, `docs/SECURITY.md`). Preserve P2-M1–P2-M6 records and all earlier gates. Reuse the existing conflict records, versions, and sync-operation recovery states; do not add a second resolution engine.
-- Continue autonomous implementation under D-069. Select the next unblocked slice; commit each verified slice locally.
-- Complete M4.3–M4.6 and P2-M1–P2-M6 manual Windows 11 acceptance when the product owner is available; confirm hosted CI for the pushed history. Record separately; never infer.
-- Push verified slices to `origin/main`; never force-push, rewrite history, delete remote branches, push tags, or publish packages.
-- Update the pinned GitHub Actions that emit Node 20 deprecation warnings when convenient; maintenance, not a blocker.
-- A native folder picker remains deferred (D-071).
+- **P2-M7 — Conflict resolution and recovery surface** (`docs/PHASE-2-PLAN.md` §P2-M7, `docs/DOCS-AND-VAULT.md` §6/§8, `docs/SECURITY.md` §6). Reuse conflict records, revisions, and persisted recovery states.
+- **P2-M8 — Deletion, tombstones, trash, branch and reconnect safety** (`docs/PHASE-2-PLAN.md` §P2-M8, `docs/DOCS-AND-VAULT.md` §7/§9).
 
 ## Blocked
 
 - No implementation blocker.
-- The machine-wide pnpm launcher is broken (`C:\Program Files\nodejs\node_modules\pnpm\pnpm.exe` missing). Use `powershell -NoProfile -File scripts/native.ps1 <command>`. No machine-wide changes without authorization.
-- Manual Windows 11 acceptance is pending; it does not block implementation. Hosted CI for `c40e9a9` passed; the pushed P2-M6 tip is a new hosted run that cannot be queried locally because `gh` is not installed.
-- Escalate only for the conditions in `AGENTS.md`: product direction, security/privacy/data integrity, destructive operations, money/publishing, gates that cannot run, repeated blockers, or unresolved consequential tradeoffs.
+- Manual Windows 11 acceptance for M4.3–M4.6 and P2-M1–P2-M6 is pending; it does not block implementation.
+- Hosted CI for the pushed tip cannot be verified locally because GitHub CLI is not installed; it is unverified and not inferred.
+- The machine-wide pnpm launcher is broken (`C:\Program Files\nodejs\node_modules\pnpm\pnpm.exe` missing); use `scripts/native.ps1`.
 
 ## Last verified
 
-- 2026-11-29 — P2-M6 history pushed to `origin/main` (`c2dc181..5c4dec6`) after the full local gate suite passed. Hosted CI for this new tip is unverified locally because `gh` is not installed.
-- 2026-11-29 — P2-M6 gates, all through `scripts/native.ps1` and all exit 0: `format:check`; `typecheck`; `lint:frontend`; `lint:rust`; `lint:rust:harness`; `test:themes` (74 pairings, 1 theme, 44 production source files); `test:frontend` (26 files, 145 tests); `test:e2e` (8 Chromium); `test:webview2` (3 real WebView2 tests, including Git-backed safe propagation, backup finalization, conflict-free reconciliation, and restart persistence); `test:rust` (97 tests, including 11 propagation integration tests); `test:rust:harness` (100 tests); `tauri build` (release executable plus NSIS installer, 3.51 MiB, production SHA256 `D10FF80327185E030C1A81B52C6EE9E72D3708BDBC1F9A336A54EFB35E0BE551`); `build:test-harness` (harness SHA256 `FA711411F5BB7912ACF3DACB71E5C6A7235BE0AECF484FEBF9CE93E7BA6709D1`); `verify:build-isolation` (7 checks); `verify:production-boundary` (8 gates, evidence in `test-results/production-boundary/evidence.json`); `git diff --check`.
-- 2026-11-29 — P2-M5 history pushed to `origin/main` (`af96ccc..f869809`) after the full local gate suite passed. Hosted CI for this new tip is unverified locally because `gh` is not installed.
-- 2026-11-29 — P2-M5 gates, all through `scripts/native.ps1` and all exit 0: `format:check`; `typecheck`; `lint:frontend`; `lint:rust`; `lint:rust:harness`; `test:themes` (74 pairings, 1 theme, 44 production source files); `test:frontend` (26 files, 143 tests); `test:e2e` (8 Chromium); `test:webview2` (3 real WebView2 tests, including watcher-driven pending changes, Git-unavailable pause, and restart persistence); `test:rust` (86 tests, including 8 reconciliation, 2 watcher, and 3 Git-context tests); `test:rust:harness` (89 tests); `tauri build` (release executable plus NSIS installer, 3.46 MiB, production SHA256 `79E96AE267073FD1E396AC9A0CED309930E3B0DE50808CE5FD977F6308A699CC`); `build:test-harness` (harness SHA256 `A5AF11086062B8F0BC352C7CCF98A18178039230F207C007F233CE3B5497D530`); `verify:build-isolation` (7 checks); `verify:production-boundary` (8 gates, evidence in `test-results/production-boundary/evidence.json`); `git diff --check`.
-- 2026-11-29 — P2-M4 history pushed to `origin/main` (`bd3d2b3..95fce27`) after the full local gate suite passed. Hosted CI for this new tip is unverified locally because `gh` is not installed.
-- 2026-11-29 — P2-M4 gates, all through `scripts/native.ps1` and all exit 0: `format:check`; `typecheck`; `lint:frontend`; `lint:rust`; `lint:rust:harness`; `test:themes` (74 pairings, 1 theme, 44 production source files); `test:frontend` (26 files, 141 tests); `test:e2e` (8 Chromium); `test:webview2` (3 real WebView2 tests, including rich editing, autosave, Ctrl+S, file/folder creation, backup-pending state, and restart persistence); `test:rust` (73 tests, including 13 editor integration tests); `test:rust:harness` (76 tests); `tauri build` (release executable plus NSIS installer, 3.37 MiB, production SHA256 `DCEE85896C305D2BF60F9A1C30C06A7F23DF60C1D0AE9954EC95E4052D861918`); `build:test-harness` (harness SHA256 `38BBB2CF7F25ED530111371AAF06498A1A86FAE3D91CF690D54B969C48425438`); `verify:build-isolation` (7 checks); `verify:production-boundary` (8 gates, evidence in `test-results/production-boundary/evidence.json`); `git diff --check`.
-- 2026-11-29 — P2-M3 history pushed to `origin/main` (`c261410..bd3d2b3`) after the full local gate suite passed. Hosted CI for that tip is unverified locally because `gh` is not installed.
-- 2026-11-29 — P2-M3 gates, all through `scripts/native.ps1` and all exit 0: `format:check` (Prettier all files; rustfmt check); `typecheck` (three TypeScript projects); `lint:frontend`; `lint:rust`; `lint:rust:harness`; `test:themes` (74 required/declared pairings, 1 theme, 43 production source files); `test:frontend` (25 files, 130 tests); `test:e2e` (8 Chromium); `test:webview2` (3 real WebView2 tests, including backup enrollment and restart persistence); `test:rust` (60 tests, including 11 backup integration tests); `test:rust:harness` (63 tests); `tauri build` (release executable plus NSIS installer, 3.25 MiB, production SHA256 `8B63063E851635FEDE459E036C7B2482830B1C8264BFD911026E0C9DC551D596`); `build:test-harness` (harness SHA256 `37D6E6C89EEF1FAC29D3F03ABEFF7DD589EC6FE3352857A4D70988434178A1BA`); `verify:build-isolation` (7 checks); `verify:production-boundary` (8 gates, evidence in `test-results/production-boundary/evidence.json`); `git diff --check`.
-- 2026-11-29 — `test: wait for dialog focus trap to settle` (`6cbc119`): the Chromium controls test now waits for Base UI's inert focus guard to return focus inside the modal instead of sampling the transient guard focus. Full Chromium suite passed 8/8.
-- 2026-11-29 — `/merlin` command added at `.opencode/commands/merlin.md` with `agent: merlin`; it starts the next verified-slice run and accepts `$ARGUMENTS`. Prettier check passed. The existing `/wrap` command remains the only intentional stop-and-clean procedure.
-- 2026-11-29 — `merlin.md` continuous-execution update: `steps` increased from 200 to 400; added explicit “a verified slice is not a session boundary” and “report only when stopping” rules; Prettier check passed; `opencode debug agents` reports the `merlin` agent with `steps: 400`; commit `f687953` pushed to `origin/main`.
-- 2026-11-28 — P2-M2 history pushed to `origin/main` (`c40e9a9..f6977e2`) after the full local gate suite passed. Hosted CI for the new tip is unverified locally because `gh` is not installed.
-- 2026-11-28 — P2-M2 gates, all through `scripts/native.ps1` and all exit 0: `format:check`; `typecheck`; `lint:frontend`; `lint:rust`; `lint:rust:harness`; `test:themes` (74 pairings, 1 theme, 42 production source files); `test:frontend` (24 files, 124 tests); `test:e2e` (8 Chromium); `test:webview2` (3 real WebView2 tests); `test:rust` (49 tests); `test:rust:harness` (50 tests); `tauri build`; `build:test-harness`; `verify:build-isolation`; `verify:production-boundary`; `git diff --check`.
-- 2026-11-28 — P2-M1 gates, all through `scripts/native.ps1` and all exit 0: `format:check`; `typecheck`; `lint:frontend`; `lint:rust`; `lint:rust:harness`; `test:themes` (74 pairings, 39 source files); `test:frontend` (22 files, 114 tests); `test:e2e` (8 Chromium); `test:webview2` (3 real, including registration across restart); `test:rust` (42); `test:rust:harness` (43); `tauri build` (installer generated); `build:test-harness`; `verify:build-isolation`; `verify:production-boundary` (all eight gates); `git diff --check`.
-- 2026-11-28 — M4.2–M4.6 and earlier workflow verification: see git history and `test-results/build-isolation/evidence.json`, `test-results/production-boundary/evidence.json`. No earlier failures remain open.
-- 2026-11-28 — history through `c40e9a9` pushed to `origin/main`; hosted CI passed both jobs (114 Vitest tests; Node 20 action-deprecation warnings only). Manual Windows 11 acceptance remains pending.
-
-## Durable state
-
-- Decisions: D-061–D-066 (M4), D-068 (simplified workflow), D-069 (autonomous mandate), D-070 (controls harness), D-071 (P2-M1 registration/reconnect), D-072 (P2-M2 manifest and file policy), D-073 (P2-M3 explicit verified backup and baseline), D-074 (P2-M4 source-preserving editor and revisions), D-075 (P2-M5 bounded Git context and hint-only watcher), D-076 (P2-M6 persisted three-way propagation and conflict records).
-- Evidence: `test-results/build-isolation/evidence.json`, `test-results/production-boundary/evidence.json`.
-- Session wrap-up: `.opencode/commands/wrap.md`. Continuous execution: `.opencode/agents/merlin.md` (`steps: 400`). Start sessions with the `merlin` agent.
-- Read `AGENTS.md` before resuming.
+- 2026-11-29 — P2-M6 feature `a6dfc2d` plus wrap docs were pushed to `origin/main`; the final tip is `01a5347` and the branch has no commits ahead. Hosted CI is unverified.
+- `format:check`; `typecheck`; `lint:frontend`; `lint:rust`; `lint:rust:harness`; `git diff --check` all exit 0.
+- `test:themes` 74 pairings, 1 theme, 44 production source files; `test:frontend` 26 files, 145 tests.
+- `test:e2e` 8 Chromium tests; `test:webview2` 3 real WebView2 tests, including Git-backed propagation, backup finalization, and restart persistence.
+- `test:rust` 97 tests; `test:rust:harness` 100 tests; includes 11 propagation integration tests and the existing sync/recovery suites.
+- `tauri build` produced the release executable and NSIS installer, 3.51 MiB, production SHA256 `D10FF80327185E030C1A81B52C6EE9E72D3708BDBC1F9A336A54EFB35E0BE551`.
+- `build:test-harness` produced SHA256 `FA711411F5BB7912ACF3DACB71E5C6A7235BE0AECF484FEBF9CE93E7BA6709D1`.
+- `verify:build-isolation` passed 7 checks; `verify:production-boundary` passed 8 gates. Evidence: `test-results/build-isolation/evidence.json`, `test-results/production-boundary/evidence.json`.
+- Manual Windows 11 acceptance and hosted CI remain pending; neither is inferred.
+- Older verification and exact historical evidence: git history through `01a5347` and the evidence files above.

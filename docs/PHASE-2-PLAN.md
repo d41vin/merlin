@@ -1,16 +1,15 @@
 # Phase 2 — Docs and Vault Milestone Plan
 
-Status: **Planned; implementation proceeds under D-069 after Phase 1 automated closure.** Phase 1
+Status: **In progress; P2-M1–P2-M6 implemented and automatically verified under D-069. P2-M7 is next.** Phase 1
 manual Windows 11 acceptance and hosted CI for a pushed commit remain pending and are recorded
 separately. This document sequences Phase 2 work and may not weaken the authoritative product
 contract.
 
 Date: 2026-11-26
 
-Status update 2026-11-28: Phase 1 Milestone 4 automated closure is complete. The product shell,
-navigation, session-only sidebar, minimal controls, proof/controls harnesses, real WebView2 checks,
-production packaging, and production-boundary checks pass. Under D-069, Phase 2 implementation
-begins without waiting for manual acceptance; acceptance and hosted CI are never inferred.
+Status update 2026-11-29: P2-M1–P2-M6 are implemented, automatically verified, and pushed; the latest
+verified feature tip is `a6dfc2d` (P2-M6). Manual Windows 11 acceptance for P2-M1–P2-M6 and hosted CI
+remain pending and are never inferred. P2-M7 is the next unblocked slice.
 
 Authoritative requirements:
 
@@ -116,9 +115,9 @@ the stated commit boundary; do not merge verification or skip the acceptance gat
 
 ### P2-M1 — Project identity, registration, and Project Store foundation
 
-**Status 2026-11-28:** Implemented and automatically verified under D-069. The local commit boundary
-is `feat: add project and docs registration foundation`; no push is authorized. Product-owner manual
-acceptance is pending and is not inferred. V2→V3 migration, project creation with and without a
+**Status 2026-11-28:** Implemented, automatically verified, and pushed as `0dc77bc` (`feat: add project
+and docs registration foundation`). Product-owner manual acceptance and hosted CI are pending and
+are not inferred. V2→V3 migration, project creation with and without a
 repository, explicit Docs-root confirm/create/skip, reconnect detection, path confinement, Project
 Store isolation, browser-unavailable behavior, real WebView2 registration across restart, axe, and
 the existing Phase 1 gates pass. P2-M1 uses typed path fields; a native folder picker remains
