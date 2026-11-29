@@ -4,7 +4,7 @@ Last updated: 2026-11-29
 
 ## Now
 
-- P2-M1–P2-M6 are implemented, automatically verified, and pushed. The latest verified feature tip is `a6dfc2d` (P2-M6); wrap documentation is through `01a5347`.
+- P2-M1–P2-M6 are implemented, automatically verified, and pushed. The latest verified feature tip is `a6dfc2d` (P2-M6).
 - P2-M6 extends the persisted sync-operation protocol for three-way repository/backup propagation, atomic new-file sync, transactional baseline finalization, restart recovery, and read-only conflict records (D-076). P2-M1–P2-M5 remain in place (D-071–D-075).
 - Phase 1 M4 automated closure is complete; M4.2 is product-owner accepted. Manual Windows 11 acceptance for M4.3–M4.6 and P2-M1–P2-M6 remains pending and is not inferred.
 - Branch `main` is synchronized with `origin/main` after this wrap commit; no commits ahead. Hosted CI is unverified locally because `gh` is not installed.
@@ -24,7 +24,7 @@ Last updated: 2026-11-29
 
 ## Last verified
 
-- 2026-11-29 — P2-M6 feature `a6dfc2d` plus wrap docs were pushed to `origin/main`; the final tip is `01a5347` and the branch has no commits ahead. Hosted CI is unverified.
+- 2026-11-29 — P2-M6 feature `a6dfc2d` and the wrap documentation were pushed to `origin/main`; local `main` is synchronized with `origin/main` and has no commits ahead. Hosted CI is unverified.
 - `format:check`; `typecheck`; `lint:frontend`; `lint:rust`; `lint:rust:harness`; `git diff --check` all exit 0.
 - `test:themes` 74 pairings, 1 theme, 44 production source files; `test:frontend` 26 files, 145 tests.
 - `test:e2e` 8 Chromium tests; `test:webview2` 3 real WebView2 tests, including Git-backed propagation, backup finalization, and restart persistence.
@@ -33,4 +33,4 @@ Last updated: 2026-11-29
 - `build:test-harness` produced SHA256 `FA711411F5BB7912ACF3DACB71E5C6A7235BE0AECF484FEBF9CE93E7BA6709D1`.
 - `verify:build-isolation` passed 7 checks; `verify:production-boundary` passed 8 gates. Evidence: `test-results/build-isolation/evidence.json`, `test-results/production-boundary/evidence.json`.
 - Manual Windows 11 acceptance and hosted CI remain pending; neither is inferred.
-- Older verification and exact historical evidence: git history through `01a5347` and the evidence files above.
+- Older verification and exact historical evidence: git history through the P2-M6 feature tip and wrap documentation, plus the evidence files above.
