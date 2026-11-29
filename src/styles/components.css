@@ -1066,7 +1066,6 @@
 
 .merlin-docs-attachment-list li[data-state="removed"] {
   border-left-color: var(--text-tertiary);
-  opacity: 0.75;
 }
 
 .merlin-docs-attachment-summary {

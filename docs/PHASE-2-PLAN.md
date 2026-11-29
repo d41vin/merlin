@@ -1070,6 +1070,8 @@ including the V12 migration, detector/quarantine/purge services, UI, tests, and 
 
 ### P2-M11 — Fault injection, restart, accessibility, and Phase 2 acceptance
 
+**Status 2026-11-30:** In progress. The full automated suite passed after two corrective fixes: attachment purge now deletes managed files before a single transactional metadata/audit finalization and is retryable after partial removal (D-083), and removed attachment rows no longer use opacity so quarantine/status text keeps WCAG AA contrast. A real WebView2 flow now imports, quarantines, purges, and axe-checks the attachment surface. Remaining: the final acceptance record and residual-limitations review; product-owner manual acceptance and hosted CI remain pending and are never inferred.
+
 **Objective and user-visible outcome**
 
 Phase 2 is proven end to end: recovery works after every simulated interruption, restart/resume

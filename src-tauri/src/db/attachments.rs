@@ -251,20 +251,75 @@ impl<'a> DocsAttachmentsRepository<'a> {
         Ok(())
     }
 
-    /// Marks every available copy of an exposed payload removed and purged. Returns the count.
-    pub(crate) fn mark_purged_by_storage_reference(
+    pub(crate) fn list_derivatives_for_payload(
         &self,
         project_id: &str,
         storage_reference: &str,
+    ) -> Result<Vec<AttachmentDerivativeRecord>, AppError> {
+        let connection = self.database.lock()?;
+        let mut statement = connection.prepare(
+            "SELECT d.id, d.project_id, d.attachment_id, d.derivative_kind, \
+                    d.storage_reference, d.content_hash, d.size_bytes, d.media_type, \
+                    d.encryption_context, d.created_at \
+             FROM attachment_derivatives d \
+             JOIN attachments a ON a.id = d.attachment_id \
+             WHERE d.project_id = ?1 AND a.project_id = ?1 AND a.storage_reference = ?2 \
+             ORDER BY d.created_at",
+        )?;
+        let rows =
+            statement.query_map(params![project_id, storage_reference], derivative_from_row)?;
+        let mut derivatives = Vec::new();
+        for derivative in rows {
+            derivatives.push(derivative?);
+        }
+        Ok(derivatives)
+    }
+
+    /// Atomically finalizes a purge after every managed file has been removed. Returns the number
+    /// of attachment records marked purged; zero means a concurrent change already removed them.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn finalize_purge(
+        &self,
+        project_id: &str,
+        storage_reference: &str,
+        attachment_id: &str,
+        event_id: &str,
+        categories: Option<&str>,
+        detail: Option<&str>,
         purged_at: &str,
     ) -> Result<usize, AppError> {
-        let connection = self.database.lock()?;
-        let affected = connection.execute(
+        let mut connection = self.database.lock()?;
+        let transaction = connection.transaction()?;
+        let affected = transaction.execute(
             "UPDATE attachments SET status = 'removed', quarantine_state = 'quarantined', \
                 quarantined_at = COALESCE(quarantined_at, ?3), purged_at = ?3 \
              WHERE project_id = ?1 AND storage_reference = ?2 AND status = 'available'",
             params![project_id, storage_reference, purged_at],
         )?;
+        if affected > 0 {
+            transaction.execute(
+                "DELETE FROM attachment_derivatives \
+                 WHERE project_id = ?1 AND attachment_id IN (\
+                     SELECT id FROM attachments \
+                     WHERE project_id = ?1 AND storage_reference = ?2\
+                 )",
+                params![project_id, storage_reference],
+            )?;
+            transaction.execute(
+                "INSERT INTO attachment_security_events (\
+                    id, project_id, attachment_id, event_kind, categories, detail, created_at\
+                 ) VALUES (?1, ?2, ?3, 'purged', ?4, ?5, ?6)",
+                params![
+                    event_id,
+                    project_id,
+                    attachment_id,
+                    categories,
+                    detail,
+                    purged_at,
+                ],
+            )?;
+        }
+        transaction.commit()?;
         Ok(affected)
     }
 

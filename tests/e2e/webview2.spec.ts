@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process"
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import path from "node:path"
 
 import AxeBuilder from "@axe-core/playwright"
@@ -493,6 +493,8 @@ test("project registration and docs-root confirmation persist through a native r
   test.setTimeout(360_000)
   prepareWebView2Artifacts()
   const repositoryDirectory = path.join(process.cwd(), "test-results", "webview2", "p2-repository")
+  const attachmentSource = path.join(process.cwd(), "test-results", "webview2", "p2-attachment.txt")
+  writeFileSync(attachmentSource, "harmless attachment evidence\n")
   rmSync(repositoryDirectory, { recursive: true, force: true })
   const docsDirectory = path.join(repositoryDirectory, "docs")
   mkdirSync(path.join(docsDirectory, "personal"), { recursive: true })
@@ -622,6 +624,69 @@ test("project registration and docs-root confirmation persist through a native r
       fileCount: backupStatus.fileCount,
       baselineCount: backupStatus.baselineCount,
     }).toEqual({ state: "current", fileCount: 4, baselineCount: 4 })
+
+    const attachmentsPanel = session.page.getByRole("region", { name: "Docs attachments" })
+    await expect(attachmentsPanel.getByText(/No attachments registered yet/)).toBeVisible()
+    await attachmentsPanel.getByRole("button", { name: "Import private file" }).click()
+    const importDialog = session.page.getByRole("dialog", { name: "Import a private attachment" })
+    await importDialog.getByLabel("Source file path").fill(attachmentSource)
+    await importDialog.getByLabel("I confirm that secrets in this file are redacted").check()
+    await importDialog.getByRole("button", { name: "Import and encrypt" }).click()
+    await expect(importDialog).toBeHidden()
+    await expect(
+      session.page.getByText("Private attachment imported and encrypted in the Project Store."),
+    ).toBeVisible()
+    await expect(attachmentsPanel.getByText("p2-attachment.txt", { exact: true })).toBeVisible()
+    const attachmentAccessibility = await new AxeBuilder({ page: session.page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+      .analyze()
+    expect(attachmentAccessibility.violations).toEqual([])
+
+    await attachmentsPanel.getByRole("button", { name: "Quarantine" }).click()
+    const quarantineDialog = session.page.getByRole("dialog", {
+      name: "Quarantine p2-attachment.txt?",
+    })
+    await quarantineDialog.getByRole("button", { name: "Quarantine attachment" }).click()
+    await expect(quarantineDialog).toBeHidden()
+    await expect(
+      attachmentsPanel.getByText(/Blocked from preview, reference, and export/),
+    ).toBeVisible()
+    const quarantineAccessibility = await new AxeBuilder({ page: session.page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+      .analyze()
+    expect(quarantineAccessibility.violations).toEqual([])
+
+    await attachmentsPanel.getByRole("button", { name: "Purge managed copies" }).click()
+    const purgeDialog = session.page.getByRole("dialog", {
+      name: "Purge p2-attachment.txt?",
+    })
+    await purgeDialog.getByRole("button", { name: "Purge managed copies" }).click()
+    await expect(purgeDialog).toBeHidden()
+    await expect(attachmentsPanel.getByText(/Purged 1 managed attachment record/)).toBeVisible()
+    const attachmentProjects = await invokeNative<{ id: string; name: string }[]>(
+      session.page,
+      "projects_list",
+    )
+    const attachmentProjectId = attachmentProjects.find(
+      (project) => project.name === "WebView2 project",
+    )?.id
+    if (!attachmentProjectId) throw new Error("WebView2 attachment project ID is unavailable")
+    const attachmentStore = path.join(
+      process.cwd(),
+      "test-results",
+      "webview2",
+      "data",
+      "project-store",
+      attachmentProjectId,
+      "attachments",
+    )
+    await expect
+      .poll(() => (existsSync(attachmentStore) ? readdirSync(attachmentStore).length : 0))
+      .toBe(0)
+    const purgeAccessibility = await new AxeBuilder({ page: session.page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+      .analyze()
+    expect(purgeAccessibility.violations).toEqual([])
 
     const docsBrowser = session.page.getByRole("region", { name: "Docs browser" })
     await docsBrowser.getByRole("button", { name: "Check changes" }).click()

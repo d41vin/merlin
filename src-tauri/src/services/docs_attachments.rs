@@ -538,7 +538,7 @@ impl<'a> DocsAttachmentsService<'a> {
             .attachments
             .delete_derivatives_for_payload(project_id, &record.storage_reference)?;
         for reference in derivative_references {
-            self.remove_managed_file(&context, &reference);
+            self.remove_managed_file(&context, &reference)?;
         }
 
         let remaining = self
@@ -553,7 +553,7 @@ impl<'a> DocsAttachmentsService<'a> {
                 shared_file_preserved: false,
             });
         }
-        let payload_removed = self.remove_managed_file(&context, &record.storage_reference);
+        let payload_removed = self.remove_managed_file(&context, &record.storage_reference)?;
         Ok(AttachmentRemovalResult {
             attachment_id: record.id,
             display_name: record.display_name,
@@ -618,17 +618,12 @@ impl<'a> DocsAttachmentsService<'a> {
             AttachmentClassification::parse(&record.classification).ok_or_else(database_lost)?;
         let findings = self.detect_attachment(&context, &record);
         let timestamp = utc_timestamp()?;
-        let affected_attachments = self.attachments.mark_purged_by_storage_reference(
-            project_id,
-            &record.storage_reference,
-            &timestamp,
-        )?;
-        let mut derivatives_removed = 0;
-        let derivative_references = self
+        let derivatives = self
             .attachments
-            .delete_derivatives_for_payload(project_id, &record.storage_reference)?;
-        for reference in derivative_references {
-            if self.remove_managed_file(&context, &reference) {
+            .list_derivatives_for_payload(project_id, &record.storage_reference)?;
+        let mut derivatives_removed = 0;
+        for derivative in &derivatives {
+            if self.remove_managed_file(&context, &derivative.storage_reference)? {
                 derivatives_removed += 1;
             }
         }
@@ -644,19 +639,24 @@ impl<'a> DocsAttachmentsService<'a> {
             (false, locations)
         } else {
             (
-                self.remove_managed_file(&context, &record.storage_reference),
+                self.remove_managed_file(&context, &record.storage_reference)?,
                 Vec::new(),
             )
         };
-        self.attachments.insert_security_event(
-            &Uuid::new_v4().to_string(),
+        let affected_attachments = self.attachments.finalize_purge(
             project_id,
-            Some(&record.id),
-            "purged",
+            &record.storage_reference,
+            &record.id,
+            &Uuid::new_v4().to_string(),
             categories_option(&findings).as_deref(),
             Some("user_reported"),
-            &utc_timestamp()?,
+            &timestamp,
         )?;
+        if affected_attachments == 0 {
+            return Err(attachment_error(
+                "the attachment state changed before the purge committed",
+            ));
+        }
         Ok(AttachmentPurgeResult {
             attachment_id: record.id,
             display_name: record.display_name,
@@ -1038,14 +1038,18 @@ impl<'a> DocsAttachmentsService<'a> {
         Ok(path)
     }
 
-    fn remove_managed_file(&self, context: &AttachmentContext, storage_reference: &str) -> bool {
+    fn remove_managed_file(
+        &self,
+        context: &AttachmentContext,
+        storage_reference: &str,
+    ) -> Result<bool, AppError> {
         let Ok(path) = self.managed_path(&context.project_store_path, storage_reference) else {
-            return false;
+            return Ok(false);
         };
         match std::fs::remove_file(&path) {
-            Ok(()) => true,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
-            Err(_) => false,
+            Ok(()) => Ok(true),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+            Err(error) => Err(AppError::io("remove a managed attachment file", &error)),
         }
     }
 }

@@ -498,6 +498,49 @@ fn quarantined_payloads_are_never_reused_for_new_imports_or_derivatives() {
 }
 
 #[test]
+fn purge_finishes_safely_after_a_partial_file_removal() {
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let database =
+        AppDatabase::open_in_data_dir(directory.path()).expect("open application database");
+    let project_id = store_only_project(&database);
+    let source = directory.path().join("interrupted.txt");
+    fs::write(&source, b"interrupted purge fixture").expect("write source");
+    let service = DocsAttachmentsService::new(&database);
+    let attachment_id = imported_id(&service, &project_id, &source);
+    service
+        .store_derivative(
+            &project_id,
+            &attachment_id,
+            "preview",
+            b"derivative bytes",
+            "image/png",
+        )
+        .expect("store derivative");
+    service
+        .quarantine(&project_id, &attachment_id)
+        .expect("quarantine");
+    let store = project_store(&database, &project_id);
+    let payload = payload_files(&store).pop().expect("payload");
+    fs::remove_file(&payload).expect("simulate an interrupted payload deletion");
+    let derivative = derivative_files(&store).pop().expect("derivative");
+    fs::remove_file(&derivative).expect("simulate an interrupted derivative deletion");
+
+    let purge = service
+        .purge(&project_id, &attachment_id)
+        .expect("purge completes after partial removal");
+    assert!(!purge.payload_removed);
+    assert_eq!(purge.derivatives_removed, 0);
+    assert_eq!(purge.affected_attachments, 1);
+    assert_eq!(
+        service.list(&project_id).expect("list")[0].state,
+        AttachmentState::Removed
+    );
+    assert!(audit_categories(&database)
+        .iter()
+        .any(|event| event.starts_with("purged|")));
+}
+
+#[test]
 fn shared_asset_purge_never_modifies_the_repository_file() {
     let directory = tempfile::tempdir().expect("temporary directory");
     let data_directory = directory.path().join("data");

@@ -183,7 +183,7 @@ Milestone 4 automated closure is complete under the autonomous operating mandate
 
 ## Phase 2 — Docs and Vault
 
-**Planning status (2026-11-30):** P2-M1-P2-M9 are implemented, automatically verified, and pushed. P2-M10 is implemented and automatically verified under D-082 (redaction confirmation, bounded local detection, quarantine, and purge). Phase 1 manual acceptance and hosted CI remain pending. The detailed milestone plan is in `docs/PHASE-2-PLAN.md`. M4-D5 Option B and D-070 are recorded. The summary below remains the authoritative Phase 2 outcome contract; the detailed plan may not weaken it.
+**Planning status (2026-11-30):** P2-M1-P2-M10 are implemented, automatically verified, and pushed. P2-M11 is in progress: the full automated suite and real WebView2 attachment accessibility flow pass after correction of attachment-purge ordering (D-083) and a removed-row contrast defect. The final Phase 2 acceptance record remains. Phase 1 manual acceptance and hosted CI remain pending. The detailed milestone plan is in `docs/PHASE-2-PLAN.md`. M4-D5 Option B and D-070 are recorded. The summary below remains the authoritative Phase 2 outcome contract; the detailed plan may not weaken it.
 
 Phase 2 includes the minimum stable project identity, optional repository connection, and Docs-root registration that Docs requires. Phase 3 extends those records into the full Projects area; it must not create a second project identity. The rest of the Phase 2 build list below remains unchanged.
 
