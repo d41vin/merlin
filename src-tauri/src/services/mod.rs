@@ -1,7 +1,9 @@
 pub mod docs;
 pub mod docs_backup;
 pub mod docs_edit;
+pub mod docs_propagation;
 pub mod docs_reconciliation;
+pub mod docs_versions;
 pub mod docs_watch;
 pub mod git_context;
 pub mod launch;

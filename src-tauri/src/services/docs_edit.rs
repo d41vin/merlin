@@ -5,9 +5,7 @@ use serde::Serialize;
 use uuid::Uuid;
 
 use crate::db::backups::{DocsBackupRepository, DocsBaselineRecord};
-use crate::db::edits::{
-    BlockedSaveRecord, DocsEditRepository, DocsEditStateRecord, FileVersionRecord,
-};
+use crate::db::edits::{BlockedSaveRecord, DocsEditRepository, DocsEditStateRecord};
 use crate::db::projects::ProjectsRepository;
 use crate::db::{utc_timestamp, AppDatabase};
 use crate::error::{AppError, AppErrorCode};
@@ -18,10 +16,9 @@ use crate::filesystem::path::RegisteredRoot;
 use crate::services::docs::{
     classify_markdown, file_kind, DocsEncoding, DocsFileKind, MarkdownFeature, MAX_DOCUMENT_BYTES,
 };
+use crate::services::docs_versions::DocsVersionService;
 use crate::services::projects::{DocsRootKind, DocsRootStatus, ProjectService};
 
-const MAX_VERSIONS: usize = 30;
-const VERSIONS_DIRECTORY: &str = "versions";
 const RECOVERY_DIRECTORY: &str = "recovery";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -93,6 +90,7 @@ pub struct DocsEditService<'a> {
     project_records: ProjectsRepository<'a>,
     backups: DocsBackupRepository<'a>,
     edits: DocsEditRepository<'a>,
+    versions: DocsVersionService<'a>,
 }
 
 impl<'a> DocsEditService<'a> {
@@ -103,6 +101,7 @@ impl<'a> DocsEditService<'a> {
             project_records: ProjectsRepository::new(database),
             backups: DocsBackupRepository::new(database),
             edits: DocsEditRepository::new(database),
+            versions: DocsVersionService::new(database),
         }
     }
 
@@ -262,11 +261,12 @@ impl<'a> DocsEditService<'a> {
             });
         }
 
-        let revision_created = self.store_version(
+        let revision_created = self.versions.checkpoint(
             project_id,
-            &context,
+            &context.docs_root_id,
+            &context.project_store_path,
             &relative_path,
-            side,
+            side.as_str(),
             &current_hash,
             &current_bytes,
             "save",
@@ -308,12 +308,12 @@ impl<'a> DocsEditService<'a> {
             baseline_hash.as_deref(),
             &timestamp,
         )?;
-        self.prune_versions(
+        self.versions.prune(
             project_id,
             &context.docs_root_id,
-            &relative_path,
-            side,
             &context.project_store_path,
+            &relative_path,
+            side.as_str(),
         )?;
         Ok(DocsSaveResult {
             relative_path,
@@ -354,11 +354,12 @@ impl<'a> DocsEditService<'a> {
         }
         let timestamp = utc_timestamp()?;
         let new_hash = sha256_bytes(source.as_bytes());
-        let revision_created = self.store_version(
+        let revision_created = self.versions.checkpoint(
             project_id,
-            &context,
+            &context.docs_root_id,
+            &context.project_store_path,
             &relative_path,
-            context.active.side,
+            context.active.side.as_str(),
             &new_hash,
             source.as_bytes(),
             "create",
@@ -387,12 +388,12 @@ impl<'a> DocsEditService<'a> {
             baseline_hash.as_deref(),
             &timestamp,
         )?;
-        self.prune_versions(
+        self.versions.prune(
             project_id,
             &context.docs_root_id,
-            &relative_path,
-            context.active.side,
             &context.project_store_path,
+            &relative_path,
+            context.active.side.as_str(),
         )?;
         Ok(DocsSaveResult {
             relative_path,
@@ -422,86 +423,6 @@ impl<'a> DocsEditService<'a> {
 
     pub fn set_version_pinned(&self, version_id: &str, pinned: bool) -> Result<(), AppError> {
         self.edits.set_version_pinned(version_id, pinned)
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn store_version(
-        &self,
-        project_id: &str,
-        context: &EditContext,
-        relative_path: &str,
-        side: DocsActiveSide,
-        content_hash: &str,
-        bytes: &[u8],
-        reason: &str,
-        timestamp: &str,
-    ) -> Result<bool, AppError> {
-        let version_directory = confined::ensure_directory_chain(
-            &context.project_store_path,
-            &[VERSIONS_DIRECTORY, &context.docs_root_id],
-        )?;
-        let destination = version_directory.join(content_hash);
-        match std::fs::symlink_metadata(&destination) {
-            Ok(metadata) => {
-                if confined::is_link_like(&metadata) || !metadata.is_file() {
-                    return Err(AppError::new(
-                        AppErrorCode::PathOutsideRoot,
-                        "revision storage path is not a plain file",
-                    ));
-                }
-                if sha256_file(&destination)? != content_hash {
-                    return Err(AppError::conflict(
-                        "content-addressed revision storage contains an unexpected file",
-                    ));
-                }
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                let staging = confined::stage_bytes(&destination, bytes)?;
-                if let Err(error) = atomic::publish_new_file(&staging, &destination) {
-                    let _ = std::fs::remove_file(&staging);
-                    if sha256_file(&destination).ok().as_deref() != Some(content_hash) {
-                        return Err(error);
-                    }
-                }
-                if sha256_file(&destination)? != content_hash {
-                    return Err(AppError::new(
-                        AppErrorCode::RecoveryRequired,
-                        "revision storage did not verify after publication",
-                    ));
-                }
-            }
-            Err(error) => {
-                return Err(AppError::io("inspect revision storage", &error));
-            }
-        }
-        let existing = self.edits.list_versions(
-            project_id,
-            &context.docs_root_id,
-            relative_path,
-            side.as_str(),
-        )?;
-        let deduplicated = existing
-            .iter()
-            .any(|version| version.content_hash == content_hash);
-        let storage_reference = format!(
-            "{VERSIONS_DIRECTORY}/{}/{}",
-            context.docs_root_id, content_hash
-        );
-        self.edits.upsert_version(&FileVersionRecord {
-            id: Uuid::new_v4().to_string(),
-            project_id: project_id.to_owned(),
-            docs_root_id: context.docs_root_id.clone(),
-            relative_path: relative_path.to_owned(),
-            side: side.as_str().to_owned(),
-            content_hash: content_hash.to_owned(),
-            storage_reference,
-            size_bytes: i64::try_from(bytes.len()).unwrap_or(i64::MAX),
-            reason: reason.to_owned(),
-            pinned: false,
-            sequence: 0,
-            created_at: timestamp.to_owned(),
-        })?;
-        Ok(!deduplicated)
     }
 
     fn update_edit_state(
@@ -591,39 +512,6 @@ impl<'a> DocsEditService<'a> {
             created_at: timestamp.clone(),
             updated_at: timestamp,
         })?;
-        Ok(())
-    }
-
-    fn prune_versions(
-        &self,
-        project_id: &str,
-        docs_root_id: &str,
-        relative_path: &str,
-        side: DocsActiveSide,
-        project_store: &Path,
-    ) -> Result<(), AppError> {
-        let removed = self.edits.prune_versions(
-            project_id,
-            docs_root_id,
-            relative_path,
-            side.as_str(),
-            MAX_VERSIONS,
-        )?;
-        for reference in removed {
-            if self.edits.count_storage_references(&reference)? > 0 {
-                continue;
-            }
-            let path = project_store.join(&reference);
-            if !path.starts_with(project_store) {
-                continue;
-            }
-            match std::fs::symlink_metadata(&path) {
-                Ok(metadata) if !confined::is_link_like(&metadata) && metadata.is_file() => {
-                    let _ = std::fs::remove_file(&path);
-                }
-                _ => {}
-            }
-        }
         Ok(())
     }
 

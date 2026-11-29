@@ -11,6 +11,9 @@ use crate::services::docs_backup::{DocsBackupReport, DocsBackupService, DocsBack
 use crate::services::docs_edit::{
     DocsActiveSide, DocsEditService, DocsEditorDocument, DocsFolderResult, DocsSaveResult,
 };
+use crate::services::docs_propagation::{
+    DocsConflictSummary, DocsPropagationReport, DocsPropagationService,
+};
 use crate::services::docs_reconciliation::{DocsReconciliationResult, DocsReconciliationService};
 use crate::services::docs_watch::DocsWatcherService;
 
@@ -117,6 +120,24 @@ pub fn reconcile(
     project_id: &str,
 ) -> Result<DocsReconciliationResult, AppError> {
     DocsReconciliationService::new(database).reconcile(project_id)
+}
+
+pub fn propagate(
+    database: &AppDatabase,
+    project_id: &str,
+) -> Result<DocsPropagationReport, AppError> {
+    DocsPropagationService::new(database).propagate(project_id)
+}
+
+pub fn list_conflicts(
+    database: &AppDatabase,
+    project_id: &str,
+) -> Result<Vec<DocsConflictSummary>, AppError> {
+    DocsPropagationService::new(database).list_conflicts(project_id)
+}
+
+pub fn recover_sync(database: &AppDatabase, project_id: &str) -> Result<(), AppError> {
+    DocsPropagationService::new(database).recover(project_id)
 }
 
 #[tauri::command]
@@ -251,4 +272,28 @@ pub fn docs_watch_start(
 pub fn docs_watch_stop(watcher: State<'_, DocsWatcherState>) -> Result<(), AppError> {
     watcher.lock()?.stop();
     Ok(())
+}
+
+#[tauri::command]
+pub fn docs_propagate(
+    project_id: ContentFreeString,
+    database: State<'_, AppDatabase>,
+) -> Result<DocsPropagationReport, AppError> {
+    propagate(database.inner(), &project_id.0)
+}
+
+#[tauri::command]
+pub fn docs_conflicts_list(
+    project_id: ContentFreeString,
+    database: State<'_, AppDatabase>,
+) -> Result<Vec<DocsConflictSummary>, AppError> {
+    list_conflicts(database.inner(), &project_id.0)
+}
+
+#[tauri::command]
+pub fn docs_sync_recover(
+    project_id: ContentFreeString,
+    database: State<'_, AppDatabase>,
+) -> Result<(), AppError> {
+    recover_sync(database.inner(), &project_id.0)
 }

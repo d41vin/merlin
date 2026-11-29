@@ -635,9 +635,47 @@
   gap: var(--panel-padding);
 }
 
+.merlin-docs-reconciliation-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--panel-padding);
+}
+
 .merlin-docs-pending {
   display: grid;
   gap: 4px;
+}
+
+.merlin-docs-conflicts {
+  display: grid;
+  gap: 4px;
+}
+
+.merlin-docs-conflict-list {
+  display: grid;
+  gap: 1px;
+  max-height: 180px;
+  overflow: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.merlin-docs-conflict-list li {
+  display: grid;
+  gap: 2px;
+  padding: 3px 6px;
+  border-left: var(--active-indicator-width) solid var(--danger);
+  border-radius: var(--radius-control);
+  background: var(--bg-canvas);
+}
+
+.merlin-docs-conflict-meta {
+  color: var(--text-tertiary);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: var(--tracking-metadata);
 }
 
 .merlin-docs-pending-list {

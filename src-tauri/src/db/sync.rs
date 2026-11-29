@@ -79,6 +79,13 @@ pub struct SyncOperation {
     pub intended_result_hash: String,
     pub repository_context: String,
     pub state: SyncState,
+    pub operation_kind: String,
+    pub destination_preexisted: bool,
+    pub docs_finalized: bool,
+    pub recovery_detail: Option<String>,
+    pub project_id: Option<String>,
+    pub docs_root_id: Option<String>,
+    pub relative_path: Option<String>,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -87,7 +94,8 @@ pub(crate) const OPERATION_COLUMNS: &str = "\
 operation_id, source_side, destination_side, source_path, destination_path, \
 staging_path, snapshot_path, baseline_hash, expected_source_hash, \
 expected_destination_hash, intended_result_hash, repository_context, state, \
-created_at, updated_at";
+created_at, updated_at, operation_kind, destination_preexisted, docs_finalized, \
+recovery_detail, project_id, docs_root_id, relative_path";
 
 pub(crate) fn operation_from_row(row: &Row<'_>) -> rusqlite::Result<SyncOperation> {
     let source_side = row.get::<_, String>(1)?;
@@ -111,5 +119,12 @@ pub(crate) fn operation_from_row(row: &Row<'_>) -> rusqlite::Result<SyncOperatio
         state: SyncState::parse(&state).ok_or(rusqlite::Error::InvalidQuery)?,
         created_at: row.get(13)?,
         updated_at: row.get(14)?,
+        operation_kind: row.get(15)?,
+        destination_preexisted: row.get::<_, i64>(16)? != 0,
+        docs_finalized: row.get::<_, i64>(17)? != 0,
+        recovery_detail: row.get(18)?,
+        project_id: row.get(19)?,
+        docs_root_id: row.get(20)?,
+        relative_path: row.get(21)?,
     })
 }

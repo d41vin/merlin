@@ -20,6 +20,7 @@ import {
   formatFileSize,
   isMarkdownFamily,
   recentDocuments,
+  type DocsConflictSummary,
   type DocsDocument,
   type DocsFileSummary,
   type DocsManifest,
@@ -35,9 +36,15 @@ interface DocsBrowserProps {
   projectId: string
   store?: DocsStore
   onEdit?: (relativePath: string) => void
+  onSynced?: () => void
 }
 
-export function DocsBrowser({ projectId, store: providedStore, onEdit }: DocsBrowserProps) {
+export function DocsBrowser({
+  projectId,
+  store: providedStore,
+  onEdit,
+  onSynced,
+}: DocsBrowserProps) {
   const [store] = useState(() => providedStore ?? createDocsStore())
   if (store.kind === "browser-unavailable") {
     return (
@@ -48,7 +55,14 @@ export function DocsBrowser({ projectId, store: providedStore, onEdit }: DocsBro
       </section>
     )
   }
-  return <NativeDocsBrowser projectId={projectId} store={store} onEdit={onEdit} />
+  return (
+    <NativeDocsBrowser
+      projectId={projectId}
+      store={store}
+      onEdit={onEdit}
+      onSynced={onSynced}
+    />
+  )
 }
 
 type LoadState = "loading" | "ready" | "error"
@@ -131,6 +145,10 @@ const PENDING_KIND_LABELS: Record<DocsPendingChangeKind, string> = {
   missing: "Missing",
 }
 
+function shortHash(value: string | null): string {
+  return value ? value.slice(0, 8) : "missing"
+}
+
 function contextWarning(status: DocsReconciliationStatus): string {
   if (!status.docsRootAvailable) {
     return "The Docs root is unavailable. The previous manifest and pending view are retained; absence is not deletion."
@@ -152,15 +170,20 @@ function NativeDocsBrowser({
   projectId,
   store,
   onEdit,
+  onSynced,
 }: {
   projectId: string
   store: DocsStore
   onEdit?: (relativePath: string) => void
+  onSynced?: () => void
 }) {
   const [manifest, setManifest] = useState<DocsManifest | null>(null)
   const [loadState, setLoadState] = useState<LoadState>("loading")
   const [reconciling, setReconciling] = useState(false)
   const [reconciliation, setReconciliation] = useState<DocsReconciliationStatus | null>(null)
+  const [conflicts, setConflicts] = useState<DocsConflictSummary[]>([])
+  const [propagating, setPropagating] = useState(false)
+  const [announcementKind, setAnnouncementKind] = useState<"success" | "warning">("success")
   const [scanError, setScanError] = useState<string | null>(null)
   const [announcement, setAnnouncement] = useState<string | null>(null)
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
@@ -200,6 +223,7 @@ function NativeDocsBrowser({
           )
         }
         setReconciliation(result.status)
+        setConflicts(await store.listConflicts(projectId).catch(() => []))
         setLoadState("ready")
         if (announce) {
           const total =
@@ -232,8 +256,17 @@ function NativeDocsBrowser({
   )
 
   useEffect(() => {
-    void handleReconcile(false)
-  }, [handleReconcile])
+    let active = true
+    store
+      .recoverSync(projectId)
+      .catch(() => {})
+      .finally(() => {
+        if (active) void handleReconcile(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [store, projectId, handleReconcile])
 
   useEffect(() => {
     if (rows.length === 0) {
@@ -285,11 +318,56 @@ function NativeDocsBrowser({
 
   useEffect(() => {
     const onVisible = () => {
-      if (document.visibilityState === "visible") void handleReconcile(true)
+      if (document.visibilityState !== "visible") return
+      store
+        .recoverSync(projectId)
+        .catch(() => {})
+        .finally(() => {
+          void handleReconcile(true)
+        })
     }
     document.addEventListener("visibilitychange", onVisible)
     return () => document.removeEventListener("visibilitychange", onVisible)
-  }, [handleReconcile])
+  }, [store, projectId, handleReconcile])
+
+  async function handlePropagate() {
+    setPropagating(true)
+    setScanError(null)
+    setAnnouncement(null)
+    try {
+      const report = await store.propagate(projectId)
+      setReconciliation(report.status)
+      setConflicts(report.conflicts)
+      const next = await store.getManifest(projectId).catch(() => null)
+      if (next) {
+        setManifest(next)
+        setExpanded((current) => mergeExpandedFolders(current, next.files, next.folders))
+      }
+      if (!report.paused) onSynced?.()
+      if (report.paused) {
+        setAnnouncementKind("warning")
+        setAnnouncement(
+          `Propagation paused: ${report.pausedReason ?? "the repository context is not safe to propagate."}`,
+        )
+      } else if (report.conflictsCreated > 0 || report.failed > 0) {
+        setAnnouncementKind("warning")
+        setAnnouncement(
+          `Propagation completed with ${report.conflictsCreated} new ${report.conflictsCreated === 1 ? "conflict" : "conflicts"}. Both copies are preserved.`,
+        )
+      } else {
+        setAnnouncementKind("success")
+        setAnnouncement(
+          `Propagation complete. ${report.propagatedToBackup} copied to backup, ${report.propagatedToRepository} copied to repository, ${report.synchronized} synchronized.`,
+        )
+      }
+    } catch {
+      setScanError(
+        "Propagation could not complete. No file was overwritten; review the pending changes and retry.",
+      )
+    } finally {
+      setPropagating(false)
+    }
+  }
 
   async function handleCreate() {
     const relativePath = createPath.trim()
@@ -442,6 +520,17 @@ function NativeDocsBrowser({
     activeDocument.kind !== "mdx" &&
     !requiresSourceFallback(activeDocument.source)
   const fallback = activeDocument ? fallbackFeatures(activeDocument.source) : []
+  const pendingTotal = reconciliation
+    ? reconciliation.pendingAdded +
+      reconciliation.pendingModified +
+      reconciliation.pendingMissing
+    : 0
+  const canPropagate =
+    manifest?.docsRootKind === "repository" &&
+    reconciliation !== null &&
+    reconciliation.docsRootAvailable &&
+    !reconciliation.contextPaused &&
+    pendingTotal > 0
 
   return (
     <section className="merlin-docs-browser" aria-label="Docs browser">
@@ -559,7 +648,7 @@ function NativeDocsBrowser({
         </p>
       ) : null}
       {announcement ? (
-        <p className="merlin-status" data-kind="success" role="status">
+        <p className="merlin-status" data-kind={announcementKind} role="status">
           {announcement}
         </p>
       ) : null}
@@ -568,9 +657,22 @@ function NativeDocsBrowser({
         <section className="merlin-docs-reconciliation" aria-label="Docs reconciliation">
           <div className="merlin-docs-reconciliation-header">
             <h4 className="merlin-label">Reconciliation</h4>
-            <span className="merlin-metadata">
-              Checked {formatTimestamp(reconciliation.lastReconciledAt)}
-            </span>
+            <div className="merlin-docs-reconciliation-actions">
+              {manifest?.docsRootKind === "repository" ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void handlePropagate()}
+                  disabled={!canPropagate || propagating || reconciling}
+                >
+                  {propagating ? "Propagating…" : "Propagate safe changes"}
+                </Button>
+              ) : null}
+              <span className="merlin-metadata">
+                Checked {formatTimestamp(reconciliation.lastReconciledAt)}
+              </span>
+            </div>
           </div>
           {reconciliation.contextChanged || reconciliation.contextPaused ? (
             <p className="merlin-status" data-kind="warning" role="status">
@@ -589,8 +691,7 @@ function NativeDocsBrowser({
               <p className="merlin-metadata">
                 Pending: {reconciliation.pendingAdded} added ·{" "}
                 {reconciliation.pendingModified} modified · {reconciliation.pendingMissing} missing.
-                Missing files are ambiguous, not deletions. This milestone does not copy or delete
-                files.
+                Missing files are ambiguous, not deletions. Propagation never deletes files.
               </p>
               <ul className="merlin-docs-pending-list" aria-label="Pending Docs changes">
                 {reconciliation.items.map((item) => (
@@ -606,22 +707,41 @@ function NativeDocsBrowser({
           ) : !reconciliation.contextPaused ? (
             <p className="merlin-metadata">No pending changes since the last reconciled state.</p>
           ) : null}
+          {conflicts.length > 0 ? (
+            <div className="merlin-docs-conflicts">
+              <p className="merlin-metadata">
+                {conflicts.length} open{" "}
+                {conflicts.length === 1 ? "conflict" : "conflicts"}. Both copies are preserved;
+                resolution is not available in this milestone.
+              </p>
+              <ul className="merlin-docs-conflict-list" aria-label="Docs conflicts">
+                {conflicts.map((conflict) => (
+                  <li key={conflict.relativePath}>
+                    <span className="merlin-docs-pending-path">{conflict.relativePath}</span>
+                    <span className="merlin-docs-conflict-meta">
+                      repo {shortHash(conflict.repositoryHash)} · backup{" "}
+                      {shortHash(conflict.backupHash)} · base {shortHash(conflict.baseHash)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
         </section>
       ) : null}
 
       {loadState === "loading" ? (
         <p className="merlin-status" data-kind="pending" role="status">
-          Loading Docs manifest
+          Loading Docs reconciliation
         </p>
       ) : loadState === "error" ? (
         <p className="merlin-status" data-kind="error" role="alert">
-          The Docs manifest could not be loaded. Refresh the manifest after confirming the Docs
-          root.
+          The Docs manifest could not be loaded. Check changes after confirming the Docs root.
         </p>
       ) : manifest && manifest.files.length === 0 && manifest.folders.length === 0 ? (
         <p className="merlin-reading">
           No entries in this Docs root yet. Add Markdown files in the repository or Project Store,
-          then refresh the manifest. Merlin does not scan outside the confirmed Docs root.
+          then check changes. Merlin does not scan outside the confirmed Docs root.
         </p>
       ) : (
         <div className="merlin-docs-layout">

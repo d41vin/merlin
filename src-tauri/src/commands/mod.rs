@@ -5,9 +5,9 @@ pub mod settings;
 
 pub use docs::{
     docs_backup_defer, docs_backup_enroll, docs_backup_refresh, docs_backup_status,
-    docs_document_read, docs_editor_open, docs_editor_save, docs_file_create, docs_folder_create,
-    docs_manifest_get, docs_manifest_scan, docs_reconcile, docs_watch_start, docs_watch_stop,
-    DocsWatcherState,
+    docs_conflicts_list, docs_document_read, docs_editor_open, docs_editor_save, docs_file_create,
+    docs_folder_create, docs_manifest_get, docs_manifest_scan, docs_propagate, docs_reconcile,
+    docs_sync_recover, docs_watch_start, docs_watch_stop, DocsWatcherState,
 };
 pub use layout::{preflight_get_layout, preflight_save_layout};
 pub use projects::{

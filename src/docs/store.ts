@@ -7,8 +7,10 @@ import type {
   DocsBackupSummary,
   DocsDocument,
   DocsEditorDocument,
+  DocsConflictSummary,
   DocsFolderResult,
   DocsManifest,
+  DocsPropagationReport,
   DocsReconciliationResult,
   DocsSaveResult,
   DocsWatchKind,
@@ -38,6 +40,9 @@ export interface DocsStore {
   ): Promise<DocsSaveResult>
   createFolder(projectId: string, relativePath: string): Promise<DocsFolderResult>
   reconcile(projectId: string): Promise<DocsReconciliationResult>
+  propagate(projectId: string): Promise<DocsPropagationReport>
+  listConflicts(projectId: string): Promise<DocsConflictSummary[]>
+  recoverSync(projectId: string): Promise<void>
   startWatcher(projectId: string): Promise<void>
   stopWatcher(): Promise<void>
   onWatcherHint(callback: (kind: DocsWatchKind) => void): Promise<() => void>
@@ -72,6 +77,11 @@ export function createDocsStore(): DocsStore {
         invoke<DocsFolderResult>("docs_folder_create", { projectId, relativePath }),
       reconcile: (projectId) =>
         invoke<DocsReconciliationResult>("docs_reconcile", { projectId }),
+      propagate: (projectId) =>
+        invoke<DocsPropagationReport>("docs_propagate", { projectId }),
+      listConflicts: (projectId) =>
+        invoke<DocsConflictSummary[]>("docs_conflicts_list", { projectId }),
+      recoverSync: (projectId) => invoke<void>("docs_sync_recover", { projectId }),
       startWatcher: (projectId) => invoke<void>("docs_watch_start", { projectId }),
       stopWatcher: () => invoke<void>("docs_watch_stop"),
       onWatcherHint: async (callback) => {
@@ -102,6 +112,9 @@ export function createDocsStore(): DocsStore {
     createDocument: unavailable,
     createFolder: unavailable,
     reconcile: unavailable,
+    propagate: unavailable,
+    listConflicts: unavailable,
+    recoverSync: async () => {},
     startWatcher: async () => {},
     stopWatcher: async () => {},
     onWatcherHint: async () => () => {},

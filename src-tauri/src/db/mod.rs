@@ -1,8 +1,10 @@
 pub mod backups;
+pub mod conflicts;
 pub mod docs;
 pub mod edits;
 pub mod path;
 pub mod projects;
+pub mod propagation;
 pub mod reconciliation;
 pub mod settings;
 pub mod sync;
@@ -142,8 +144,10 @@ impl AppDatabase {
                 operation_id, source_side, destination_side, source_path, destination_path, \
                 staging_path, snapshot_path, baseline_hash, expected_source_hash, \
                 expected_destination_hash, intended_result_hash, repository_context, state, \
-                created_at, updated_at\
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+                created_at, updated_at, operation_kind, destination_preexisted, docs_finalized, \
+                recovery_detail, project_id, docs_root_id, relative_path\
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, \
+                ?16, ?17, ?18, ?19, ?20, ?21, ?22)",
             params![
                 operation.operation_id,
                 operation.source_side.as_str(),
@@ -160,6 +164,13 @@ impl AppDatabase {
                 operation.state.as_str(),
                 operation.created_at,
                 operation.updated_at,
+                operation.operation_kind,
+                i64::from(operation.destination_preexisted),
+                i64::from(operation.docs_finalized),
+                operation.recovery_detail,
+                operation.project_id,
+                operation.docs_root_id,
+                operation.relative_path,
             ],
         )?;
         Ok(())
@@ -209,6 +220,62 @@ impl AppDatabase {
             operations.push(operation?);
         }
         Ok(operations)
+    }
+
+    pub(crate) fn list_incomplete_docs_operations(
+        &self,
+        project_id: &str,
+        docs_root_id: &str,
+    ) -> Result<Vec<SyncOperation>, AppError> {
+        let connection = self.lock()?;
+        let sql = format!(
+            "SELECT {OPERATION_COLUMNS} FROM sync_operations \
+             WHERE project_id = ?1 AND docs_root_id = ?2 AND state != 'committed' \
+             ORDER BY created_at, operation_id"
+        );
+        let mut statement = connection.prepare(&sql)?;
+        let rows = statement.query_map(params![project_id, docs_root_id], operation_from_row)?;
+        let mut operations = Vec::new();
+        for operation in rows {
+            operations.push(operation?);
+        }
+        Ok(operations)
+    }
+
+    pub(crate) fn list_unfinalized_docs_operations(
+        &self,
+        project_id: &str,
+        docs_root_id: &str,
+    ) -> Result<Vec<SyncOperation>, AppError> {
+        let connection = self.lock()?;
+        let sql = format!(
+            "SELECT {OPERATION_COLUMNS} FROM sync_operations \
+             WHERE project_id = ?1 AND docs_root_id = ?2 AND docs_finalized = 0 \
+             ORDER BY created_at, operation_id"
+        );
+        let mut statement = connection.prepare(&sql)?;
+        let rows = statement.query_map(params![project_id, docs_root_id], operation_from_row)?;
+        let mut operations = Vec::new();
+        for operation in rows {
+            operations.push(operation?);
+        }
+        Ok(operations)
+    }
+
+    pub(crate) fn set_sync_recovery_detail(
+        &self,
+        operation_id: &str,
+        detail: &str,
+    ) -> Result<(), AppError> {
+        validate_operation_id(operation_id)?;
+        let timestamp = utc_timestamp()?;
+        let connection = self.lock()?;
+        connection.execute(
+            "UPDATE sync_operations SET recovery_detail = ?2, updated_at = ?3 \
+             WHERE operation_id = ?1",
+            params![operation_id, detail, timestamp],
+        )?;
+        Ok(())
     }
 
     fn lock(&self) -> Result<MutexGuard<'_, Connection>, AppError> {

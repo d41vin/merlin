@@ -620,6 +620,8 @@ including the V7 migration, watcher/context services, status UI, tests, and docu
 
 ### P2-M6 — Three-way propagation and conflict records
 
+**Status 2026-11-29:** Implemented and automatically verified under D-069. V8 extends `sync_operations` with Docs identity/finalization and adds metadata-only `sync_conflicts`; the existing persisted sync operation protocol remains the only propagation engine and now supports atomic new-file publication. Explicit propagation compares the baseline with repository and backup bytes, copies safe repository-only or backup-only changes after destination validation, synchronizes identical changes, and creates read-only conflicts for divergence without overwriting either copy. Missing repository files are never recreated from the backup; deletion-versus-edit divergence becomes a conflict. Propagation pauses on an unavailable Docs root, backup, or Git context. Committed operations finalize baselines/manifests/edit state/conflicts transactionally and recover exactly once after restart. Product-owner manual acceptance and hosted CI remain pending and are not inferred. The policy is recorded in D-076.
+
 **Objective and user-visible outcome**
 
 Non-conflicting changes propagate safely between the repository and backup using the last-synced

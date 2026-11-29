@@ -46,6 +46,8 @@ impl Fixture {
             expected_source_hash: changed_hash.clone(),
             expected_destination_hash: original_hash.clone(),
             repository_context: GIT_CONTEXT.to_owned(),
+            destination_preexisted: true,
+            docs_context: None,
         };
         Self {
             source_root: RegisteredRoot::register(&source_directory).expect("source root"),

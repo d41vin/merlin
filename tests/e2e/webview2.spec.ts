@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process"
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import path from "node:path"
 
@@ -496,7 +497,6 @@ test("project registration and docs-root confirmation persist through a native r
   const docsDirectory = path.join(repositoryDirectory, "docs")
   mkdirSync(path.join(docsDirectory, "personal"), { recursive: true })
   mkdirSync(path.join(docsDirectory, "diagrams"), { recursive: true })
-  mkdirSync(path.join(docsDirectory, ".git"), { recursive: true })
   const guideSource = "# WebView2 guide\n\nA **safe** paragraph.\n"
   const notesSource = "---\ntitle: Personal notes\n---\n\n# Notes\n\nKeep this source.\n"
   const mdxSource = "import { Chart } from './Chart.js'\n\n# Chart\n\n<Chart value={1} />\n"
@@ -504,6 +504,30 @@ test("project registration and docs-root confirmation persist through a native r
   writeFileSync(path.join(docsDirectory, "personal", "notes.md"), notesSource)
   writeFileSync(path.join(docsDirectory, "diagrams", "flow.mdx"), mdxSource)
   writeFileSync(path.join(docsDirectory, "asset.bin"), Buffer.from([0, 159, 146, 150]))
+  execFileSync("git", ["init"], { cwd: repositoryDirectory, stdio: "ignore" })
+  execFileSync("git", ["config", "core.autocrlf", "false"], {
+    cwd: repositoryDirectory,
+    stdio: "ignore",
+  })
+  execFileSync("git", ["checkout", "-B", "main"], {
+    cwd: repositoryDirectory,
+    stdio: "ignore",
+  })
+  execFileSync("git", ["add", "."], { cwd: repositoryDirectory, stdio: "ignore" })
+  execFileSync(
+    "git",
+    [
+      "-c",
+      "user.name=Merlin Test",
+      "-c",
+      "user.email=merlin@example.invalid",
+      "commit",
+      "-m",
+      "initial",
+    ],
+    { cwd: repositoryDirectory, stdio: "ignore" },
+  )
+  mkdirSync(path.join(docsDirectory, ".git"), { recursive: true })
   writeFileSync(path.join(docsDirectory, ".git", "config"), "[remote]\n\turl = not-a-document\n")
   let session: WebView2Session | undefined
   const consoleErrors: string[] = []
@@ -602,7 +626,7 @@ test("project registration and docs-root confirmation persist through a native r
     const docsBrowser = session.page.getByRole("region", { name: "Docs browser" })
     await docsBrowser.getByRole("button", { name: "Check changes" }).click()
     await expect(docsBrowser.getByText(/Reconciliation checked/)).toBeVisible()
-    await expect(docsBrowser.getByText(/Git context is unavailable/)).toBeVisible()
+    await expect(docsBrowser.getByText(/Repository context matches/)).toBeVisible()
     await expect(docsBrowser.getByRole("treeitem", { name: "guide.md" })).toBeVisible()
     await expect(docsBrowser.getByRole("treeitem", { name: "personal" })).toBeVisible()
     await expect(docsBrowser.getByRole("treeitem", { name: "notes.md" })).toBeVisible()
@@ -693,6 +717,21 @@ test("project registration and docs-root confirmation persist through a native r
       })
       .toContain("2 added")
 
+    await docsAfterEdit.getByRole("button", { name: "Propagate safe changes" }).click()
+    await expect(docsAfterEdit.getByText(/Propagation complete|Propagation paused/)).toBeVisible({
+      timeout: 15_000,
+    })
+    await expect(reconciliationPanel.getByText(/No pending changes/)).toBeVisible()
+    await expect(backupPanel.getByText("Backup current")).toBeVisible({ timeout: 10_000 })
+    const backupDocs = path.dirname(backupGuide)
+    expect(readFileSync(backupGuide, "utf8")).toBe(
+      readFileSync(path.join(docsDirectory, "guide.md"), "utf8"),
+    )
+    expect(readFileSync(path.join(backupDocs, "created.md"), "utf8")).toBe(
+      "# Created\n\nInitial.\n",
+    )
+    expect(readFileSync(path.join(backupDocs, "external.md"), "utf8")).toBe("# External\n")
+
     const docsAccessibility = await new AxeBuilder({ page: session.page })
       .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
       .analyze()
@@ -714,9 +753,11 @@ test("project registration and docs-root confirmation persist through a native r
     await expect(restartedDetail.getByText(repositoryDirectory)).toBeVisible()
     await expect(restartedDetail.getByText(/docs · Available/)).toBeVisible()
     const restartedBackup = session.page.getByRole("region", { name: "Docs backup" })
-    await expect(restartedBackup.getByText("Backup needs review")).toBeVisible()
+    await expect(restartedBackup.getByText("Backup current")).toBeVisible()
     expect(existsSync(backupGuide)).toBe(true)
-    expect(readFileSync(backupGuide, "utf8")).toBe(guideSource)
+    expect(readFileSync(backupGuide, "utf8")).toBe(
+      readFileSync(path.join(docsDirectory, "guide.md"), "utf8"),
+    )
     const restartedStatus = await invokeNative<{
       state: string
       fileCount: number
@@ -729,10 +770,10 @@ test("project registration and docs-root confirmation persist through a native r
       baselineCount: restartedStatus.baselineCount,
       pendingEditCount: restartedStatus.pendingEditCount,
     }).toEqual({
-      state: "stale",
-      fileCount: 4,
-      baselineCount: 4,
-      pendingEditCount: 2,
+      state: "current",
+      fileCount: 6,
+      baselineCount: 6,
+      pendingEditCount: 0,
     })
     const restartedDocs = session.page.getByRole("region", { name: "Docs browser" })
     await expect(restartedDocs.getByRole("treeitem", { name: "guide.md" })).toBeVisible()
@@ -741,8 +782,10 @@ test("project registration and docs-root confirmation persist through a native r
     const restartedReconciliation = session.page.getByRole("region", {
       name: "Docs reconciliation",
     })
-    await expect(restartedReconciliation.getByText(/Git context is unavailable/)).toBeVisible()
-    await expect(restartedReconciliation.getByText(/2 added · 1 modified/)).toBeVisible()
+    await expect(restartedReconciliation.getByText(/Repository context matches/)).toBeVisible()
+    await expect(
+      restartedReconciliation.getByText(/No pending changes since the last reconciled state/),
+    ).toBeVisible()
     const reconciliationStatus = await invokeNative<{
       status: {
         contextStatus: string
@@ -759,10 +802,10 @@ test("project registration and docs-root confirmation persist through a native r
       pendingModified: reconciliationStatus.status.pendingModified,
       pendingMissing: reconciliationStatus.status.pendingMissing,
     }).toEqual({
-      contextStatus: "unavailable",
-      contextPaused: true,
-      pendingAdded: 2,
-      pendingModified: 1,
+      contextStatus: "available",
+      contextPaused: false,
+      pendingAdded: 0,
+      pendingModified: 0,
       pendingMissing: 0,
     })
     await expect(restartedDocs.getByRole("button", { name: "Check changes" })).toBeVisible()

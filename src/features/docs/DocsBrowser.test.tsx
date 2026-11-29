@@ -109,6 +109,20 @@ function createFakeStore(initial: DocsManifest, scanResult?: DocsManifest) {
       reconcileCount += 1
       return reconciliation(reconcileCount === 1 ? initial : (scanResult ?? initial))
     }),
+    propagate: vi.fn(async () => ({
+      status: reconciliation(scanResult ?? initial).status,
+      conflicts: [],
+      propagatedToBackup: 0,
+      propagatedToRepository: 0,
+      synchronized: 0,
+      conflictsCreated: 0,
+      skippedAmbiguous: 0,
+      failed: 0,
+      paused: false,
+      pausedReason: null,
+    })),
+    listConflicts: vi.fn(async () => []),
+    recoverSync: vi.fn(async () => {}),
     startWatcher: vi.fn(async () => {}),
     stopWatcher: vi.fn(async () => {}),
     onWatcherHint: vi.fn(async () => () => {}),
@@ -389,5 +403,88 @@ describe("docs browser", () => {
     expect(
       await screen.findByText(/Reconciliation checked|Reconciliation found/),
     ).toBeInTheDocument()
+  })
+
+  it("propagates safe changes only when pending and not paused", async () => {
+    const user = userEvent.setup()
+    const initial = manifest([file("guide.md")])
+    const store = createFakeStore(initial)
+    const base = reconciliation(initial).status
+    vi.mocked(store.reconcile).mockResolvedValue({
+      manifest: initial,
+      status: {
+        ...base,
+        pendingModified: 1,
+        items: [
+          {
+            relativePath: "guide.md",
+            kind: "modified",
+            referenceHash: "a".repeat(64),
+            currentHash: "b".repeat(64),
+          },
+        ],
+      },
+    })
+    vi.mocked(store.listConflicts).mockResolvedValue([])
+    vi.mocked(store.propagate).mockResolvedValue({
+      status: { ...base, contextStatus: "available", pendingModified: 0, items: [] },
+      conflicts: [],
+      propagatedToBackup: 1,
+      propagatedToRepository: 0,
+      synchronized: 0,
+      conflictsCreated: 0,
+      skippedAmbiguous: 0,
+      failed: 0,
+      paused: false,
+      pausedReason: null,
+    })
+    render(<DocsBrowser projectId={PROJECT_ID} store={store} />)
+
+    await user.click(await screen.findByRole("button", { name: "Propagate safe changes" }))
+    expect(store.propagate).toHaveBeenCalledWith(PROJECT_ID)
+    expect(await screen.findByText(/Propagation complete\. 1 copied to backup/)).toBeInTheDocument()
+    expect(store.getManifest).toHaveBeenCalledWith(PROJECT_ID)
+  })
+
+  it("lists conflicts read-only without resolution actions", async () => {
+    const initial = manifest([file("guide.md")])
+    const store = createFakeStore(initial)
+    const base = reconciliation(initial).status
+    vi.mocked(store.reconcile).mockResolvedValue({
+      manifest: initial,
+      status: {
+        ...base,
+        contextStatus: "available",
+        pendingModified: 1,
+        items: [
+          {
+            relativePath: "guide.md",
+            kind: "modified",
+            referenceHash: "a".repeat(64),
+            currentHash: "b".repeat(64),
+          },
+        ],
+      },
+    })
+    vi.mocked(store.listConflicts).mockResolvedValue([
+      {
+        relativePath: "guide.md",
+        repositoryHash: "b".repeat(64),
+        backupHash: "c".repeat(64),
+        baseHash: "a".repeat(64),
+        repositoryHead: "d".repeat(40),
+        repositoryBranch: "main",
+        status: "open",
+        createdAt: "2026-11-29T05:00:00Z",
+      },
+    ])
+    render(<DocsBrowser projectId={PROJECT_ID} store={store} />)
+
+    const panel = await screen.findByRole("region", { name: "Docs reconciliation" })
+    expect(within(panel).getByText(/1 open conflict/)).toBeInTheDocument()
+    const conflictList = within(panel).getByRole("list", { name: "Docs conflicts" })
+    expect(within(conflictList).getByText("guide.md")).toBeInTheDocument()
+    expect(within(conflictList).getByText(/repo bbbbbbbb/)).toBeInTheDocument()
+    expect(within(panel).queryByRole("button", { name: /Keep |Resolve|Compare/ })).toBeNull()
   })
 })

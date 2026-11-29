@@ -60,6 +60,7 @@ function NativeProjectsPage({ store, docsStore }: { store: ProjectStore; docsSto
   const [choosePath, setChoosePath] = useState("")
   const [docsError, setDocsError] = useState<string | null>(null)
   const [editingPath, setEditingPath] = useState<string | null>(null)
+  const [docsRevision, setDocsRevision] = useState(0)
 
   const selected = projects?.find((project) => project.id === selectedId) ?? null
   const selectedRepositoryPath = selected?.repository?.path ?? null
@@ -645,7 +646,7 @@ function NativeProjectsPage({ store, docsStore }: { store: ProjectStore; docsSto
                   <>
                     {docsRoot && docsRoot.status !== "skipped" ? (
                       <DocsBackupPanel
-                        key={`${selected.id}-backup`}
+                        key={`${selected.id}-backup-${docsRevision}`}
                         projectId={selected.id}
                         store={docs}
                       />
@@ -661,6 +662,7 @@ function NativeProjectsPage({ store, docsStore }: { store: ProjectStore; docsSto
                           projectId={selected.id}
                           store={docs}
                           onEdit={setEditingPath}
+                          onSynced={() => setDocsRevision((revision) => revision + 1)}
                         />
                       </>
                     ) : null}

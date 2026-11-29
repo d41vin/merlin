@@ -28,7 +28,21 @@ pub struct SyncRequest {
     pub expected_source_hash: String,
     pub expected_destination_hash: String,
     pub repository_context: String,
+    /// True when the destination file must already exist. False creates a new destination and
+    /// requires the zero hash sentinel for the baseline and expected destination.
+    pub destination_preexisted: bool,
+    pub docs_context: Option<SyncDocsContext>,
 }
+
+#[derive(Debug, Clone)]
+pub struct SyncDocsContext {
+    pub project_id: String,
+    pub docs_root_id: String,
+    pub relative_path: String,
+    pub operation_kind: String,
+}
+
+pub const ZERO_HASH: &str = "0000000000000000000000000000000000000000000000000000000000000000";
 
 /// Deterministic driver stops used by integration tests to exercise persisted recovery states.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -197,9 +211,30 @@ impl<'a> SyncService<'a> {
         let source_path = self
             .source_root
             .resolve_existing_file(&request.source_path)?;
-        let destination_path = self
-            .destination_root
-            .resolve_existing_file(&request.destination_path)?;
+        let destination_path = if request.destination_preexisted {
+            if baseline_hash == ZERO_HASH || expected_destination_hash == ZERO_HASH {
+                return Err(AppError::conflict(
+                    "an existing destination requires real baseline and destination hashes",
+                ));
+            }
+            let destination = self
+                .destination_root
+                .resolve_existing_file(&request.destination_path)?;
+            if sha256_file(&destination)? != expected_destination_hash {
+                return Err(AppError::conflict(
+                    "destination no longer matches the supplied baseline",
+                ));
+            }
+            destination
+        } else {
+            if baseline_hash != ZERO_HASH || expected_destination_hash != ZERO_HASH {
+                return Err(AppError::conflict(
+                    "a new destination requires the zero hash sentinel",
+                ));
+            }
+            self.destination_root
+                .resolve_new(&request.destination_path)?
+        };
         if source_path == destination_path {
             return Err(AppError::conflict(
                 "source and destination must be different files",
@@ -209,11 +244,6 @@ impl<'a> SyncService<'a> {
         if sha256_file(&source_path)? != expected_source_hash {
             return Err(AppError::conflict(
                 "source hash changed before sync intent was prepared",
-            ));
-        }
-        if sha256_file(&destination_path)? != expected_destination_hash {
-            return Err(AppError::conflict(
-                "destination no longer matches the supplied baseline",
             ));
         }
 
@@ -227,6 +257,7 @@ impl<'a> SyncService<'a> {
         let staging_path = parent.join(format!(".merlin-preflight-{operation_id}.staged"));
         let snapshot_path = parent.join(format!(".merlin-preflight-{operation_id}.snapshot"));
         let timestamp = timestamp()?;
+        let docs_context = request.docs_context.as_ref();
         Ok(SyncOperation {
             operation_id: operation_id.clone(),
             source_side: request.source_side,
@@ -241,6 +272,15 @@ impl<'a> SyncService<'a> {
             intended_result_hash: expected_source_hash,
             repository_context: request.repository_context.clone(),
             state: SyncState::Prepared,
+            operation_kind: docs_context
+                .map(|context| context.operation_kind.clone())
+                .unwrap_or_else(|| "prototype".to_owned()),
+            destination_preexisted: request.destination_preexisted,
+            docs_finalized: false,
+            recovery_detail: None,
+            project_id: docs_context.map(|context| context.project_id.clone()),
+            docs_root_id: docs_context.map(|context| context.docs_root_id.clone()),
+            relative_path: docs_context.map(|context| context.relative_path.clone()),
             created_at: timestamp.clone(),
             updated_at: timestamp,
         })
@@ -287,11 +327,12 @@ impl<'a> SyncService<'a> {
         if !self.staging_matches(&operation)? {
             return self.pause(operation);
         }
-        if !self.ensure_snapshot(&operation)? {
+        if operation.destination_preexisted && !self.ensure_snapshot(&operation)? {
             return self.pause(operation);
         }
 
-        // This durable transition and the verified recovery snapshot precede irreversible replacement.
+        // This durable transition and, for replacement, the verified recovery snapshot precede
+        // irreversible publication or replacement.
         let operation = self.transition(operation, SyncState::Replacing)?;
         if interruption == Some(InterruptionPoint::AfterReplacingIntent) {
             return Ok(report(
@@ -301,16 +342,23 @@ impl<'a> SyncService<'a> {
         }
 
         // Recheck every protected artifact after the durable transition as well as before it.
-        if !self.source_and_destination_match(&operation)?
-            || !self.staging_matches(&operation)?
-            || !self.snapshot_matches(&operation)?
-        {
+        if !self.source_and_destination_match(&operation)? || !self.staging_matches(&operation)? {
             return self.pause(operation);
         }
-        crate::filesystem::atomic::replace_file(
-            &operation.staging_path,
-            &operation.destination_path,
-        )?;
+        if operation.destination_preexisted {
+            if !self.snapshot_matches(&operation)? {
+                return self.pause(operation);
+            }
+            crate::filesystem::atomic::replace_file(
+                &operation.staging_path,
+                &operation.destination_path,
+            )?;
+        } else {
+            crate::filesystem::atomic::publish_new_file(
+                &operation.staging_path,
+                &operation.destination_path,
+            )?;
+        }
         if interruption == Some(InterruptionPoint::AfterReplacement) {
             return Ok(report(
                 operation,
@@ -337,14 +385,9 @@ impl<'a> SyncService<'a> {
         current_repository_context: &str,
     ) -> Result<SyncReport, AppError> {
         self.validate_auxiliary_paths(&operation)?;
-        let destination = self
-            .destination_root
-            .resolve_existing_file(&operation.destination_path)?;
-        let destination_hash = sha256_file(&destination)?;
-
-        if destination_hash == operation.intended_result_hash {
-            // Never commit a post-replacement state without a valid pre-write original.
-            if !self.snapshot_matches(&operation)? {
+        let destination = self.destination_state(&operation)?;
+        if destination.as_deref() == Some(operation.intended_result_hash.as_str()) {
+            if operation.destination_preexisted && !self.snapshot_matches(&operation)? {
                 return self.pause(operation);
             }
             let operation = self.verify_replacement(operation, current_repository_context)?;
@@ -354,12 +397,18 @@ impl<'a> SyncService<'a> {
             return self.commit_verified(operation, current_repository_context);
         }
 
-        if destination_hash == operation.expected_destination_hash {
+        if !operation.destination_preexisted && destination.is_none() {
+            // Creation did not occur. Revalidate source, destination, and staging before retry.
+            return self.replace_verify_commit(operation, current_repository_context, None);
+        }
+        if operation.destination_preexisted
+            && destination.as_deref() == Some(operation.expected_destination_hash.as_str())
+        {
             // Replacement did not occur. Revalidate source, destination, and staging before retry.
             return self.replace_verify_commit(operation, current_repository_context, None);
         }
 
-        // A third hash is an external/unknown state. Preserve it and all internal copies.
+        // A third state is external/unknown. Preserve it and all internal copies.
         self.pause(operation)
     }
 
@@ -372,14 +421,13 @@ impl<'a> SyncService<'a> {
             let operation = self.pause(operation)?.operation;
             return Ok(operation);
         }
-        let destination = self
-            .destination_root
-            .resolve_existing_file(&operation.destination_path)?;
-        if sha256_file(&destination)? != operation.intended_result_hash {
+        if self.destination_state(&operation)?.as_deref()
+            != Some(operation.intended_result_hash.as_str())
+        {
             let operation = self.pause(operation)?.operation;
             return Ok(operation);
         }
-        if !self.snapshot_matches(&operation)? {
+        if operation.destination_preexisted && !self.snapshot_matches(&operation)? {
             let operation = self.pause(operation)?.operation;
             return Ok(operation);
         }
@@ -400,16 +448,15 @@ impl<'a> SyncService<'a> {
         if operation.repository_context != current_repository_context {
             return self.pause(operation);
         }
-        let destination = self
-            .destination_root
-            .resolve_existing_file(&operation.destination_path)?;
-        if sha256_file(&destination)? != operation.intended_result_hash
-            || !self.snapshot_matches(&operation)?
+        if self.destination_state(&operation)?.as_deref()
+            != Some(operation.intended_result_hash.as_str())
+            || (operation.destination_preexisted && !self.snapshot_matches(&operation)?)
         {
             return self.pause(operation);
         }
 
-        // Phase 0 commits only its durable operation result; later Docs phases add manifests/baselines.
+        // Phase 0 commits only its durable operation result; Docs finalization updates manifests
+        // and baselines after this state is durable.
         let operation = self.transition(operation, SyncState::Committed)?;
         let cleanup_pending = match self.staging_matches(&operation) {
             Ok(false) => true, // Preserve an unexpected file rather than deleting it as ours.
@@ -432,11 +479,32 @@ impl<'a> SyncService<'a> {
         let source = self
             .source_root
             .resolve_existing_file(&operation.source_path)?;
-        let destination = self
+        if sha256_file(&source)? != operation.expected_source_hash {
+            return Ok(false);
+        }
+        if operation.destination_preexisted {
+            Ok(self.destination_state(operation)?.as_deref()
+                == Some(operation.expected_destination_hash.as_str()))
+        } else {
+            Ok(self.destination_state(operation)?.is_none())
+        }
+    }
+
+    /// Returns the destination hash, or None when the destination does not exist.
+    fn destination_state(&self, operation: &SyncOperation) -> Result<Option<String>, AppError> {
+        match self
             .destination_root
-            .resolve_existing_file(&operation.destination_path)?;
-        Ok(sha256_file(&source)? == operation.expected_source_hash
-            && sha256_file(&destination)? == operation.expected_destination_hash)
+            .resolve_existing_file(&operation.destination_path)
+        {
+            Ok(destination) => Ok(Some(sha256_file(&destination)?)),
+            Err(error) if error.code == AppErrorCode::PathUnavailable => {
+                match std::fs::symlink_metadata(&operation.destination_path) {
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+                    _ => Err(error),
+                }
+            }
+            Err(error) => Err(error),
+        }
     }
 
     fn ensure_snapshot(&self, operation: &SyncOperation) -> Result<bool, AppError> {

@@ -55,6 +55,37 @@ impl RegisteredRoot {
         }
         Ok(canonical)
     }
+
+    /// Resolves a not-yet-existing destination inside the root. The parent must already exist and
+    /// stay inside the canonical root; the final component must not exist.
+    pub fn resolve_new(&self, candidate: &Path) -> Result<PathBuf, AppError> {
+        let joined = if candidate.is_absolute() {
+            candidate.to_path_buf()
+        } else {
+            self.canonical.join(candidate)
+        };
+        let parent = joined.parent().ok_or_else(|| {
+            AppError::new(AppErrorCode::PathOutsideRoot, "new path has no parent")
+        })?;
+        let canonical_parent = canonicalize(parent)?;
+        if !canonical_parent.starts_with(&self.canonical) {
+            return Err(AppError::new(
+                AppErrorCode::PathOutsideRoot,
+                "new path escapes its registered root",
+            ));
+        }
+        let file_name = joined.file_name().ok_or_else(|| {
+            AppError::new(AppErrorCode::PathOutsideRoot, "new path has no file name")
+        })?;
+        let destination = canonical_parent.join(file_name);
+        if std::fs::symlink_metadata(&destination).is_ok() {
+            return Err(AppError::new(
+                AppErrorCode::Conflict,
+                "new destination already exists",
+            ));
+        }
+        Ok(destination)
+    }
 }
 
 fn canonicalize(path: &Path) -> Result<PathBuf, AppError> {

@@ -150,6 +150,30 @@ export interface DocsReconciliationResult {
   manifest: DocsManifest | null
 }
 
+export interface DocsConflictSummary {
+  relativePath: string
+  repositoryHash: string | null
+  backupHash: string | null
+  baseHash: string | null
+  repositoryHead: string | null
+  repositoryBranch: string | null
+  status: string
+  createdAt: string
+}
+
+export interface DocsPropagationReport {
+  status: DocsReconciliationStatus
+  conflicts: DocsConflictSummary[]
+  propagatedToBackup: number
+  propagatedToRepository: number
+  synchronized: number
+  conflictsCreated: number
+  skippedAmbiguous: number
+  failed: number
+  paused: boolean
+  pausedReason: string | null
+}
+
 export type DocsWatchKind = "changed" | "error"
 
 export interface DocsFolderNode {
