@@ -230,6 +230,44 @@ export interface DocsRecoveryOperation {
   updatedAt: string
 }
 
+export interface DocsTrashEntry {
+  id: string
+  relativePath: string
+  contentHash: string
+  sizeBytes: number
+  sourceSide: DocsActiveSide
+  deletedAt: string
+  purgeAfter: string
+  expired: boolean
+  payloadAvailable: boolean
+}
+
+export interface DocsDeleteResult {
+  relativePath: string
+  trash: DocsTrashEntry
+  removedRepository: boolean
+  removedBackup: boolean
+}
+
+export interface DocsRestoreResult {
+  relativePath: string
+  contentHash: string
+  restoredSides: string[]
+  baselineAdvanced: boolean
+}
+
+export interface DocsTrashExportResult {
+  relativePath: string
+  exportPath: string
+  contentHash: string
+}
+
+export interface DocsPurgeResult {
+  trashId: string
+  relativePath: string
+  purged: boolean
+}
+
 export interface DocsPropagationReport {
   status: DocsReconciliationStatus
   conflicts: DocsConflictSummary[]

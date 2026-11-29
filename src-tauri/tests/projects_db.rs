@@ -68,7 +68,7 @@ fn v2_database_upgrades_to_v3_and_preserves_settings_and_history() {
             row.get(0)
         })
         .expect("count migrations");
-    assert_eq!(migration_count, 9);
+    assert_eq!(migration_count, 10);
     let preserved: String = connection
         .query_row(
             "SELECT value_json FROM settings WHERE key = 'custom.setting'",
@@ -257,6 +257,7 @@ fn duplicate_repository_path_or_remote_identity_returns_existing_project() {
         RepositoryConnectOutcome::AlreadyConnected {
             existing_project_id,
             existing_project_name,
+            ..
         } => {
             assert_eq!(existing_project_id, first.id);
             assert_eq!(existing_project_name, "First project");

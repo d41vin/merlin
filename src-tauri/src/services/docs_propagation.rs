@@ -9,6 +9,7 @@ use crate::db::backups::{DocsBackupRepository, DocsBaselineRecord};
 use crate::db::conflicts::{SyncConflictRecord, SyncConflictRepository};
 use crate::db::projects::ProjectsRepository;
 use crate::db::propagation::{SyncFinalization, SyncFinalizationRepository};
+use crate::db::trash::DocsTrashRepository;
 use crate::db::{utc_timestamp, AppDatabase};
 use crate::error::{AppError, AppErrorCode};
 use crate::filesystem::confined;
@@ -65,6 +66,7 @@ pub struct DocsPropagationService<'a> {
     database: &'a AppDatabase,
     backups: DocsBackupRepository<'a>,
     conflicts: SyncConflictRepository<'a>,
+    trash: DocsTrashRepository<'a>,
     versions: DocsVersionService<'a>,
     finalization: SyncFinalizationRepository<'a>,
 }
@@ -75,6 +77,7 @@ impl<'a> DocsPropagationService<'a> {
             database,
             backups: DocsBackupRepository::new(database),
             conflicts: SyncConflictRepository::new(database),
+            trash: DocsTrashRepository::new(database),
             versions: DocsVersionService::new(database),
             finalization: SyncFinalizationRepository::new(database),
         }
@@ -138,6 +141,11 @@ impl<'a> DocsPropagationService<'a> {
         let mut paths: BTreeSet<String> = repo_files.keys().cloned().collect();
         paths.extend(backup_files.keys().cloned());
         paths.extend(baseline_by_path.keys().map(|path| (*path).to_owned()));
+        let tombstones: BTreeSet<String> = self
+            .trash
+            .list_active_paths(project_id, &context.docs_root_id)?
+            .into_iter()
+            .collect();
 
         let mut propagated_to_backup = 0;
         let mut propagated_to_repository = 0;
@@ -147,6 +155,9 @@ impl<'a> DocsPropagationService<'a> {
         let mut failed = 0;
 
         for relative_path in paths {
+            if tombstones.contains(&relative_path) {
+                continue;
+            }
             let repo = repo_files.get(&relative_path);
             let backup = backup_files.get(&relative_path);
             let baseline = baseline_by_path.get(relative_path.as_str()).copied();

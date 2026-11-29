@@ -42,9 +42,27 @@ export interface DocsRootDetection {
   configured: DocsRootSummary | null
 }
 
+export interface RepositoryReconnectComparison {
+  localPath: string
+  remoteIdentity: string | null
+  docsRootKind: DocsRootKind | null
+  docsRootStatus: DocsRootStatus | null
+  docsRootRelativePath: string | null
+  docsRootAvailable: boolean
+  manifestFileCount: number
+  lastObservedHead: string | null
+  lastObservedBranch: string | null
+  backupState: string | null
+}
+
 export type RepositoryConnectOutcome =
   | { status: "connected"; project: ProjectSummary }
-  | { status: "alreadyConnected"; existingProjectId: string; existingProjectName: string }
+  | {
+      status: "alreadyConnected"
+      existingProjectId: string
+      existingProjectName: string
+      comparison: RepositoryReconnectComparison
+    }
 
 export const PROJECT_STATUS_LABELS: Record<ProjectStatus, string> = {
   planned: "Planned",

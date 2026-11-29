@@ -4,37 +4,36 @@ Last updated: 2026-11-29
 
 ## Now
 
-- P2-M1–P2-M7 are implemented, automatically verified, and pushed. The latest verified feature tip is `48fdfd2` (P2-M7).
-- P2-M7 adds the conflict-resolution and recovery surface (D-077) plus the internal-auxiliary scan exclusion (D-078). V9 adds content-free conflict resolution metadata. Typed keep-repository, keep-backup, save-both, and resolved-content actions are expected-hash and HEAD/branch context gated, checkpoint both sides before writes, reuse the persisted sync-operation protocol for validated replacement/creation, and advance the baseline only after verification. Save-both preserves the backup version as a new sibling document without overwriting either original. The recovery surface lists persisted incomplete operations with preserved snapshot/staging indicators, retries safe recovery, and discards only a revalidated unused prepared record. P2-M1–P2-M6 remain in place (D-071–D-076).
-- Phase 1 M4 automated closure is complete; M4.2 is product-owner accepted. Manual Windows 11 acceptance for M4.3–M4.6 and P2-M1–P2-M7 remains pending and is not inferred.
-- Branch `main` is synchronized with `origin/main` at `4619b44`; no commits ahead. Hosted CI is unverified locally because `gh` is not installed.
+- P2-M1–P2-M8 are implemented and automatically verified. The P2-M8 feature slice is committed with this record; the exact feature SHA and push state are recorded below after the commit.
+- P2-M8 adds explicit deletion, tombstones, recoverable Trash, branch-context acknowledgement, and reconnect comparison (D-079). V10 adds metadata-only `deletion_tombstones` and `trash_entries`. A verified trash payload is durable before a tombstone/trash transaction removes the path metadata and the active copies; divergent copies or a changed expected hash are refused. Active tombstones suppress reconciliation/propagation for that path. Restore writes both active copies without overwriting an existing differing file and advances the baseline only after verification; export writes a verified Project Store copy; purge requires explicit confirmation and verifies the payload. Branch context changes still pause propagation and now require explicit acknowledgement without recreating old-branch files. Reconnect comparison shows path, remote, Docs configuration, manifest count, last context, and backup state before opening an existing project. P2-M1–P2-M7 remain in place (D-071–D-078).
+- Phase 1 M4 automated closure is complete; M4.2 is product-owner accepted. Manual Windows 11 acceptance for M4.3–M4.6 and P2-M1–P2-M8 remains pending and is not inferred.
+- Branch `main` is synchronized with `origin/main` after the verified P2-M8 feature commit is pushed; the exact push state is recorded in the follow-up status commit. Hosted CI is unverified locally because `gh` is not installed.
 - No uncommitted work is expected. Use `powershell -NoProfile -File scripts/native.ps1 <command>` for native and verification commands.
 
 ## Next
 
-- **P2-M8 — Deletion, tombstones, trash, branch and reconnect safety** (`docs/PHASE-2-PLAN.md` §P2-M8, `docs/DOCS-AND-VAULT.md` §7/§9). Reuse conflict records, revisions, trash/recovery states, and the persisted operation protocol.
+- **P2-M9 — Attachments and shared/private assets** (`docs/PHASE-2-PLAN.md` §P2-M9, `docs/DOCS-AND-VAULT.md` §10, `docs/SECURITY.md` §6). The versioned production attachment envelope and DPAPI-unavailable behavior still need a recorded decision before or with the slice; the security contract already forbids plaintext fallback.
 
 ## Blocked
 
 - No implementation blocker.
-- Manual Windows 11 acceptance for M4.3–M4.6 and P2-M1–P2-M7 is pending; it does not block implementation.
+- Manual Windows 11 acceptance for M4.3–M4.6 and P2-M1–P2-M8 is pending; it does not block implementation.
 - Hosted CI for the pushed tip cannot be verified locally because GitHub CLI is not installed; it is unverified and not inferred.
-- The machine-wide pnpm launcher is broken (`C:\Program Files\nodejs\node_modules\pnpm\pnpm.exe` missing); use `scripts/native.ps1`.
+- The machine-wide pnpm launcher is broken (`C:\Program Files\nodejs\node_modules\pnpm\pnpm.exe` missing); use `scripts/native.ps1`. The temporary process-scoped pnpm shim is recreated under `%TEMP%\opencode` when missing.
 
 ## Last verified
 
-- 2026-11-29 — P2-M7 feature `48fdfd2` was pushed to `origin/main`; local `main` is synchronized and has no commits ahead. Hosted CI is unverified locally.
-- The feature slice was verified on Windows 11 with the exact commands below before the push.
+- 2026-11-29 — P2-M8 feature slice verified on Windows 11 with the exact commands below. The feature commit is the latest local feature tip; push state is recorded in the follow-up status commit.
 - `format:check` exit 0. `typecheck` exit 0. `lint:frontend`, `lint:rust`, and `lint:rust:harness` exit 0 with `--max-warnings=0` / `-D warnings`.
-- `test:themes` 74 required/declared pairings, 1 theme, 46 production source files.
-- `test:frontend` 27 files, 154 tests. Includes conflict review, all four action confirmations, stale/unavailable states, recovery panel, and focus restoration.
+- `test:themes` 74 required/declared pairings, 1 theme, 47 production source files.
+- `test:frontend` 27 files, 159 tests. Includes delete confirmation, Trash restore/export/purge confirmations, unavailable-payload disabling, branch-context confirmation, and reconnect comparison.
 - `test:e2e` 8 Chromium tests.
-- `test:webview2` 3 real WebView2 tests. The project registration test now creates a divergent conflict, reviews both versions, resolves by keeping the backup version, verifies both files and an empty open-conflict list, runs axe on the conflict surface, and sustains the result through restart.
-- `test:rust` 107 tests. Includes 12 new `docs_conflicts` integration tests (V8→V9, all four actions, changed-side/stale-hash/context invalidation, missing-side restore, audit rows, recovery list/discard/retry).
-- `test:rust:harness` 110 tests. A first run during this slice had three transient `docs_propagation` failures; isolated and full immediate reruns passed, and the recorded result is the passing full run.
-- `tauri build --features custom-protocol,production --no-binary-patching` produced the release executable and NSIS installer, 3.53 MiB. Production SHA256 `78C2B4050B014E34DAC7944EF9DB8470C15C5BEA4FA02F9C0EC698D5E13D5EE6`; installer SHA256 `FCAFDB39548BB7BE9060F77D630299DAD6F67D0036FBD3FB114A08AE7BACA251`.
-- `build:test-harness` produced SHA256 `17122D8075764DABD536B09C33C7BCB203F448A0F8DAAE3D4DECC2BA91483974`.
+- `test:webview2` 3 real WebView2 tests. The project registration test now resolves a conflict, deletes the restored document to Trash, checks both active copies are absent, restores it with no overwrite, verifies both files, runs axe on conflict and Trash surfaces, and sustains the result through restart.
+- `test:rust` 120 tests. Includes 12 `docs_trash` integration tests (V9→V10, explicit delete durability, restart, restore, export, purge, divergence/expected-hash/path refusal, missing payload, no-overwrite restore, store-only, deleted repository) and 9 reconciliation tests including branch acknowledgement without old-branch resurrection.
+- `test:rust:harness` 123 tests.
+- `tauri build --features custom-protocol,production --no-binary-patching` produced the release executable and NSIS installer, 3.57 MiB. Production SHA256 `F197BC0B2757EE59556A19A0DE2B06654B0B053557848801A2846A89352D5E41`; installer SHA256 `57D95436F9B6A0D1D484D67C0B29C7894A00D3AB489F40D15C84DF2EDF5BD4E8` (3,738,394 bytes).
+- `build:test-harness` produced SHA256 `455449E8B0724D358D64C55C6E3A558797AC4117C13EFBBF2FD4FED3B3C0413E`.
 - `verify:build-isolation` passed 7 checks; `verify:production-boundary` passed 8 gates. Evidence: `test-results/build-isolation/evidence.json`, `test-results/production-boundary/evidence.json`.
 - `git diff --check` exit 0.
 - Manual Windows 11 acceptance and hosted CI remain pending; neither is inferred.
-- Older verification and exact historical evidence: git history through the P2-M6 feature tip and wrap documentation, plus the evidence files above.
+- Older verification and exact historical evidence: git history through the P2-M7 feature tip and status commits, plus the evidence files above.

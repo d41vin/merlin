@@ -642,6 +642,14 @@
   gap: var(--panel-padding);
 }
 
+.merlin-docs-context-warning {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--panel-padding);
+}
+
 .merlin-docs-pending {
   display: grid;
   gap: 4px;
@@ -684,6 +692,65 @@
   gap: var(--panel-padding);
   padding-top: var(--panel-padding);
   border-top: var(--border-width) solid var(--border-hairline);
+}
+
+.merlin-docs-trash {
+  display: grid;
+  gap: var(--panel-padding);
+  padding-top: var(--section-padding);
+  border-top: var(--border-width) solid var(--border-hairline);
+}
+
+.merlin-docs-trash-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--panel-padding);
+}
+
+.merlin-docs-trash-list {
+  display: grid;
+  gap: var(--panel-padding);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.merlin-docs-trash-list li {
+  display: grid;
+  gap: 4px;
+  padding: var(--panel-padding);
+  border-left: var(--active-indicator-width) solid var(--accent);
+  border-radius: var(--radius-control);
+  background: var(--bg-canvas);
+}
+
+.merlin-docs-trash-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--panel-padding);
+}
+
+.merlin-docs-trash-retention {
+  color: var(--text-tertiary);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: var(--tracking-metadata);
+  text-transform: uppercase;
+}
+
+.merlin-docs-trash-retention[data-expired="true"] {
+  color: var(--danger);
+}
+
+.merlin-docs-trash-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--panel-padding);
 }
 
 .merlin-docs-recovery-header {

@@ -39,7 +39,7 @@ impl DocsActiveSide {
         }
     }
 
-    fn as_str(self) -> &'static str {
+    pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::Repository => "repository",
             Self::Backup => "backup",

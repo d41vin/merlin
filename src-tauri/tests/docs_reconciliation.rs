@@ -4,6 +4,7 @@ use std::process::Command;
 
 use merlin::db::AppDatabase;
 use merlin::services::docs_backup::DocsBackupService;
+use merlin::services::docs_propagation::DocsPropagationService;
 use merlin::services::docs_reconciliation::{
     DocsContextStatus, DocsPendingChangeKind, DocsReconciliationService,
 };
@@ -124,7 +125,7 @@ fn v6_database_upgrades_to_v7_and_creates_reconciliation_tables() {
             row.get(0)
         })
         .expect("count migrations");
-    assert_eq!(migration_count, 9);
+    assert_eq!(migration_count, 10);
     for table in ["docs_reconciliation_state", "docs_reconciliation_items"] {
         let count: i64 = connection
             .query_row(
@@ -366,4 +367,70 @@ fn store_only_reconciliation_has_no_git_context_or_pending_changes() {
     assert!(!result.status.context_paused);
     assert_eq!(result.status.pending_added, 0);
     assert!(result.manifest.is_some());
+}
+
+#[test]
+fn explicit_context_acknowledgement_preserves_old_branch_files_without_resurrection() {
+    let data = tempfile::tempdir().expect("temporary data directory");
+    let repository = tempfile::tempdir().expect("temporary repository");
+    write_file(&repository.path().join("docs"), "guide.md", b"# Guide\n");
+    assert!(initialize_git(repository.path()));
+    let database = AppDatabase::open_in_data_dir(data.path()).expect("open database");
+    let project_id = setup_project(&database, repository.path());
+    DocsReconciliationService::new(&database)
+        .reconcile(&project_id)
+        .expect("initial reconcile");
+
+    assert!(run_git(repository.path(), &["checkout", "-b", "feature"]));
+    fs::remove_file(repository.path().join("docs").join("guide.md"))
+        .expect("remove guide on feature branch");
+    assert!(run_git(repository.path(), &["add", "-A"]));
+    assert!(run_git(
+        repository.path(),
+        &[
+            "-c",
+            "user.name=Merlin Test",
+            "-c",
+            "user.email=merlin@example.invalid",
+            "commit",
+            "-m",
+            "remove guide",
+        ]
+    ));
+    let paused = DocsReconciliationService::new(&database)
+        .reconcile(&project_id)
+        .expect("reconcile branch switch");
+    assert!(paused.status.context_paused);
+    assert_eq!(paused.status.pending_missing, 1);
+
+    let acknowledged = DocsReconciliationService::new(&database)
+        .acknowledge_context(&project_id)
+        .expect("acknowledge context");
+    assert!(!acknowledged.status.context_paused);
+    assert!(!acknowledged.status.context_changed);
+    assert_eq!(
+        acknowledged.status.current_branch.as_deref(),
+        Some("feature")
+    );
+    assert_eq!(acknowledged.status.pending_missing, 1);
+
+    let report = DocsPropagationService::new(&database)
+        .propagate(&project_id)
+        .expect("propagate after acknowledgement");
+    assert!(!report.paused);
+    assert_eq!(report.propagated_to_repository, 0);
+    assert_eq!(report.propagated_to_backup, 0);
+    assert!(!repository.path().join("docs").join("guide.md").exists());
+    let backup = Path::new(
+        &project_service(&database)
+            .get_project(&project_id)
+            .expect("project")
+            .project_store_path,
+    )
+    .join("docs")
+    .join("guide.md");
+    assert_eq!(
+        fs::read(backup).expect("old-branch backup retained"),
+        b"# Guide\n"
+    );
 }

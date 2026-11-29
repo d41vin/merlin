@@ -769,6 +769,31 @@ test("project registration and docs-root confirmation persist through a native r
     ).toEqual([])
     await expect(conflictSurface).toBeHidden()
 
+    await docsAfterEdit.getByRole("treeitem", { name: "guide.md" }).click()
+    await docsAfterEdit.getByRole("button", { name: "Delete" }).click()
+    const deleteDialog = session.page.getByRole("dialog", {
+      name: "Move guide.md to Trash?",
+    })
+    await deleteDialog.getByRole("button", { name: "Move to Trash" }).click()
+    const trashPanel = session.page.getByRole("region", { name: "Docs Trash" })
+    await expect(trashPanel.getByText("guide.md")).toBeVisible({ timeout: 15_000 })
+    expect(existsSync(path.join(docsDirectory, "guide.md"))).toBe(false)
+    expect(existsSync(backupGuide)).toBe(false)
+    const trashAccessibility = await new AxeBuilder({ page: session.page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+      .analyze()
+    expect(trashAccessibility.violations).toEqual([])
+
+    await trashPanel.getByRole("button", { name: "Restore" }).click()
+    const restoreDialog = session.page.getByRole("dialog", { name: "Restore guide.md?" })
+    await restoreDialog.getByRole("button", { name: "Restore document" }).click()
+    await expect(restoreDialog).toBeHidden({ timeout: 15_000 })
+    await expect.poll(() => existsSync(path.join(docsDirectory, "guide.md"))).toBe(true)
+    await expect.poll(() => existsSync(backupGuide)).toBe(true)
+    await expect(trashPanel).toBeHidden({ timeout: 15_000 })
+    expect(readFileSync(path.join(docsDirectory, "guide.md"), "utf8")).toBe("# Backup conflict\n")
+    expect(readFileSync(backupGuide, "utf8")).toBe("# Backup conflict\n")
+
     const docsAccessibility = await new AxeBuilder({ page: session.page })
       .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
       .analyze()

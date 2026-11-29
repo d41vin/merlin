@@ -11,6 +11,7 @@ import type {
   DocsReconciliationResult,
   DocsRecoveryOperation,
   DocsSaveResult,
+  DocsTrashEntry,
 } from "@/docs/model"
 import type { DocsStore } from "@/docs/store"
 
@@ -182,6 +183,21 @@ function recoveryOperation(): DocsRecoveryOperation {
   }
 }
 
+function trashEntry(overrides: Partial<DocsTrashEntry> = {}): DocsTrashEntry {
+  return {
+    id: "trash-id",
+    relativePath: "guide.md",
+    contentHash: "b".repeat(64),
+    sizeBytes: 4096,
+    sourceSide: "repository",
+    deletedAt: "2026-11-29T05:00:00Z",
+    purgeAfter: "2026-12-29T05:00:00Z",
+    expired: false,
+    payloadAvailable: true,
+    ...overrides,
+  }
+}
+
 function createFakeStore(initial: DocsManifest, scanResult?: DocsManifest) {
   let reconcileCount = 0
   const store: DocsStore = {
@@ -197,6 +213,7 @@ function createFakeStore(initial: DocsManifest, scanResult?: DocsManifest) {
       reconcileCount += 1
       return reconciliation(reconcileCount === 1 ? initial : (scanResult ?? initial))
     }),
+    acknowledgeContext: vi.fn(),
     propagate: vi.fn(async () => ({
       status: reconciliation(scanResult ?? initial).status,
       conflicts: [],
@@ -217,6 +234,11 @@ function createFakeStore(initial: DocsManifest, scanResult?: DocsManifest) {
       throw new Error("conflict resolution is not used by this test")
     }),
     listRecovery: vi.fn(async () => []),
+    listTrash: vi.fn(async () => []),
+    deleteDocument: vi.fn(),
+    restoreTrash: vi.fn(),
+    exportTrash: vi.fn(),
+    purgeTrash: vi.fn(),
     discardRecovery: vi.fn(async () => {}),
     recoverSync: vi.fn(async () => {}),
     startWatcher: vi.fn(async () => {}),
@@ -689,5 +711,178 @@ describe("docs browser", () => {
     expect(
       await screen.findByText(/The unused prepared operation was discarded/),
     ).toBeInTheDocument()
+  })
+
+  it("moves a document to Trash only after an explicit confirmation", async () => {
+    const user = userEvent.setup()
+    const initial = manifest([file("guide.md")])
+    const store = createFakeStore(initial)
+    vi.mocked(store.reconcile)
+      .mockResolvedValueOnce(reconciliation(initial))
+      .mockResolvedValue(reconciliation(manifest([])))
+    vi.mocked(store.listTrash)
+      .mockResolvedValueOnce([])
+      .mockResolvedValue([trashEntry()])
+    vi.mocked(store.deleteDocument).mockResolvedValue({
+      relativePath: "guide.md",
+      trash: trashEntry(),
+      removedRepository: true,
+      removedBackup: true,
+    })
+    render(<DocsBrowser projectId={PROJECT_ID} store={store} />)
+
+    await user.click(await screen.findByRole("treeitem", { name: "guide.md" }))
+    await user.click(await screen.findByRole("button", { name: "Delete" }))
+    const dialog = screen.getByRole("dialog", { name: "Move guide.md to Trash?" })
+    await user.click(within(dialog).getByRole("button", { name: "Move to Trash" }))
+
+    await waitFor(() =>
+      expect(store.deleteDocument).toHaveBeenCalledWith(
+        PROJECT_ID,
+        "guide.md",
+        "a".repeat(64),
+      ),
+    )
+    expect(
+      await screen.findByText(/Deleted guide\.md\. It is recoverable from Trash for 30 days/),
+    ).toBeInTheDocument()
+    expect(await screen.findByRole("region", { name: "Docs Trash" })).toBeInTheDocument()
+    expect(screen.getByText(/Purge after/)).toBeInTheDocument()
+  })
+
+  it("restores or purges a Trash entry only after confirmation", async () => {
+    const user = userEvent.setup()
+    const initial = manifest([file("guide.md")])
+    const store = createFakeStore(initial)
+    vi.mocked(store.listTrash)
+      .mockResolvedValueOnce([trashEntry()])
+      .mockResolvedValue([])
+    vi.mocked(store.restoreTrash).mockResolvedValue({
+      relativePath: "guide.md",
+      contentHash: "b".repeat(64),
+      restoredSides: ["repository", "backup"],
+      baselineAdvanced: true,
+    })
+    render(<DocsBrowser projectId={PROJECT_ID} store={store} />)
+
+    const trash = await screen.findByRole("region", { name: "Docs Trash" })
+    await user.click(within(trash).getByRole("button", { name: "Restore" }))
+    const restoreDialog = screen.getByRole("dialog", { name: "Restore guide.md?" })
+    await user.click(
+      within(restoreDialog).getByRole("button", { name: "Restore document" }),
+    )
+    await waitFor(() =>
+      expect(store.restoreTrash).toHaveBeenCalledWith(PROJECT_ID, "trash-id"),
+    )
+    expect(
+      await screen.findByText(/Restored guide\.md to repository and backup/),
+    ).toBeInTheDocument()
+  })
+
+  it("warns before a permanent Trash purge and disables unavailable payloads", async () => {
+    const user = userEvent.setup()
+    const initial = manifest([file("guide.md")])
+    const store = createFakeStore(initial)
+    vi.mocked(store.listTrash)
+      .mockResolvedValueOnce([trashEntry({ expired: true })])
+      .mockResolvedValue([])
+    vi.mocked(store.purgeTrash).mockResolvedValue({
+      trashId: "trash-id",
+      relativePath: "guide.md",
+      purged: true,
+    })
+    const { unmount } = render(<DocsBrowser projectId={PROJECT_ID} store={store} />)
+
+    const trash = await screen.findByRole("region", { name: "Docs Trash" })
+    expect(within(trash).getByText("Retention ended")).toBeInTheDocument()
+    await user.click(within(trash).getByRole("button", { name: "Purge…" }))
+    const dialog = screen.getByRole("dialog", {
+      name: "Permanently purge guide.md?",
+    })
+    expect(
+      within(dialog).getByText(/only user-restorable copy Merlin controls/),
+    ).toBeInTheDocument()
+    await user.click(
+      within(dialog).getByRole("button", { name: "Permanently purge" }),
+    )
+    await waitFor(() =>
+      expect(store.purgeTrash).toHaveBeenCalledWith(PROJECT_ID, "trash-id"),
+    )
+    expect(
+      await screen.findByText(/Permanently purged guide\.md from Merlin Trash/),
+    ).toBeInTheDocument()
+
+    unmount()
+    const unavailableStore = createFakeStore(initial)
+    vi.mocked(unavailableStore.listTrash).mockResolvedValue([
+      trashEntry({ payloadAvailable: false }),
+    ])
+    render(<DocsBrowser projectId={PROJECT_ID} store={unavailableStore} />)
+    const unavailableTrash = await screen.findByRole("region", { name: "Docs Trash" })
+    expect(
+      within(unavailableTrash).getByText(/trash payload is unavailable/),
+    ).toBeInTheDocument()
+    expect(within(unavailableTrash).getByRole("button", { name: "Restore" })).toBeDisabled()
+    expect(within(unavailableTrash).getByRole("button", { name: "Export copy" })).toBeDisabled()
+    expect(within(unavailableTrash).getByRole("button", { name: "Purge…" })).toBeDisabled()
+  })
+
+  it("requires explicit confirmation before accepting a changed branch context", async () => {
+    const user = userEvent.setup()
+    const initial = manifest([file("guide.md")])
+    const store = createFakeStore(initial)
+    const base = reconciliation(initial).status
+    vi.mocked(store.reconcile).mockResolvedValue({
+      manifest: initial,
+      status: {
+        ...base,
+        contextStatus: "available",
+        contextChanged: true,
+        contextPaused: true,
+        currentHead: "d".repeat(40),
+        currentBranch: "feature",
+        lastObservedHead: "e".repeat(40),
+        lastObservedBranch: "main",
+        pendingMissing: 1,
+        items: [
+          {
+            relativePath: "old.md",
+            kind: "missing",
+            referenceHash: "f".repeat(64),
+            currentHash: null,
+          },
+        ],
+      },
+    })
+    vi.mocked(store.acknowledgeContext).mockResolvedValue({
+      manifest: initial,
+      status: {
+        ...base,
+        contextStatus: "available",
+        contextChanged: false,
+        contextPaused: false,
+        currentHead: "d".repeat(40),
+        currentBranch: "feature",
+        lastObservedHead: "d".repeat(40),
+        lastObservedBranch: "feature",
+      },
+    })
+    render(<DocsBrowser projectId={PROJECT_ID} store={store} />)
+
+    expect(await screen.findByText(/from main to feature/)).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Use this branch context" }))
+    const dialog = screen.getByRole("dialog", {
+      name: "Confirm the new repository context?",
+    })
+    expect(
+      within(dialog).getByText(/Files that existed only on the previous branch are not recreated/),
+    ).toBeInTheDocument()
+    await user.click(within(dialog).getByRole("button", { name: "Confirm context" }))
+
+    await waitFor(() => expect(store.acknowledgeContext).toHaveBeenCalledWith(PROJECT_ID))
+    expect(
+      await screen.findByText(/Repository context confirmed for feature/),
+    ).toBeInTheDocument()
+    expect(store.propagate).not.toHaveBeenCalled()
   })
 })

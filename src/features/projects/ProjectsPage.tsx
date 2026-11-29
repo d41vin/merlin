@@ -15,6 +15,7 @@ import {
   PROJECT_STATUS_LABELS,
   type DocsRootDetection,
   type ProjectSummary,
+  type RepositoryReconnectComparison,
 } from "@/projects/model"
 import { PROJECTS_UNAVAILABLE_DESCRIPTION } from "@/projects/copy"
 import { createProjectStore, type ProjectStore } from "@/projects/store"
@@ -55,7 +56,11 @@ function NativeProjectsPage({ store, docsStore }: { store: ProjectStore; docsSto
   const [repositoryPath, setRepositoryPath] = useState("")
   const [remoteIdentity, setRemoteIdentity] = useState("")
   const [connectError, setConnectError] = useState<string | null>(null)
-  const [reconnect, setReconnect] = useState<{ id: string; name: string } | null>(null)
+  const [reconnect, setReconnect] = useState<{
+    id: string
+    name: string
+    comparison: RepositoryReconnectComparison
+  } | null>(null)
   const [docsDialog, setDocsDialog] = useState<DocsDialog>(null)
   const [choosePath, setChoosePath] = useState("")
   const [docsError, setDocsError] = useState<string | null>(null)
@@ -179,7 +184,11 @@ function NativeProjectsPage({ store, docsStore }: { store: ProjectStore; docsSto
         remoteIdentity.trim() || null,
       )
       if (outcome.status === "alreadyConnected") {
-        setReconnect({ id: outcome.existingProjectId, name: outcome.existingProjectName })
+        setReconnect({
+          id: outcome.existingProjectId,
+          name: outcome.existingProjectName,
+          comparison: outcome.comparison,
+        })
         return
       }
       const list = await reloadProjects(outcome.project.id)
@@ -454,10 +463,56 @@ function NativeProjectsPage({ store, docsStore }: { store: ProjectStore; docsSto
                       }
                     >
                       {reconnect ? (
-                        <p className="merlin-reading" role="status">
-                          This repository is already registered to <strong>{reconnect.name}</strong>
-                          . Open that project instead of creating a duplicate.
-                        </p>
+                        <>
+                          <p className="merlin-reading" role="status">
+                            This repository is already registered to{" "}
+                            <strong>{reconnect.name}</strong>. Open that project instead of creating
+                            a duplicate. Merlin does not attach the same repository to a second
+                            project.
+                          </p>
+                          <dl className="merlin-project-facts">
+                            <div>
+                              <dt>Repository path</dt>
+                              <dd className="merlin-project-path">
+                                {reconnect.comparison.localPath}
+                              </dd>
+                            </div>
+                            <div>
+                              <dt>Remote identity</dt>
+                              <dd className="merlin-project-path">
+                                {reconnect.comparison.remoteIdentity ?? "Not recorded"}
+                              </dd>
+                            </div>
+                            <div>
+                              <dt>Docs configuration</dt>
+                              <dd>
+                                {reconnect.comparison.docsRootKind === "project_store"
+                                  ? "Merlin Project Store"
+                                  : (reconnect.comparison.docsRootRelativePath ?? "Not configured")}
+                                {" · "}
+                                {reconnect.comparison.docsRootAvailable
+                                  ? "available"
+                                  : "unavailable"}
+                              </dd>
+                            </div>
+                            <div>
+                              <dt>Manifest entries</dt>
+                              <dd>{reconnect.comparison.manifestFileCount}</dd>
+                            </div>
+                            <div>
+                              <dt>Last observed context</dt>
+                              <dd>
+                                {reconnect.comparison.lastObservedBranch ?? "detached or unknown"}
+                                {" at "}
+                                {reconnect.comparison.lastObservedHead?.slice(0, 8) ?? "unknown"}
+                              </dd>
+                            </div>
+                            <div>
+                              <dt>Backup state</dt>
+                              <dd>{reconnect.comparison.backupState ?? "Not enrolled"}</dd>
+                            </div>
+                          </dl>
+                        </>
                       ) : (
                         <>
                           <div>

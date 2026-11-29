@@ -19,6 +19,10 @@ use crate::services::docs_propagation::{
     DocsConflictSummary, DocsPropagationReport, DocsPropagationService,
 };
 use crate::services::docs_reconciliation::{DocsReconciliationResult, DocsReconciliationService};
+use crate::services::docs_trash::{
+    DocsDeleteResult, DocsPurgeResult, DocsRestoreResult, DocsTrashEntrySummary,
+    DocsTrashExportResult, DocsTrashService,
+};
 use crate::services::docs_watch::DocsWatcherService;
 
 #[derive(Default)]
@@ -187,6 +191,53 @@ pub fn discard_recovery(
     operation_id: &str,
 ) -> Result<(), AppError> {
     DocsConflictService::new(database).discard_prepared(project_id, operation_id)
+}
+
+pub fn list_trash(
+    database: &AppDatabase,
+    project_id: &str,
+) -> Result<Vec<DocsTrashEntrySummary>, AppError> {
+    DocsTrashService::new(database).list(project_id)
+}
+
+pub fn delete_document(
+    database: &AppDatabase,
+    project_id: &str,
+    relative_path: &str,
+    expected_hash: Option<&str>,
+) -> Result<DocsDeleteResult, AppError> {
+    DocsTrashService::new(database).delete(project_id, relative_path, expected_hash)
+}
+
+pub fn restore_trash(
+    database: &AppDatabase,
+    project_id: &str,
+    trash_id: &str,
+) -> Result<DocsRestoreResult, AppError> {
+    DocsTrashService::new(database).restore(project_id, trash_id)
+}
+
+pub fn export_trash(
+    database: &AppDatabase,
+    project_id: &str,
+    trash_id: &str,
+) -> Result<DocsTrashExportResult, AppError> {
+    DocsTrashService::new(database).export(project_id, trash_id)
+}
+
+pub fn purge_trash(
+    database: &AppDatabase,
+    project_id: &str,
+    trash_id: &str,
+) -> Result<DocsPurgeResult, AppError> {
+    DocsTrashService::new(database).purge(project_id, trash_id)
+}
+
+pub fn acknowledge_context(
+    database: &AppDatabase,
+    project_id: &str,
+) -> Result<DocsReconciliationResult, AppError> {
+    DocsReconciliationService::new(database).acknowledge_context(project_id)
 }
 
 #[tauri::command]
@@ -393,4 +444,62 @@ pub fn docs_recovery_discard(
     database: State<'_, AppDatabase>,
 ) -> Result<(), AppError> {
     discard_recovery(database.inner(), &project_id.0, &operation_id.0)
+}
+
+#[tauri::command]
+pub fn docs_trash_list(
+    project_id: ContentFreeString,
+    database: State<'_, AppDatabase>,
+) -> Result<Vec<DocsTrashEntrySummary>, AppError> {
+    list_trash(database.inner(), &project_id.0)
+}
+
+#[tauri::command]
+pub fn docs_file_delete(
+    project_id: ContentFreeString,
+    relative_path: ContentFreeString,
+    expected_hash: Option<String>,
+    database: State<'_, AppDatabase>,
+) -> Result<DocsDeleteResult, AppError> {
+    delete_document(
+        database.inner(),
+        &project_id.0,
+        &relative_path.0,
+        expected_hash.as_deref(),
+    )
+}
+
+#[tauri::command]
+pub fn docs_trash_restore(
+    project_id: ContentFreeString,
+    trash_id: ContentFreeString,
+    database: State<'_, AppDatabase>,
+) -> Result<DocsRestoreResult, AppError> {
+    restore_trash(database.inner(), &project_id.0, &trash_id.0)
+}
+
+#[tauri::command]
+pub fn docs_trash_export(
+    project_id: ContentFreeString,
+    trash_id: ContentFreeString,
+    database: State<'_, AppDatabase>,
+) -> Result<DocsTrashExportResult, AppError> {
+    export_trash(database.inner(), &project_id.0, &trash_id.0)
+}
+
+#[tauri::command]
+pub fn docs_trash_purge(
+    project_id: ContentFreeString,
+    trash_id: ContentFreeString,
+    database: State<'_, AppDatabase>,
+) -> Result<DocsPurgeResult, AppError> {
+    purge_trash(database.inner(), &project_id.0, &trash_id.0)
+}
+
+#[tauri::command]
+pub fn docs_context_acknowledge(
+    project_id: ContentFreeString,
+    database: State<'_, AppDatabase>,
+) -> Result<DocsReconciliationResult, AppError> {
+    acknowledge_context(database.inner(), &project_id.0)
 }

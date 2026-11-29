@@ -3,6 +3,8 @@ use std::path::{Component, Path, PathBuf};
 use serde::Serialize;
 use uuid::Uuid;
 
+use crate::db::backups::DocsBackupRepository;
+use crate::db::docs::DocsFilesRepository;
 use crate::db::projects::{DocsRootRecord, ProjectRecord, ProjectsRepository, RepositoryRecord};
 use crate::db::{utc_timestamp, AppDatabase};
 use crate::error::{AppError, AppErrorCode};
@@ -176,6 +178,21 @@ pub struct DocsRootDetection {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RepositoryReconnectComparison {
+    pub local_path: String,
+    pub remote_identity: Option<String>,
+    pub docs_root_kind: Option<String>,
+    pub docs_root_status: Option<String>,
+    pub docs_root_relative_path: Option<String>,
+    pub docs_root_available: bool,
+    pub manifest_file_count: usize,
+    pub last_observed_head: Option<String>,
+    pub last_observed_branch: Option<String>,
+    pub backup_state: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "status", rename_all = "camelCase")]
 pub enum RepositoryConnectOutcome {
     Connected {
@@ -184,12 +201,15 @@ pub enum RepositoryConnectOutcome {
     AlreadyConnected {
         existing_project_id: String,
         existing_project_name: String,
+        comparison: Box<RepositoryReconnectComparison>,
     },
 }
 
 pub struct ProjectService<'a> {
     database: &'a AppDatabase,
     repository: ProjectsRepository<'a>,
+    files: DocsFilesRepository<'a>,
+    backups: DocsBackupRepository<'a>,
 }
 
 impl<'a> ProjectService<'a> {
@@ -197,6 +217,8 @@ impl<'a> ProjectService<'a> {
         Self {
             database,
             repository: ProjectsRepository::new(database),
+            files: DocsFilesRepository::new(database),
+            backups: DocsBackupRepository::new(database),
         }
     }
 
@@ -267,9 +289,15 @@ impl<'a> ProjectService<'a> {
             .find_connection(&canonical_path_string, remote_identity.as_deref())?
         {
             if existing.id != project.id {
+                let comparison = self.reconnect_comparison(
+                    &existing,
+                    &canonical_path_string,
+                    remote_identity.as_deref(),
+                )?;
                 return Ok(RepositoryConnectOutcome::AlreadyConnected {
                     existing_project_id: existing.id,
                     existing_project_name: existing.name,
+                    comparison: Box::new(comparison),
                 });
             }
         }
@@ -307,6 +335,47 @@ impl<'a> ProjectService<'a> {
             .upsert_connection(&connection, reset_docs_root.as_ref())?;
         Ok(RepositoryConnectOutcome::Connected {
             project: Box::new(self.get_project(project_id)?),
+        })
+    }
+
+    fn reconnect_comparison(
+        &self,
+        existing: &ProjectRecord,
+        local_path: &str,
+        remote_identity: Option<&str>,
+    ) -> Result<RepositoryReconnectComparison, AppError> {
+        let summary = self.summary(existing)?;
+        let docs_root = self.repository.get_docs_root(&existing.id)?;
+        let connection = self.repository.get_connection(&existing.id)?;
+        let manifest_file_count = match docs_root.as_ref() {
+            Some(root) => self.files.list(&existing.id, &root.id)?.len(),
+            None => 0,
+        };
+        let backup_state = match docs_root.as_ref() {
+            Some(root) => self
+                .backups
+                .get_state(&existing.id, &root.id)?
+                .map(|state| state.state),
+            None => None,
+        };
+        Ok(RepositoryReconnectComparison {
+            local_path: local_path.to_owned(),
+            remote_identity: remote_identity.map(str::to_owned),
+            docs_root_kind: docs_root.as_ref().map(|root| root.root_kind.clone()),
+            docs_root_status: docs_root.as_ref().map(|root| root.status.clone()),
+            docs_root_relative_path: docs_root.as_ref().map(|root| root.relative_path.clone()),
+            docs_root_available: summary
+                .docs_root
+                .as_ref()
+                .is_some_and(|root| root.available),
+            manifest_file_count,
+            last_observed_head: connection
+                .as_ref()
+                .and_then(|connection| connection.last_observed_head.clone()),
+            last_observed_branch: connection
+                .as_ref()
+                .and_then(|connection| connection.last_observed_branch.clone()),
+            backup_state,
         })
     }
 

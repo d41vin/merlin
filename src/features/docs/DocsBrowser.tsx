@@ -27,11 +27,13 @@ import {
   type DocsPendingChangeKind,
   type DocsReconciliationStatus,
   type DocsRecoveryOperation,
+  type DocsTrashEntry,
   type DocsTreeNode,
 } from "@/docs/model"
 import { createDocsStore, type DocsStore } from "@/docs/store"
 import { DocsConflictResolution } from "@/features/docs/DocsConflictResolution"
 import { DocsRecoveryPanel } from "@/features/docs/DocsRecoveryPanel"
+import { DocsTrashPanel } from "@/features/docs/DocsTrashPanel"
 import { classifyMarkdown, requiresSourceFallback, type MarkdownFeature } from "@/markdown/fixtures"
 import { DocumentRenderer } from "@/markdown/renderer"
 
@@ -186,7 +188,10 @@ function NativeDocsBrowser({
   const [reconciliation, setReconciliation] = useState<DocsReconciliationStatus | null>(null)
   const [conflicts, setConflicts] = useState<DocsConflictSummary[]>([])
   const [recovery, setRecovery] = useState<DocsRecoveryOperation[]>([])
+  const [trash, setTrash] = useState<DocsTrashEntry[]>([])
   const [conflictId, setConflictId] = useState<string | null>(null)
+  const [deleting, setDeleting] = useState(false)
+  const [ackOpen, setAckOpen] = useState(false)
   const [propagating, setPropagating] = useState(false)
   const [announcementKind, setAnnouncementKind] = useState<"success" | "warning">("success")
   const [scanError, setScanError] = useState<string | null>(null)
@@ -232,6 +237,7 @@ function NativeDocsBrowser({
         setReconciliation(result.status)
         setConflicts(await store.listConflicts(projectId).catch(() => []))
         setRecovery(await store.listRecovery(projectId).catch(() => []))
+        setTrash(await store.listTrash(projectId).catch(() => []))
         setLoadState("ready")
         if (announce) {
           const total =
@@ -398,6 +404,64 @@ function NativeDocsBrowser({
     setConflictId(null)
     if (resolvedId) {
       window.requestAnimationFrame(() => conflictRefs.current.get(resolvedId)?.focus())
+    }
+  }
+
+  async function handleAcknowledgeContext() {
+    setReconciling(true)
+    setScanError(null)
+    setAnnouncement(null)
+    try {
+      const result = await store.acknowledgeContext(projectId)
+      if (result.manifest) {
+        setManifest(result.manifest)
+        setExpanded((current) =>
+          mergeExpandedFolders(current, result.manifest?.files ?? [], result.manifest?.folders ?? []),
+        )
+      }
+      setReconciliation(result.status)
+      setConflicts(await store.listConflicts(projectId).catch(() => []))
+      setRecovery(await store.listRecovery(projectId).catch(() => []))
+      setTrash(await store.listTrash(projectId).catch(() => []))
+      setAckOpen(false)
+      setAnnouncementKind("warning")
+      setAnnouncement(
+        `Repository context confirmed for ${result.status.currentBranch ?? "detached HEAD"}. The backup and baseline are retained; no file was propagated.`,
+      )
+    } catch {
+      setScanError(
+        "The repository context could not be confirmed. The previous backup and baseline are retained.",
+      )
+    } finally {
+      setReconciling(false)
+    }
+  }
+
+  async function handleDelete() {
+    if (!selectedFile) return
+    setDeleting(true)
+    setScanError(null)
+    setAnnouncement(null)
+    try {
+      await store.deleteDocument(
+        projectId,
+        selectedFile.relativePath,
+        selectedFile.contentHash,
+      )
+      setSelectedPath(null)
+      setActiveDocument(null)
+      setReaderState("idle")
+      setAnnouncementKind("success")
+      setAnnouncement(
+        `Deleted ${selectedFile.relativePath}. It is recoverable from Trash for 30 days.`,
+      )
+      await handleReconcile(false)
+    } catch {
+      setScanError(
+        "Deletion could not complete. No copy was overwritten; check changes and review Trash.",
+      )
+    } finally {
+      setDeleting(false)
     }
   }
 
@@ -708,9 +772,38 @@ function NativeDocsBrowser({
             </div>
           </div>
           {reconciliation.contextChanged || reconciliation.contextPaused ? (
-            <p className="merlin-status" data-kind="warning" role="status">
-              {contextWarning(reconciliation)}
-            </p>
+            <div className="merlin-docs-context-warning">
+              <p className="merlin-status" data-kind="warning" role="status">
+                {contextWarning(reconciliation)}
+              </p>
+              {reconciliation.contextChanged && reconciliation.currentHead ? (
+                <Dialog
+                  open={ackOpen}
+                  onOpenChange={setAckOpen}
+                  trigger={
+                    <Button type="button" size="sm" variant="outline" disabled={reconciling}>
+                      Use this branch context
+                    </Button>
+                  }
+                  title="Confirm the new repository context?"
+                  description="Merlin records the current repository HEAD and branch as the new context. The Project Store backup, previous baseline, and pending changes are retained. No file is copied or deleted by this confirmation."
+                  footer={
+                    <Button
+                      type="button"
+                      onClick={() => void handleAcknowledgeContext()}
+                      disabled={reconciling}
+                    >
+                      Confirm context
+                    </Button>
+                  }
+                >
+                  <p className="merlin-reading">
+                    Files that existed only on the previous branch are not recreated automatically.
+                    Review pending changes and propagate explicitly.
+                  </p>
+                </Dialog>
+              ) : null}
+            </div>
           ) : reconciliation.contextStatus !== "not_applicable" ? (
             <p className="merlin-metadata">
               Repository context matches the last observed branch.
@@ -786,6 +879,17 @@ function NativeDocsBrowser({
           />
         </section>
       ) : null}
+
+      <DocsTrashPanel
+        projectId={projectId}
+        store={store}
+        entries={trash}
+        onChanged={() => handleReconcile(false)}
+        onAnnounce={(message, kind) => {
+          setAnnouncementKind(kind)
+          setAnnouncement(message)
+        }}
+      />
 
       {conflictId ? (
         <DocsConflictResolution
@@ -947,6 +1051,33 @@ function NativeDocsBrowser({
                         >
                           Edit
                         </Button>
+                      ) : null}
+                      {selectedFile.kind !== "file" && selectedFile.status === "present" ? (
+                        <Dialog
+                          trigger={
+                            <Button type="button" size="sm" variant="outline" disabled={deleting}>
+                              Delete
+                            </Button>
+                          }
+                          title={`Move ${selectedFile.relativePath} to Trash?`}
+                          description="Merlin keeps a verified trash copy and a revision checkpoint for 30 days, then removes the active Docs copy. Restore is available from Trash. Merlin never treats absence as deletion outside this explicit action."
+                          footer={
+                            <Button
+                              type="button"
+                              variant="destructive"
+                              onClick={() => void handleDelete()}
+                              disabled={deleting}
+                            >
+                              {deleting ? "Moving to Trash…" : "Move to Trash"}
+                            </Button>
+                          }
+                        >
+                          <p className="merlin-reading">
+                            The repository and Project Store backup copies are removed only after
+                            the trash copy is durable. Restore writes the document back without
+                            overwriting an existing file.
+                          </p>
+                        </Dialog>
                       ) : null}
                     </div>
                   ) : null}

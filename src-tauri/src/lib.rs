@@ -70,6 +70,12 @@ pub fn run() {
             commands::docs::docs_conflict_resolve,
             commands::docs::docs_recovery_list,
             commands::docs::docs_recovery_discard,
+            commands::docs::docs_trash_list,
+            commands::docs::docs_file_delete,
+            commands::docs::docs_trash_restore,
+            commands::docs::docs_trash_export,
+            commands::docs::docs_trash_purge,
+            commands::docs::docs_context_acknowledge,
             commands::docs::docs_watch_start,
             commands::docs::docs_watch_stop,
         ])

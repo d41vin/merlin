@@ -9,14 +9,19 @@ import type {
   DocsConflictDetail,
   DocsConflictResolution,
   DocsConflictSummary,
+  DocsDeleteResult,
   DocsDocument,
   DocsEditorDocument,
   DocsFolderResult,
   DocsManifest,
   DocsPropagationReport,
+  DocsPurgeResult,
   DocsReconciliationResult,
   DocsRecoveryOperation,
+  DocsRestoreResult,
   DocsSaveResult,
+  DocsTrashEntry,
+  DocsTrashExportResult,
   DocsWatchKind,
 } from "@/docs/model"
 
@@ -44,6 +49,7 @@ export interface DocsStore {
   ): Promise<DocsSaveResult>
   createFolder(projectId: string, relativePath: string): Promise<DocsFolderResult>
   reconcile(projectId: string): Promise<DocsReconciliationResult>
+  acknowledgeContext(projectId: string): Promise<DocsReconciliationResult>
   propagate(projectId: string): Promise<DocsPropagationReport>
   listConflicts(projectId: string): Promise<DocsConflictSummary[]>
   getConflictDetail(projectId: string, conflictId: string): Promise<DocsConflictDetail>
@@ -57,6 +63,15 @@ export interface DocsStore {
   ): Promise<DocsConflictResolution>
   listRecovery(projectId: string): Promise<DocsRecoveryOperation[]>
   discardRecovery(projectId: string, operationId: string): Promise<void>
+  listTrash(projectId: string): Promise<DocsTrashEntry[]>
+  deleteDocument(
+    projectId: string,
+    relativePath: string,
+    expectedHash: string | null,
+  ): Promise<DocsDeleteResult>
+  restoreTrash(projectId: string, trashId: string): Promise<DocsRestoreResult>
+  exportTrash(projectId: string, trashId: string): Promise<DocsTrashExportResult>
+  purgeTrash(projectId: string, trashId: string): Promise<DocsPurgeResult>
   recoverSync(projectId: string): Promise<void>
   startWatcher(projectId: string): Promise<void>
   stopWatcher(): Promise<void>
@@ -92,6 +107,8 @@ export function createDocsStore(): DocsStore {
         invoke<DocsFolderResult>("docs_folder_create", { projectId, relativePath }),
       reconcile: (projectId) =>
         invoke<DocsReconciliationResult>("docs_reconcile", { projectId }),
+      acknowledgeContext: (projectId) =>
+        invoke<DocsReconciliationResult>("docs_context_acknowledge", { projectId }),
       propagate: (projectId) =>
         invoke<DocsPropagationReport>("docs_propagate", { projectId }),
       listConflicts: (projectId) =>
@@ -118,6 +135,19 @@ export function createDocsStore(): DocsStore {
         invoke<DocsRecoveryOperation[]>("docs_recovery_list", { projectId }),
       discardRecovery: (projectId, operationId) =>
         invoke<void>("docs_recovery_discard", { projectId, operationId }),
+      listTrash: (projectId) => invoke<DocsTrashEntry[]>("docs_trash_list", { projectId }),
+      deleteDocument: (projectId, relativePath, expectedHash) =>
+        invoke<DocsDeleteResult>("docs_file_delete", {
+          projectId,
+          relativePath,
+          expectedHash,
+        }),
+      restoreTrash: (projectId, trashId) =>
+        invoke<DocsRestoreResult>("docs_trash_restore", { projectId, trashId }),
+      exportTrash: (projectId, trashId) =>
+        invoke<DocsTrashExportResult>("docs_trash_export", { projectId, trashId }),
+      purgeTrash: (projectId, trashId) =>
+        invoke<DocsPurgeResult>("docs_trash_purge", { projectId, trashId }),
       recoverSync: (projectId) => invoke<void>("docs_sync_recover", { projectId }),
       startWatcher: (projectId) => invoke<void>("docs_watch_start", { projectId }),
       stopWatcher: () => invoke<void>("docs_watch_stop"),
@@ -149,12 +179,18 @@ export function createDocsStore(): DocsStore {
     createDocument: unavailable,
     createFolder: unavailable,
     reconcile: unavailable,
+    acknowledgeContext: unavailable,
     propagate: unavailable,
     listConflicts: unavailable,
     getConflictDetail: unavailable,
     resolveConflict: unavailable,
     listRecovery: unavailable,
     discardRecovery: unavailable,
+    listTrash: unavailable,
+    deleteDocument: unavailable,
+    restoreTrash: unavailable,
+    exportTrash: unavailable,
+    purgeTrash: unavailable,
     recoverSync: async () => {},
     startWatcher: async () => {},
     stopWatcher: async () => {},

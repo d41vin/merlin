@@ -9,6 +9,7 @@ use crate::db::projects::ProjectsRepository;
 use crate::db::reconciliation::{
     DocsReconciliationRepository, PendingChangeRecord, ReconciliationStateRecord,
 };
+use crate::db::trash::DocsTrashRepository;
 use crate::db::{utc_timestamp, AppDatabase};
 use crate::error::{AppError, AppErrorCode};
 use crate::services::docs::{DocsFileStatus, DocsManifest};
@@ -93,6 +94,7 @@ pub struct DocsReconciliationService<'a> {
     backups: DocsBackupRepository<'a>,
     files: DocsFilesRepository<'a>,
     reconciliation: DocsReconciliationRepository<'a>,
+    trash: DocsTrashRepository<'a>,
     docs: crate::services::docs::DocsService<'a>,
 }
 
@@ -104,6 +106,7 @@ impl<'a> DocsReconciliationService<'a> {
             backups: DocsBackupRepository::new(database),
             files: DocsFilesRepository::new(database),
             reconciliation: DocsReconciliationRepository::new(database),
+            trash: DocsTrashRepository::new(database),
             docs: crate::services::docs::DocsService::new(database),
         }
     }
@@ -117,6 +120,59 @@ impl<'a> DocsReconciliationService<'a> {
             ));
         }
         Ok(root.docs_root_path)
+    }
+
+    /// Accepts the current repository HEAD/branch after an explicit user confirmation. The prior
+    /// backup, baseline, and pending items remain; no file is written.
+    pub fn acknowledge_context(
+        &self,
+        project_id: &str,
+    ) -> Result<DocsReconciliationResult, AppError> {
+        let first = self.reconcile(project_id)?;
+        if !first.status.docs_root_available {
+            return Err(crate::error::AppError::new(
+                AppErrorCode::InvalidDocsRoot,
+                "the Docs root is unavailable; the repository context cannot be confirmed",
+            ));
+        }
+        let Some(head) = first.status.current_head.clone() else {
+            return Err(crate::error::AppError::new(
+                AppErrorCode::InvalidRepository,
+                "the current repository HEAD is unavailable",
+            ));
+        };
+        let branch = first.status.current_branch.clone();
+        let root = self.resolve_root(project_id)?;
+        let timestamp = utc_timestamp()?;
+        self.project_records.record_observed_context(
+            project_id,
+            Some(&head),
+            branch.as_deref(),
+            &timestamp,
+        )?;
+        let previous_items = self
+            .reconciliation
+            .list_items(project_id, &root.docs_root_id)?;
+        self.reconciliation.replace_snapshot(
+            &ReconciliationStateRecord {
+                docs_root_id: root.docs_root_id.clone(),
+                project_id: project_id.to_owned(),
+                last_observed_head: Some(head.clone()),
+                last_observed_branch: branch.clone(),
+                current_head: Some(head),
+                current_branch: branch,
+                context_status: "available".to_owned(),
+                context_changed: false,
+                context_paused: false,
+                pending_added: i64::try_from(first.status.pending_added).unwrap_or(i64::MAX),
+                pending_modified: i64::try_from(first.status.pending_modified).unwrap_or(i64::MAX),
+                pending_missing: i64::try_from(first.status.pending_missing).unwrap_or(i64::MAX),
+                last_reconciled_at: timestamp.clone(),
+                updated_at: timestamp,
+            },
+            &previous_items,
+        )?;
+        self.reconcile(project_id)
     }
 
     pub fn reconcile(&self, project_id: &str) -> Result<DocsReconciliationResult, AppError> {
@@ -141,15 +197,23 @@ impl<'a> DocsReconciliationService<'a> {
 
         let items = match root.kind {
             DocsRootKind::ProjectStore => Vec::new(),
-            DocsRootKind::Repository => compute_pending_changes(
-                project_id,
-                &root.docs_root_id,
-                &manifest,
-                &previous_manifest,
-                &baselines,
-                &previous_items,
-                &timestamp,
-            )?,
+            DocsRootKind::Repository => {
+                let tombstoned = self
+                    .trash
+                    .list_active_paths(project_id, &root.docs_root_id)?
+                    .into_iter()
+                    .collect();
+                compute_pending_changes(
+                    project_id,
+                    &root.docs_root_id,
+                    &manifest,
+                    &previous_manifest,
+                    &baselines,
+                    &previous_items,
+                    &tombstoned,
+                    &timestamp,
+                )?
+            }
         };
 
         let context = resolve_context(root.kind, root.repository_path.as_deref(), &previous_state);
@@ -494,10 +558,12 @@ fn compute_pending_changes(
     previous_manifest: &[DocsFileRecord],
     baselines: &[DocsBaselineRecord],
     existing: &[PendingChangeRecord],
+    tombstoned: &BTreeSet<String>,
     timestamp: &str,
 ) -> Result<Vec<PendingChangeRecord>, AppError> {
     let baseline_by_path: BTreeMap<&str, &str> = baselines
         .iter()
+        .filter(|baseline| !tombstoned.contains(&baseline.relative_path))
         .map(|baseline| {
             (
                 baseline.relative_path.as_str(),
@@ -507,10 +573,12 @@ fn compute_pending_changes(
         .collect();
     let previous_by_path: BTreeMap<&str, Option<&str>> = previous_manifest
         .iter()
+        .filter(|file| !tombstoned.contains(&file.relative_path))
         .map(|file| (file.relative_path.as_str(), file.content_hash.as_deref()))
         .collect();
     let existing_by_path: BTreeMap<&str, &PendingChangeRecord> = existing
         .iter()
+        .filter(|item| !tombstoned.contains(&item.relative_path))
         .map(|item| (item.relative_path.as_str(), item))
         .collect();
     let mut items: BTreeMap<String, PendingChangeRecord> = BTreeMap::new();
@@ -519,6 +587,9 @@ fn compute_pending_changes(
     for file in &manifest.files {
         if file.status == DocsFileStatus::Missing || file.status == DocsFileStatus::UnsupportedLink
         {
+            continue;
+        }
+        if tombstoned.contains(&file.relative_path) {
             continue;
         }
         current_paths.insert(file.relative_path.clone());

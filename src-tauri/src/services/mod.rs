@@ -4,6 +4,7 @@ pub mod docs_conflicts;
 pub mod docs_edit;
 pub mod docs_propagation;
 pub mod docs_reconciliation;
+pub mod docs_trash;
 pub mod docs_versions;
 pub mod docs_watch;
 pub mod git_context;

@@ -181,4 +181,69 @@ describe("projects page", () => {
     ).toBeInTheDocument()
     expect(screen.getByRole("region", { name: "Docs browser" })).toBeInTheDocument()
   })
+
+  it("shows the existing project comparison before opening a duplicate reconnect", async () => {
+    const user = userEvent.setup()
+    const current = project({
+      id: "11111111-1111-4111-8111-111111111111",
+      name: "Current",
+      repository: null,
+    })
+    const existing = project({
+      id: "22222222-2222-4222-8222-222222222222",
+      name: "Existing",
+      repository: {
+        path: "C:/dev/shared",
+        remoteIdentity: "https://example.com/team/repo.git",
+        defaultBranch: "main",
+        connectionStatus: "connected",
+        available: true,
+      },
+      docsRoot: {
+        kind: "repository",
+        relativePath: "docs",
+        path: "C:/dev/shared/docs",
+        status: "active",
+        available: true,
+      },
+    })
+    const { store } = createFakeStore([current])
+    vi.mocked(store.connectRepository).mockResolvedValueOnce({
+      status: "alreadyConnected",
+      existingProjectId: existing.id,
+      existingProjectName: existing.name,
+      comparison: {
+        localPath: "C:/dev/shared",
+        remoteIdentity: "https://example.com/team/repo.git",
+        docsRootKind: "repository",
+        docsRootStatus: "active",
+        docsRootRelativePath: "docs",
+        docsRootAvailable: true,
+        manifestFileCount: 12,
+        lastObservedHead: "abcdef1234567890abcdef1234567890abcdef12",
+        lastObservedBranch: "main",
+        backupState: "current",
+      },
+    })
+    render(<ProjectsPage store={store} />)
+
+    await user.click(await screen.findByRole("button", { name: "Connect repository" }))
+    let dialog = screen.getByRole("dialog", { name: "Connect repository" })
+    await user.type(
+      within(dialog).getByRole("textbox", { name: "Repository folder" }),
+      "C:/dev/shared",
+    )
+    await user.click(within(dialog).getByRole("button", { name: "Connect repository" }))
+
+    dialog = await screen.findByRole("dialog", { name: "Connect repository" })
+    expect(await within(dialog).findByText(/already registered to/)).toBeInTheDocument()
+    expect(within(dialog).getByText("Existing")).toBeInTheDocument()
+    expect(within(dialog).getByText("docs · available")).toBeInTheDocument()
+    expect(within(dialog).getByText("12")).toBeInTheDocument()
+    expect(within(dialog).getByText("main at abcdef12")).toBeInTheDocument()
+    expect(within(dialog).getByText("current")).toBeInTheDocument()
+    await user.click(within(dialog).getByRole("button", { name: "Open Existing" }))
+    expect(await screen.findByText("Opened Existing.")).toBeInTheDocument()
+    expect(store.connectRepository).toHaveBeenCalledTimes(1)
+  })
 })
