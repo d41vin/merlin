@@ -12,6 +12,10 @@ Wrap up this session. This is the last slice for this session.
 - If the slice cannot be completed safely, stop at a clean point, report exactly what is uncommitted, and do not fake verification.
 - Do not start the next slice or any later slice.
 
+If `BUILD-STATUS.md` `Now` names an in-progress milestone, "current slice" means finishing that milestone's remaining acceptance and verification work. Do not wrap with a milestone left halfway unless a genuine blocker prevents it. If blocked, state the exact remaining work and leave the milestone explicitly in progress.
+
+"Next slice" means the next milestone after the current one, not the next task inside the current milestone.
+
 ## 2. BUILD-STATUS.md
 
 - Rewrite it to exactly four sections: `Now`, `Next`, `Blocked`, `Last verified`.
@@ -22,6 +26,7 @@ Wrap up this session. This is the last slice for this session.
 - `Last verified`: only the most recent slice, at most 12 bullets. Collapse older verification to one line and point to git history and evidence files.
 - Do not append a new historical log; replace the previous one.
 - Keep the `HEAD`, remote, and commits-ahead summary accurate.
+- Confirm every milestone status line and `BUILD-STATUS.md` section matches reality. Do not mark a milestone complete while any acceptance criterion is unverified or undocumented.
 
 ## 3. Operational docs consistency
 
