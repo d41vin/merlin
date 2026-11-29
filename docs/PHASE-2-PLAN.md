@@ -531,6 +531,8 @@ including the V6 migration, editor/save/revision services, UI, tests, and docume
 
 ### P2-M5 — Watcher, reconciliation detection, and Git context
 
+**Status 2026-11-29:** Implemented and automatically verified under D-069. V7 adds metadata-only reconciliation state and pending-change items. A single watcher session follows the selected project's confirmed Docs root, emits debounced content-free hints, and is stopped on project switch. Reconciliation runs on mount, explicit check, watcher hint, and visibility resume; it scans only the confirmed root, updates the manifest/folders, and compares current files to the last-synced baseline. Added, modified, and missing candidates are surfaced read-only; absence is never deletion. Read-only Git context uses bounded fixed-argument `git.exe` calls with environment and enclosing-repository isolation; detached HEAD, worktrees, missing Git, and branch changes are handled without treating uncertainty as a match. Changed/unavailable context pauses and persists the prior observed context. No propagation, copy, delete, or conflict resolution occurs. Product-owner manual acceptance and hosted CI remain pending and are not inferred. The policy is recorded in D-075.
+
 **Objective and user-visible outcome**
 
 Merlin detects external edits, additions, and possible deletions in the registered Docs root and

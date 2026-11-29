@@ -600,8 +600,9 @@ test("project registration and docs-root confirmation persist through a native r
     }).toEqual({ state: "current", fileCount: 4, baselineCount: 4 })
 
     const docsBrowser = session.page.getByRole("region", { name: "Docs browser" })
-    await docsBrowser.getByRole("button", { name: "Refresh manifest" }).click()
-    await expect(docsBrowser.getByText(/Manifest refreshed\./)).toBeVisible()
+    await docsBrowser.getByRole("button", { name: "Check changes" }).click()
+    await expect(docsBrowser.getByText(/Reconciliation checked/)).toBeVisible()
+    await expect(docsBrowser.getByText(/Git context is unavailable/)).toBeVisible()
     await expect(docsBrowser.getByRole("treeitem", { name: "guide.md" })).toBeVisible()
     await expect(docsBrowser.getByRole("treeitem", { name: "personal" })).toBeVisible()
     await expect(docsBrowser.getByRole("treeitem", { name: "notes.md" })).toBeVisible()
@@ -681,6 +682,17 @@ test("project registration and docs-root confirmation persist through a native r
       "# Created\n\nInitial.\n",
     )
 
+    const reconciliationPanel = session.page.getByRole("region", {
+      name: "Docs reconciliation",
+    })
+    await expect(reconciliationPanel.getByText(/Pending:/)).toBeVisible()
+    writeFileSync(path.join(docsDirectory, "external.md"), "# External\n")
+    await expect
+      .poll(async () => (await reconciliationPanel.getByText(/Pending:/).textContent()) ?? "", {
+        timeout: 15_000,
+      })
+      .toContain("2 added")
+
     const docsAccessibility = await new AxeBuilder({ page: session.page })
       .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
       .analyze()
@@ -725,7 +737,35 @@ test("project registration and docs-root confirmation persist through a native r
     const restartedDocs = session.page.getByRole("region", { name: "Docs browser" })
     await expect(restartedDocs.getByRole("treeitem", { name: "guide.md" })).toBeVisible()
     await expect(restartedDocs.getByRole("treeitem", { name: "created.md" })).toBeVisible()
-    await expect(restartedDocs.getByRole("button", { name: "Refresh manifest" })).toBeVisible()
+    await expect(restartedDocs.getByRole("treeitem", { name: "external.md" })).toBeVisible()
+    const restartedReconciliation = session.page.getByRole("region", {
+      name: "Docs reconciliation",
+    })
+    await expect(restartedReconciliation.getByText(/Git context is unavailable/)).toBeVisible()
+    await expect(restartedReconciliation.getByText(/2 added · 1 modified/)).toBeVisible()
+    const reconciliationStatus = await invokeNative<{
+      status: {
+        contextStatus: string
+        contextPaused: boolean
+        pendingAdded: number
+        pendingModified: number
+        pendingMissing: number
+      }
+    }>(session.page, "docs_reconcile", { projectId })
+    expect({
+      contextStatus: reconciliationStatus.status.contextStatus,
+      contextPaused: reconciliationStatus.status.contextPaused,
+      pendingAdded: reconciliationStatus.status.pendingAdded,
+      pendingModified: reconciliationStatus.status.pendingModified,
+      pendingMissing: reconciliationStatus.status.pendingMissing,
+    }).toEqual({
+      contextStatus: "unavailable",
+      contextPaused: true,
+      pendingAdded: 2,
+      pendingModified: 1,
+      pendingMissing: 0,
+    })
+    await expect(restartedDocs.getByRole("button", { name: "Check changes" })).toBeVisible()
     expect(consoleErrors).toEqual([])
   } finally {
     if (session) await stopWebView2(session)

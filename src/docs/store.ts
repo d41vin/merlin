@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core"
+import { listen } from "@tauri-apps/api/event"
 
 import type {
   DocsActiveSide,
@@ -8,7 +9,9 @@ import type {
   DocsEditorDocument,
   DocsFolderResult,
   DocsManifest,
+  DocsReconciliationResult,
   DocsSaveResult,
+  DocsWatchKind,
 } from "@/docs/model"
 
 export interface DocsStore {
@@ -34,6 +37,10 @@ export interface DocsStore {
     source: string,
   ): Promise<DocsSaveResult>
   createFolder(projectId: string, relativePath: string): Promise<DocsFolderResult>
+  reconcile(projectId: string): Promise<DocsReconciliationResult>
+  startWatcher(projectId: string): Promise<void>
+  stopWatcher(): Promise<void>
+  onWatcherHint(callback: (kind: DocsWatchKind) => void): Promise<() => void>
 }
 
 export function createDocsStore(): DocsStore {
@@ -63,6 +70,17 @@ export function createDocsStore(): DocsStore {
         invoke<DocsSaveResult>("docs_file_create", { projectId, relativePath, source }),
       createFolder: (projectId, relativePath) =>
         invoke<DocsFolderResult>("docs_folder_create", { projectId, relativePath }),
+      reconcile: (projectId) =>
+        invoke<DocsReconciliationResult>("docs_reconcile", { projectId }),
+      startWatcher: (projectId) => invoke<void>("docs_watch_start", { projectId }),
+      stopWatcher: () => invoke<void>("docs_watch_stop"),
+      onWatcherHint: async (callback) => {
+        const unlisten = await listen<{ projectId: string; kind: DocsWatchKind }>(
+          "docs-changed",
+          (event) => callback(event.payload.kind),
+        )
+        return unlisten
+      },
     }
   }
 
@@ -83,5 +101,9 @@ export function createDocsStore(): DocsStore {
     saveDocument: unavailable,
     createDocument: unavailable,
     createFolder: unavailable,
+    reconcile: unavailable,
+    startWatcher: async () => {},
+    stopWatcher: async () => {},
+    onWatcherHint: async () => () => {},
   }
 }

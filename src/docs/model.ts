@@ -116,6 +116,42 @@ export interface DocsFolderResult {
   activeSide: DocsActiveSide
 }
 
+export type DocsContextStatus = "available" | "detached" | "unavailable" | "not_applicable"
+
+export type DocsPendingChangeKind = "added" | "modified" | "missing"
+
+export interface DocsPendingChange {
+  relativePath: string
+  kind: DocsPendingChangeKind
+  referenceHash: string | null
+  currentHash: string | null
+}
+
+export interface DocsReconciliationStatus {
+  projectId: string
+  docsRootId: string
+  docsRootAvailable: boolean
+  currentHead: string | null
+  currentBranch: string | null
+  lastObservedHead: string | null
+  lastObservedBranch: string | null
+  contextStatus: DocsContextStatus
+  contextChanged: boolean
+  contextPaused: boolean
+  pendingAdded: number
+  pendingModified: number
+  pendingMissing: number
+  items: DocsPendingChange[]
+  lastReconciledAt: string | null
+}
+
+export interface DocsReconciliationResult {
+  status: DocsReconciliationStatus
+  manifest: DocsManifest | null
+}
+
+export type DocsWatchKind = "changed" | "error"
+
 export interface DocsFolderNode {
   kind: "folder"
   path: string

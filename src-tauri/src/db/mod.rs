@@ -3,6 +3,7 @@ pub mod docs;
 pub mod edits;
 pub mod path;
 pub mod projects;
+pub mod reconciliation;
 pub mod settings;
 pub mod sync;
 

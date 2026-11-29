@@ -73,6 +73,12 @@ function createFakeStore(initial: DocsEditorDocument) {
     createFolder: vi.fn(async () => {
       throw new Error("not used")
     }),
+    reconcile: vi.fn(async () => {
+      throw new Error("not used")
+    }),
+    startWatcher: vi.fn(async () => {}),
+    stopWatcher: vi.fn(async () => {}),
+    onWatcherHint: vi.fn(async () => () => {}),
   }
   return store
 }

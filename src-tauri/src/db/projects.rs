@@ -206,6 +206,40 @@ impl<'a> ProjectsRepository<'a> {
         insert_or_replace_docs_root(&connection, docs_root)?;
         Ok(())
     }
+
+    pub(crate) fn record_observed_context(
+        &self,
+        project_id: &str,
+        head: Option<&str>,
+        branch: Option<&str>,
+        timestamp: &str,
+    ) -> Result<(), AppError> {
+        validate_project_id(project_id)?;
+        let connection = self.database.lock()?;
+        connection.execute(
+            "UPDATE repository_connections SET \
+                last_observed_head = ?2, last_observed_branch = ?3, \
+                last_reconciled_at = ?4, updated_at = ?4 \
+             WHERE project_id = ?1",
+            params![project_id, head, branch, timestamp],
+        )?;
+        Ok(())
+    }
+
+    pub(crate) fn mark_reconciled(
+        &self,
+        project_id: &str,
+        timestamp: &str,
+    ) -> Result<(), AppError> {
+        validate_project_id(project_id)?;
+        let connection = self.database.lock()?;
+        connection.execute(
+            "UPDATE repository_connections SET last_reconciled_at = ?2, updated_at = ?2 \
+             WHERE project_id = ?1",
+            params![project_id, timestamp],
+        )?;
+        Ok(())
+    }
 }
 
 const REPOSITORY_COLUMNS: &str = "r.id, r.project_id, r.canonical_local_path, r.remote_identity, \

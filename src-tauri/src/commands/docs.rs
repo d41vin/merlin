@@ -1,4 +1,6 @@
-use tauri::State;
+use std::sync::Mutex;
+
+use tauri::{AppHandle, Emitter, State};
 
 use crate::commands::settings::ContentFreeString;
 use crate::db::AppDatabase;
@@ -9,6 +11,24 @@ use crate::services::docs_backup::{DocsBackupReport, DocsBackupService, DocsBack
 use crate::services::docs_edit::{
     DocsActiveSide, DocsEditService, DocsEditorDocument, DocsFolderResult, DocsSaveResult,
 };
+use crate::services::docs_reconciliation::{DocsReconciliationResult, DocsReconciliationService};
+use crate::services::docs_watch::DocsWatcherService;
+
+#[derive(Default)]
+pub struct DocsWatcherState {
+    service: Mutex<DocsWatcherService>,
+}
+
+impl DocsWatcherState {
+    fn lock(&self) -> Result<std::sync::MutexGuard<'_, DocsWatcherService>, AppError> {
+        self.service.lock().map_err(|_| {
+            AppError::new(
+                AppErrorCode::Watcher,
+                "the Docs watcher state is unavailable",
+            )
+        })
+    }
+}
 
 pub fn get_manifest(database: &AppDatabase, project_id: &str) -> Result<DocsManifest, AppError> {
     DocsService::new(database).get_manifest(project_id)
@@ -90,6 +110,13 @@ pub fn create_folder(
     relative_path: &str,
 ) -> Result<DocsFolderResult, AppError> {
     DocsEditService::new(database).create_folder(project_id, relative_path)
+}
+
+pub fn reconcile(
+    database: &AppDatabase,
+    project_id: &str,
+) -> Result<DocsReconciliationResult, AppError> {
+    DocsReconciliationService::new(database).reconcile(project_id)
 }
 
 #[tauri::command]
@@ -194,4 +221,34 @@ pub fn docs_folder_create(
     database: State<'_, AppDatabase>,
 ) -> Result<DocsFolderResult, AppError> {
     create_folder(database.inner(), &project_id.0, &relative_path.0)
+}
+
+#[tauri::command]
+pub fn docs_reconcile(
+    project_id: ContentFreeString,
+    database: State<'_, AppDatabase>,
+) -> Result<DocsReconciliationResult, AppError> {
+    reconcile(database.inner(), &project_id.0)
+}
+
+#[tauri::command]
+pub fn docs_watch_start(
+    project_id: ContentFreeString,
+    app: AppHandle,
+    database: State<'_, AppDatabase>,
+    watcher: State<'_, DocsWatcherState>,
+) -> Result<(), AppError> {
+    let target = DocsReconciliationService::new(database.inner()).watch_target(&project_id.0)?;
+    let mut service = watcher.lock()?;
+    let app = app.clone();
+    let watched_project = project_id.0.clone();
+    service.start(&watched_project, &target, move |event| {
+        let _ = app.emit("docs-changed", event);
+    })
+}
+
+#[tauri::command]
+pub fn docs_watch_stop(watcher: State<'_, DocsWatcherState>) -> Result<(), AppError> {
+    watcher.lock()?.stop();
+    Ok(())
 }

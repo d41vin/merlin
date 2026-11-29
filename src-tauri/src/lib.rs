@@ -33,6 +33,7 @@ pub fn run() {
             let fallback = app.path().app_data_dir()?;
             let directory = resolve_data_directory(&fallback)?;
             app.manage(AppDatabase::open_in_data_dir(&directory)?);
+            app.manage(commands::docs::DocsWatcherState::default());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -61,6 +62,9 @@ pub fn run() {
             commands::docs::docs_editor_save,
             commands::docs::docs_file_create,
             commands::docs::docs_folder_create,
+            commands::docs::docs_reconcile,
+            commands::docs::docs_watch_start,
+            commands::docs::docs_watch_stop,
         ])
         .run(tauri::generate_context!())
         .expect("Merlin encountered a fatal Tauri runtime error");

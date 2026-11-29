@@ -617,6 +617,66 @@
   gap: 2px;
 }
 
+.merlin-docs-reconciliation {
+  display: grid;
+  gap: var(--panel-padding);
+  min-width: 0;
+  padding: var(--panel-padding);
+  border: var(--border-width) solid var(--border-hairline);
+  border-radius: var(--radius-control);
+  background: var(--bg-surface-1);
+}
+
+.merlin-docs-reconciliation-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--panel-padding);
+}
+
+.merlin-docs-pending {
+  display: grid;
+  gap: 4px;
+}
+
+.merlin-docs-pending-list {
+  display: grid;
+  gap: 1px;
+  max-height: 180px;
+  overflow: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.merlin-docs-pending-list li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--panel-padding);
+  padding: 3px 6px;
+  border-radius: var(--radius-control);
+  background: var(--bg-canvas);
+}
+
+.merlin-docs-pending-path {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.merlin-docs-pending-kind {
+  flex-shrink: 0;
+  color: var(--warning);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: var(--tracking-metadata);
+  text-transform: uppercase;
+}
+
 .merlin-docs-reader-actions {
   display: flex;
   flex-wrap: wrap;

@@ -18,7 +18,7 @@ import {
 } from "@/projects/model"
 import { PROJECTS_UNAVAILABLE_DESCRIPTION } from "@/projects/copy"
 import { createProjectStore, type ProjectStore } from "@/projects/store"
-import type { DocsStore } from "@/docs/store"
+import { createDocsStore, type DocsStore } from "@/docs/store"
 
 type DocsDialog = "confirm" | "create" | "choose" | null
 
@@ -39,6 +39,7 @@ export function ProjectsPage({
 }
 
 function NativeProjectsPage({ store, docsStore }: { store: ProjectStore; docsStore?: DocsStore }) {
+  const [docs] = useState(() => docsStore ?? createDocsStore())
   const [projects, setProjects] = useState<ProjectSummary[] | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [detection, setDetection] = useState<DocsRootDetection | null>(null)
@@ -62,10 +63,23 @@ function NativeProjectsPage({ store, docsStore }: { store: ProjectStore; docsSto
 
   const selected = projects?.find((project) => project.id === selectedId) ?? null
   const selectedRepositoryPath = selected?.repository?.path ?? null
+  const activeDocsRoot =
+    selected?.docsRoot?.status === "active" && selected.docsRoot.available === true
 
   useEffect(() => {
     setEditingPath(null)
   }, [selectedId])
+
+  useEffect(() => {
+    if (docs.kind !== "native" || !selectedId || !activeDocsRoot) {
+      void docs.stopWatcher()
+      return
+    }
+    void docs.startWatcher(selectedId).catch(() => {})
+    return () => {
+      void docs.stopWatcher()
+    }
+  }, [docs, selectedId, activeDocsRoot])
 
   useEffect(() => {
     let active = true
@@ -624,7 +638,7 @@ function NativeProjectsPage({ store, docsStore }: { store: ProjectStore; docsSto
                     key={`${selected.id}:${editingPath}`}
                     projectId={selected.id}
                     relativePath={editingPath}
-                    store={docsStore}
+                    store={docs}
                     onClose={() => setEditingPath(null)}
                   />
                 ) : (
@@ -633,7 +647,7 @@ function NativeProjectsPage({ store, docsStore }: { store: ProjectStore; docsSto
                       <DocsBackupPanel
                         key={`${selected.id}-backup`}
                         projectId={selected.id}
-                        store={docsStore}
+                        store={docs}
                       />
                     ) : null}
                     {docsRoot && docsRoot.status === "active" && docsRoot.available ? (
@@ -645,7 +659,7 @@ function NativeProjectsPage({ store, docsStore }: { store: ProjectStore; docsSto
                         <DocsBrowser
                           key={selected.id}
                           projectId={selected.id}
-                          store={docsStore}
+                          store={docs}
                           onEdit={setEditingPath}
                         />
                       </>

@@ -158,7 +158,7 @@ fn v5_database_upgrades_to_v6_and_preserves_backup_metadata() {
             row.get(0)
         })
         .expect("count migrations");
-    assert_eq!(migration_count, 6);
+    assert_eq!(migration_count, 7);
     let backup_state: String = connection
         .query_row("SELECT state FROM docs_backup_state", [], |row| row.get(0))
         .expect("read preserved backup state");

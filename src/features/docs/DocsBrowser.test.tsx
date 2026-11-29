@@ -1,8 +1,14 @@
-import { render, screen, waitFor, within } from "@testing-library/react"
+import { act, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vitest"
 
-import type { DocsDocument, DocsFileSummary, DocsManifest, DocsSaveResult } from "@/docs/model"
+import type {
+  DocsDocument,
+  DocsFileSummary,
+  DocsManifest,
+  DocsReconciliationResult,
+  DocsSaveResult,
+} from "@/docs/model"
 import type { DocsStore } from "@/docs/store"
 
 import { DocsBrowser } from "./DocsBrowser"
@@ -65,7 +71,32 @@ function saveResult(relativePath: string): DocsSaveResult {
   }
 }
 
-function createFakeStore(initial: DocsManifest, scanResult?: DocsManifest) {  const store: DocsStore = {
+function reconciliation(manifest: DocsManifest): DocsReconciliationResult {
+  return {
+    manifest,
+    status: {
+      projectId: PROJECT_ID,
+      docsRootId: "root-id",
+      docsRootAvailable: true,
+      currentHead: null,
+      currentBranch: null,
+      lastObservedHead: null,
+      lastObservedBranch: null,
+      contextStatus: "not_applicable",
+      contextChanged: false,
+      contextPaused: false,
+      pendingAdded: 0,
+      pendingModified: 0,
+      pendingMissing: 0,
+      items: [],
+      lastReconciledAt: "2026-11-29T05:00:00Z",
+    },
+  }
+}
+
+function createFakeStore(initial: DocsManifest, scanResult?: DocsManifest) {
+  let reconcileCount = 0
+  const store: DocsStore = {
     kind: "native",
     getManifest: vi.fn(async () => initial),
     scanManifest: vi.fn(async () => scanResult ?? initial),
@@ -74,6 +105,13 @@ function createFakeStore(initial: DocsManifest, scanResult?: DocsManifest) {  co
       if (!target) throw new Error("missing")
       return documentFor(target, `# ${target.relativePath}\n`)
     }),
+    reconcile: vi.fn(async () => {
+      reconcileCount += 1
+      return reconciliation(reconcileCount === 1 ? initial : (scanResult ?? initial))
+    }),
+    startWatcher: vi.fn(async () => {}),
+    stopWatcher: vi.fn(async () => {}),
+    onWatcherHint: vi.fn(async () => () => {}),
     getBackupStatus: vi.fn(async () => {
       throw new Error("backup status is not used by browser tests")
     }),
@@ -110,13 +148,14 @@ describe("docs browser", () => {
     render(<DocsBrowser projectId={PROJECT_ID} store={store} />)
 
     expect(await screen.findByText(/No entries in this Docs root yet/)).toBeInTheDocument()
-    expect(store.scanManifest).not.toHaveBeenCalled()
+    expect(store.reconcile).toHaveBeenCalledTimes(1)
 
-    await user.click(screen.getByRole("button", { name: "Refresh manifest" }))
+    await user.click(screen.getByRole("button", { name: "Check changes" }))
 
     expect(await screen.findByRole("treeitem", { name: "guide.md" })).toBeInTheDocument()
-    expect(store.scanManifest).toHaveBeenCalledWith(PROJECT_ID)
-    expect(screen.getByText(/Manifest refreshed. 1 entry/)).toBeInTheDocument()
+    expect(store.reconcile).toHaveBeenCalledWith(PROJECT_ID)
+    expect(store.reconcile).toHaveBeenCalledTimes(2)
+    expect(screen.getByText(/Reconciliation checked\. No pending changes were found/)).toBeInTheDocument()
   })
 
   it("opens Markdown in preview and shows the exact source on request", async () => {
@@ -209,12 +248,13 @@ describe("docs browser", () => {
     const user = userEvent.setup()
     const guide = file("guide.md")
     const store = createFakeStore(manifest([guide]))
-    vi.mocked(store.scanManifest).mockRejectedValueOnce(new Error("scan failed"))
     vi.mocked(store.readDocument).mockRejectedValueOnce(new Error("read failed"))
     render(<DocsBrowser projectId={PROJECT_ID} store={store} />)
 
-    await user.click(await screen.findByRole("button", { name: "Refresh manifest" }))
-    expect(await screen.findByRole("alert")).toHaveTextContent(/could not be scanned/)
+    await screen.findByRole("button", { name: "Check changes" })
+    vi.mocked(store.reconcile).mockRejectedValueOnce(new Error("reconcile failed"))
+    await user.click(screen.getByRole("button", { name: "Check changes" }))
+    expect(await screen.findByRole("alert")).toHaveTextContent(/could not be checked/)
 
     await user.click(screen.getByRole("treeitem", { name: "guide.md" }))
     await waitFor(() =>
@@ -257,7 +297,7 @@ describe("docs browser", () => {
 
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
     expect(store.createDocument).toHaveBeenCalledWith(PROJECT_ID, "new.md", "# New\n")
-    expect(store.scanManifest).toHaveBeenCalledWith(PROJECT_ID)
+    expect(store.reconcile).toHaveBeenCalledWith(PROJECT_ID)
     expect(await screen.findByText(/Created file new.md in the repository/)).toBeInTheDocument()
     expect(screen.getByRole("treeitem", { name: "notes" })).toBeInTheDocument()
     expect(onEdit).toHaveBeenCalledWith("new.md")
@@ -282,5 +322,72 @@ describe("docs browser", () => {
     expect(store.createFolder).toHaveBeenCalledWith(PROJECT_ID, "notes")
     expect(await screen.findByRole("treeitem", { name: "notes" })).toBeInTheDocument()
     expect(screen.getByText(/Created folder notes in the repository/)).toBeInTheDocument()
+  })
+
+  it("shows pending changes and a paused branch context", async () => {
+    const initial = manifest([file("guide.md"), file("new.md")], null, ["empty"])
+    const store = createFakeStore(initial)
+    const base = reconciliation(initial).status
+    vi.mocked(store.reconcile).mockResolvedValueOnce({
+      manifest: initial,
+      status: {
+        ...base,
+        contextStatus: "available",
+        contextChanged: true,
+        contextPaused: true,
+        currentBranch: "feature",
+        lastObservedBranch: "main",
+        pendingAdded: 1,
+        pendingModified: 1,
+        pendingMissing: 1,
+        items: [
+          { relativePath: "new.md", kind: "added", referenceHash: null, currentHash: "a".repeat(64) },
+          {
+            relativePath: "guide.md",
+            kind: "modified",
+            referenceHash: "b".repeat(64),
+            currentHash: "c".repeat(64),
+          },
+          {
+            relativePath: "gone.md",
+            kind: "missing",
+            referenceHash: "d".repeat(64),
+            currentHash: null,
+          },
+        ],
+      },
+    })
+    render(<DocsBrowser projectId={PROJECT_ID} store={store} />)
+
+    const panel = await screen.findByRole("region", { name: "Docs reconciliation" })
+    expect(within(panel).getByText(/from main to feature/)).toBeInTheDocument()
+    expect(within(panel).getByText(/1 added · 1 modified · 1 missing/)).toBeInTheDocument()
+    expect(within(panel).getByText("new.md")).toBeInTheDocument()
+    expect(within(panel).getByText("guide.md")).toBeInTheDocument()
+    expect(within(panel).getByText("gone.md")).toBeInTheDocument()
+    expect(within(panel).getByText("Added")).toBeInTheDocument()
+    expect(within(panel).getByText("Modified")).toBeInTheDocument()
+    expect(within(panel).getByText("Missing")).toBeInTheDocument()
+    expect(within(panel).getByText(/not deletions/)).toBeInTheDocument()
+  })
+
+  it("reconciles after a watcher hint", async () => {
+    const store = createFakeStore(manifest([file("guide.md")]))
+    let trigger: (() => void) | null = null
+    vi.mocked(store.onWatcherHint).mockImplementation(async (callback) => {
+      trigger = () => callback("changed")
+      return () => {}
+    })
+    render(<DocsBrowser projectId={PROJECT_ID} store={store} />)
+
+    await screen.findByRole("treeitem", { name: "guide.md" })
+    expect(store.reconcile).toHaveBeenCalledTimes(1)
+    act(() => {
+      trigger?.()
+    })
+    await waitFor(() => expect(store.reconcile).toHaveBeenCalledTimes(2), { timeout: 2_000 })
+    expect(
+      await screen.findByText(/Reconciliation checked|Reconciliation found/),
+    ).toBeInTheDocument()
   })
 })

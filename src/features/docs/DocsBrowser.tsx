@@ -1,5 +1,12 @@
-import { ChevronDown, ChevronRight, FilePlus2, FileQuestion, FileText, FolderPlus } from "lucide-react"
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
+import {
+  ChevronDown,
+  ChevronRight,
+  FilePlus2,
+  FileQuestion,
+  FileText,
+  FolderPlus,
+} from "lucide-react"
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
 
 import { Button } from "@/components/ui/button"
 import { Dialog } from "@/components/ui/dialog"
@@ -16,6 +23,8 @@ import {
   type DocsDocument,
   type DocsFileSummary,
   type DocsManifest,
+  type DocsPendingChangeKind,
+  type DocsReconciliationStatus,
   type DocsTreeNode,
 } from "@/docs/model"
 import { createDocsStore, type DocsStore } from "@/docs/store"
@@ -116,6 +125,29 @@ function formatTimestamp(value: string | null): string {
   }).format(parsed)
 }
 
+const PENDING_KIND_LABELS: Record<DocsPendingChangeKind, string> = {
+  added: "Added",
+  modified: "Modified",
+  missing: "Missing",
+}
+
+function contextWarning(status: DocsReconciliationStatus): string {
+  if (!status.docsRootAvailable) {
+    return "The Docs root is unavailable. The previous manifest and pending view are retained; absence is not deletion."
+  }
+  if (status.contextStatus === "unavailable") {
+    return "Git context is unavailable, so Merlin cannot confirm the repository branch. Automatic propagation is paused."
+  }
+  if (status.contextChanged) {
+    const from =
+      status.lastObservedBranch ??
+      (status.lastObservedHead ? "detached HEAD" : "an unknown context")
+    const to = status.currentBranch ?? "detached HEAD"
+    return `Repository context changed from ${from} to ${to}. Automatic propagation is paused until the pending changes are reviewed.`
+  }
+  return "Reconciliation is paused."
+}
+
 function NativeDocsBrowser({
   projectId,
   store,
@@ -127,12 +159,13 @@ function NativeDocsBrowser({
 }) {
   const [manifest, setManifest] = useState<DocsManifest | null>(null)
   const [loadState, setLoadState] = useState<LoadState>("loading")
-  const [scanning, setScanning] = useState(false)
+  const [reconciling, setReconciling] = useState(false)
+  const [reconciliation, setReconciliation] = useState<DocsReconciliationStatus | null>(null)
   const [scanError, setScanError] = useState<string | null>(null)
   const [announcement, setAnnouncement] = useState<string | null>(null)
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const [selectedPath, setSelectedPath] = useState<string | null>(null)
-  const [document, setDocument] = useState<DocsDocument | null>(null)
+  const [activeDocument, setActiveDocument] = useState<DocsDocument | null>(null)
   const [readerState, setReaderState] = useState<ReaderState>("idle")
   const [readerError, setReaderError] = useState<string | null>(null)
   const [viewMode, setViewMode] = useState<ViewMode>("preview")
@@ -154,24 +187,53 @@ function NativeDocsBrowser({
   const selectedFile =
     manifest?.files.find((file) => file.relativePath === selectedPath) ?? null
 
-  useEffect(() => {
-    let active = true
-    setLoadState("loading")
-    store
-      .getManifest(projectId)
-      .then((next) => {
-        if (!active) return
-        setManifest(next)
-        setExpanded((current) => mergeExpandedFolders(current, next.files, next.folders))
+  const handleReconcile = useCallback(
+    async (announce: boolean) => {
+      setReconciling(true)
+      setScanError(null)
+      try {
+        const result = await store.reconcile(projectId)
+        if (result.manifest) {
+          setManifest(result.manifest)
+          setExpanded((current) =>
+            mergeExpandedFolders(current, result.manifest?.files ?? [], result.manifest?.folders ?? []),
+          )
+        }
+        setReconciliation(result.status)
         setLoadState("ready")
-      })
-      .catch(() => {
-        if (active) setLoadState("error")
-      })
-    return () => {
-      active = false
-    }
-  }, [store, projectId])
+        if (announce) {
+          const total =
+            result.status.pendingAdded +
+            result.status.pendingModified +
+            result.status.pendingMissing
+          setAnnouncement(
+            total > 0
+              ? `Reconciliation found ${total} pending ${total === 1 ? "change" : "changes"}.`
+              : "Reconciliation checked. No pending changes were found.",
+          )
+        }
+      } catch {
+        setScanError(
+          "Changes could not be checked. The previous manifest is retained; confirm that the Docs root is available.",
+        )
+        try {
+          const next = await store.getManifest(projectId)
+          setManifest(next)
+          setExpanded((current) => mergeExpandedFolders(current, next.files, next.folders))
+          setLoadState("ready")
+        } catch {
+          setLoadState("error")
+        }
+      } finally {
+        setReconciling(false)
+      }
+    },
+    [store, projectId],
+  )
+
+  useEffect(() => {
+    void handleReconcile(false)
+  }, [handleReconcile])
 
   useEffect(() => {
     if (rows.length === 0) {
@@ -197,28 +259,37 @@ function NativeDocsBrowser({
     })
   }
 
-  async function handleScan() {
-    setScanning(true)
-    setScanError(null)
-    setAnnouncement(null)
-    try {
-      const next = await store.scanManifest(projectId)
-      setManifest(next)
-      setExpanded((current) => mergeExpandedFolders(current, next.files, next.folders))
-      setLoadState("ready")
-      setAnnouncement(
-        `Manifest refreshed. ${next.files.length} ${
-          next.files.length === 1 ? "entry" : "entries"
-        } in the Docs root.`,
-      )
-    } catch {
-      setScanError(
-        "The Docs tree could not be scanned. Confirm that the Docs root is available and within the manifest limits.",
-      )
-    } finally {
-      setScanning(false)
+  useEffect(() => {
+    let disposed = false
+    let timer: number | undefined
+    let unlisten: (() => void) | undefined
+    store
+      .onWatcherHint(() => {
+        if (disposed) return
+        if (timer !== undefined) window.clearTimeout(timer)
+        timer = window.setTimeout(() => {
+          void handleReconcile(true)
+        }, 500)
+      })
+      .then((stopListening) => {
+        if (disposed) stopListening()
+        else unlisten = stopListening
+      })
+      .catch(() => {})
+    return () => {
+      disposed = true
+      if (timer !== undefined) window.clearTimeout(timer)
+      unlisten?.()
     }
-  }
+  }, [store, handleReconcile])
+
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void handleReconcile(true)
+    }
+    document.addEventListener("visibilitychange", onVisible)
+    return () => document.removeEventListener("visibilitychange", onVisible)
+  }, [handleReconcile])
 
   async function handleCreate() {
     const relativePath = createPath.trim()
@@ -244,12 +315,21 @@ function NativeDocsBrowser({
       )
       if (kind === "file") onEdit?.(result.relativePath)
       try {
-        const next = await store.scanManifest(projectId)
-        setManifest(next)
-        setExpanded((current) => mergeExpandedFolders(current, next.files, next.folders))
+        const reconciled = await store.reconcile(projectId)
+        if (reconciled.manifest) {
+          setManifest(reconciled.manifest)
+          setExpanded((current) =>
+            mergeExpandedFolders(
+              current,
+              reconciled.manifest?.files ?? [],
+              reconciled.manifest?.folders ?? [],
+            ),
+          )
+        }
+        setReconciliation(reconciled.status)
       } catch {
         setScanError(
-          "The item was created, but the manifest could not be refreshed. Refresh the manifest manually.",
+          "The item was created, but reconciliation could not refresh the manifest. Check changes manually.",
         )
       }
     } catch {
@@ -265,7 +345,7 @@ function NativeDocsBrowser({
     readRequest.current += 1
     const request = readRequest.current
     setSelectedPath(file.relativePath)
-    setDocument(null)
+    setActiveDocument(null)
     setReaderError(null)
     setReaderState("idle")
     if (!isMarkdownFamily(file) || file.status !== "present") return
@@ -273,7 +353,7 @@ function NativeDocsBrowser({
     try {
       const next = await store.readDocument(projectId, file.relativePath)
       if (request !== readRequest.current) return
-      setDocument(next)
+      setActiveDocument(next)
       setViewMode(
         next.kind === "mdx" || requiresSourceFallback(next.source) ? "source" : "preview",
       )
@@ -358,10 +438,10 @@ function NativeDocsBrowser({
   }
 
   const canPreview =
-    document !== null &&
-    document.kind !== "mdx" &&
-    !requiresSourceFallback(document.source)
-  const fallback = document ? fallbackFeatures(document.source) : []
+    activeDocument !== null &&
+    activeDocument.kind !== "mdx" &&
+    !requiresSourceFallback(activeDocument.source)
+  const fallback = activeDocument ? fallbackFeatures(activeDocument.source) : []
 
   return (
     <section className="merlin-docs-browser" aria-label="Docs browser">
@@ -377,10 +457,10 @@ function NativeDocsBrowser({
             type="button"
             size="sm"
             variant="outline"
-            onClick={() => void handleScan()}
-            disabled={scanning}
+            onClick={() => void handleReconcile(true)}
+            disabled={reconciling}
           >
-            {scanning ? "Refreshing manifest…" : "Refresh manifest"}
+            {reconciling ? "Checking changes…" : "Check changes"}
           </Button>
           <Dialog
             open={createKind === "file"}
@@ -482,6 +562,51 @@ function NativeDocsBrowser({
         <p className="merlin-status" data-kind="success" role="status">
           {announcement}
         </p>
+      ) : null}
+
+      {reconciliation ? (
+        <section className="merlin-docs-reconciliation" aria-label="Docs reconciliation">
+          <div className="merlin-docs-reconciliation-header">
+            <h4 className="merlin-label">Reconciliation</h4>
+            <span className="merlin-metadata">
+              Checked {formatTimestamp(reconciliation.lastReconciledAt)}
+            </span>
+          </div>
+          {reconciliation.contextChanged || reconciliation.contextPaused ? (
+            <p className="merlin-status" data-kind="warning" role="status">
+              {contextWarning(reconciliation)}
+            </p>
+          ) : reconciliation.contextStatus !== "not_applicable" ? (
+            <p className="merlin-metadata">
+              Repository context matches the last observed branch.
+            </p>
+          ) : null}
+          {reconciliation.pendingAdded +
+            reconciliation.pendingModified +
+            reconciliation.pendingMissing >
+          0 ? (
+            <div className="merlin-docs-pending">
+              <p className="merlin-metadata">
+                Pending: {reconciliation.pendingAdded} added ·{" "}
+                {reconciliation.pendingModified} modified · {reconciliation.pendingMissing} missing.
+                Missing files are ambiguous, not deletions. This milestone does not copy or delete
+                files.
+              </p>
+              <ul className="merlin-docs-pending-list" aria-label="Pending Docs changes">
+                {reconciliation.items.map((item) => (
+                  <li key={`${item.kind}:${item.relativePath}`}>
+                    <span className="merlin-docs-pending-path">{item.relativePath}</span>
+                    <span className="merlin-docs-pending-kind">
+                      {PENDING_KIND_LABELS[item.kind]}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : !reconciliation.contextPaused ? (
+            <p className="merlin-metadata">No pending changes since the last reconciled state.</p>
+          ) : null}
+        </section>
       ) : null}
 
       {loadState === "loading" ? (
@@ -596,7 +721,7 @@ function NativeDocsBrowser({
                       {formatTimestamp(selectedFile.modifiedAt)}
                     </p>
                   </div>
-                  {readerState === "ready" && document ? (
+                  {readerState === "ready" && activeDocument ? (
                     <div className="merlin-docs-reader-actions">
                       {canPreview ? (
                         <div
@@ -681,9 +806,9 @@ function NativeDocsBrowser({
                   <p className="merlin-status" data-kind="error" role="alert">
                     {readerError}
                   </p>
-                ) : document ? (
+                ) : activeDocument ? (
                   <>
-                    {document.kind === "mdx" ? (
+                    {activeDocument.kind === "mdx" ? (
                       <p className="merlin-metadata">
                         MDX is shown as inert source and is never executed.
                       </p>
@@ -700,11 +825,11 @@ function NativeDocsBrowser({
                         tabIndex={0}
                         aria-label="Document source"
                       >
-                        {document.source}
+                        {activeDocument.source}
                       </pre>
                     ) : (
                       <div className="merlin-docs-preview">
-                        <DocumentRenderer source={document.source} />
+                        <DocumentRenderer source={activeDocument.source} />
                       </div>
                     )}
                   </>
@@ -712,9 +837,9 @@ function NativeDocsBrowser({
               </>
             ) : (
               <p className="merlin-reading">
-                Select a Markdown document from the tree or the recent list to read it. This
-                milestone is read-only; Merlin does not save, rename, delete, watch, or synchronize
-                documents yet.
+                Select a Markdown document from the tree or the recent list to read it. Merlin saves
+                to the active copy; external changes are reported for reconciliation but are not
+                copied or deleted in this milestone.
               </p>
             )}
           </section>
