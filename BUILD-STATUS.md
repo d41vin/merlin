@@ -7,7 +7,7 @@ Last updated: 2026-11-29
 - P2-M1–P2-M7 are implemented, automatically verified, and pushed. The latest verified feature tip is `48fdfd2` (P2-M7).
 - P2-M7 adds the conflict-resolution and recovery surface (D-077) plus the internal-auxiliary scan exclusion (D-078). V9 adds content-free conflict resolution metadata. Typed keep-repository, keep-backup, save-both, and resolved-content actions are expected-hash and HEAD/branch context gated, checkpoint both sides before writes, reuse the persisted sync-operation protocol for validated replacement/creation, and advance the baseline only after verification. Save-both preserves the backup version as a new sibling document without overwriting either original. The recovery surface lists persisted incomplete operations with preserved snapshot/staging indicators, retries safe recovery, and discards only a revalidated unused prepared record. P2-M1–P2-M6 remain in place (D-071–D-076).
 - Phase 1 M4 automated closure is complete; M4.2 is product-owner accepted. Manual Windows 11 acceptance for M4.3–M4.6 and P2-M1–P2-M7 remains pending and is not inferred.
-- Branch `main` is synchronized with `origin/main` at `48fdfd2`; no commits ahead. Hosted CI is unverified locally because `gh` is not installed.
+- Branch `main` is synchronized with `origin/main` at `4619b44`; no commits ahead. Hosted CI is unverified locally because `gh` is not installed.
 - No uncommitted work is expected. Use `powershell -NoProfile -File scripts/native.ps1 <command>` for native and verification commands.
 
 ## Next
