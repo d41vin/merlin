@@ -1,15 +1,15 @@
 # Phase 2 — Docs and Vault Milestone Plan
 
-Status: **In progress; P2-M1–P2-M6 implemented and automatically verified under D-069. P2-M7 is next.** Phase 1
+Status: **In progress; P2-M1–P2-M7 implemented and automatically verified under D-069. P2-M8 is next.** Phase 1
 manual Windows 11 acceptance and hosted CI for a pushed commit remain pending and are recorded
 separately. This document sequences Phase 2 work and may not weaken the authoritative product
 contract.
 
 Date: 2026-11-26
 
-Status update 2026-11-29: P2-M1–P2-M6 are implemented, automatically verified, and pushed; the latest
-verified feature tip is `a6dfc2d` (P2-M6). Manual Windows 11 acceptance for P2-M1–P2-M6 and hosted CI
-remain pending and are never inferred. P2-M7 is the next unblocked slice.
+Status update 2026-11-29: P2-M1–P2-M7 are implemented and automatically verified; the P2-M7 feature
+commit is recorded in `BUILD-STATUS.md`. Manual Windows 11 acceptance for P2-M1–P2-M7 and hosted CI
+remain pending and are never inferred. P2-M8 is the next unblocked slice.
 
 Authoritative requirements:
 
@@ -714,6 +714,8 @@ migration, planner/propagation/recovery services, conflict list UI, tests, and d
 
 ### P2-M7 — Conflict resolution and recovery surface
 
+**Status 2026-11-29:** Implemented and automatically verified under D-069. V9 adds content-free conflict resolution metadata and the dedicated conflict surface exposes both versions, hashes, recorded context, and a best-effort base version. Typed keep-repository, keep-backup, save-both, and resolved-content actions are validated against the conflict's expected hashes and current HEAD/branch context; both sides are checkpointed before writes, the existing persisted sync-operation protocol performs validated writes, and the baseline advances only after verification. Save-both preserves the backup version as a new sibling document without overwriting either original. The recovery surface lists persisted incomplete operations, explains preserved snapshot/staging state, retries safe recovery, and can discard only a revalidated unused prepared record; `recovery_required` stays paused and no action deletes a document copy. Product-owner manual acceptance and hosted CI remain pending and are not inferred. The policy is recorded in D-077.
+
 **Objective and user-visible outcome**
 
 A user can inspect both sides of a conflict and choose Keep repository version, Keep backup
@@ -1173,9 +1175,10 @@ These require explicit resolution before the affected milestone:
 6. **Backup enrollment default.** Confirm whether backup enrollment is automatic after Docs-root
    confirmation or an explicit user action. Either way, never create a repository folder without
    consent.
-7. **Conflict presentation.** Confirm whether "Compare and resolve" needs a diff view or a
-   side-by-side/source comparison without a new diff dependency. Do not add a dependency without
-   approval.
+7. **Conflict presentation.** Resolved by D-077 before P2-M7: the conflict surface uses a dedicated
+   two-column source/preview comparison with no new diff dependency; "Save both" keeps the
+   repository version at the original path and preserves the backup version as a new sibling
+   document.
 8. **Real durability.** Deterministic test hooks prove recovery from simulated stops, not physical
    power loss or filesystem cache loss. Any stronger claim requires separate fault-injection
    infrastructure and approval.

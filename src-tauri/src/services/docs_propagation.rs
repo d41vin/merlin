@@ -29,6 +29,7 @@ use crate::services::projects::{DocsRootKind, DocsRootStatus, ProjectService, Pr
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DocsConflictSummary {
+    pub id: String,
     pub relative_path: String,
     pub repository_hash: Option<String>,
     pub backup_hash: Option<String>,
@@ -62,8 +63,6 @@ pub enum DocsPropagationOutcome {
 
 pub struct DocsPropagationService<'a> {
     database: &'a AppDatabase,
-    projects: ProjectService<'a>,
-    project_records: ProjectsRepository<'a>,
     backups: DocsBackupRepository<'a>,
     conflicts: SyncConflictRepository<'a>,
     versions: DocsVersionService<'a>,
@@ -74,8 +73,6 @@ impl<'a> DocsPropagationService<'a> {
     pub fn new(database: &'a AppDatabase) -> Self {
         Self {
             database,
-            projects: ProjectService::new(database),
-            project_records: ProjectsRepository::new(database),
             backups: DocsBackupRepository::new(database),
             conflicts: SyncConflictRepository::new(database),
             versions: DocsVersionService::new(database),
@@ -303,7 +300,7 @@ impl<'a> DocsPropagationService<'a> {
     #[allow(clippy::too_many_arguments)]
     fn execute_sync(
         &self,
-        context: &PropagationContext,
+        context: &DocsSyncContext,
         status: &DocsReconciliationStatus,
         relative_path: &str,
         direction: Direction,
@@ -414,7 +411,7 @@ impl<'a> DocsPropagationService<'a> {
 
     fn finalize_operation(
         &self,
-        context: &PropagationContext,
+        context: &DocsSyncContext,
         status: &DocsReconciliationStatus,
         operation: &crate::db::sync::SyncOperation,
         relative_path: &str,
@@ -449,7 +446,7 @@ impl<'a> DocsPropagationService<'a> {
     #[allow(clippy::too_many_arguments)]
     fn finalize_synchronized(
         &self,
-        context: &PropagationContext,
+        context: &DocsSyncContext,
         status: &DocsReconciliationStatus,
         relative_path: &str,
         hash: &str,
@@ -475,7 +472,7 @@ impl<'a> DocsPropagationService<'a> {
     #[allow(clippy::too_many_arguments)]
     fn create_conflict(
         &self,
-        context: &PropagationContext,
+        context: &DocsSyncContext,
         status: &DocsReconciliationStatus,
         relative_path: &str,
         repo: Option<&SideEntry>,
@@ -501,7 +498,7 @@ impl<'a> DocsPropagationService<'a> {
 
     fn checkpoint(
         &self,
-        context: &PropagationContext,
+        context: &DocsSyncContext,
         relative_path: &str,
         entry: &SideEntry,
         direction: Direction,
@@ -515,7 +512,7 @@ impl<'a> DocsPropagationService<'a> {
 
     fn checkpoint_existing(
         &self,
-        context: &PropagationContext,
+        context: &DocsSyncContext,
         relative_path: &str,
         entry: Option<&SideEntry>,
         side: &str,
@@ -528,7 +525,7 @@ impl<'a> DocsPropagationService<'a> {
 
     fn checkpoint_entry(
         &self,
-        context: &PropagationContext,
+        context: &DocsSyncContext,
         relative_path: &str,
         entry: &SideEntry,
         side: &str,
@@ -562,7 +559,7 @@ impl<'a> DocsPropagationService<'a> {
 
     fn recover_operations(
         &self,
-        context: &PropagationContext,
+        context: &DocsSyncContext,
         context_key: &str,
     ) -> Result<(), AppError> {
         let operations = self
@@ -617,66 +614,72 @@ impl<'a> DocsPropagationService<'a> {
         Ok(())
     }
 
-    fn try_resolve_context(
-        &self,
-        project_id: &str,
-    ) -> Result<Option<PropagationContext>, AppError> {
-        let project = self.projects.get_project(project_id)?;
-        let docs_root = self
-            .project_records
-            .get_docs_root(project_id)?
-            .ok_or_else(|| sync_error("Docs root is not configured"))?;
-        let stored_status =
-            DocsRootStatus::parse(&docs_root.status).ok_or_else(AppError::database)?;
-        if stored_status != DocsRootStatus::Active {
-            return Ok(None);
-        }
-        let kind = DocsRootKind::parse(&docs_root.root_kind).ok_or_else(AppError::database)?;
-        if kind != DocsRootKind::Repository {
-            return Ok(None);
-        }
-        let project_store_path = PathBuf::from(&project.project_store_path);
-        let docs_root_summary = project
-            .docs_root
-            .as_ref()
-            .ok_or_else(|| sync_error("Docs root is not configured"))?;
-        if !docs_root_summary.available {
-            return Ok(None);
-        }
-        let Some(backup_state) = self.backups.get_state(project_id, &docs_root.id)? else {
-            return Ok(None);
-        };
-        if backup_state.state == "deferred" {
-            return Ok(None);
-        }
-        if !matches!(
-            backup_state.state.as_str(),
-            "current" | "stale" | "recovery_required"
-        ) {
-            return Ok(None);
-        }
-        let backup_path = Path::new(&project.project_store_path).join("docs");
-        confined::ensure_plain_directory(&backup_path)?;
-        let repository_root = RegisteredRoot::register(Path::new(&docs_root_summary.path))
-            .map_err(|_| sync_error("repository Docs root is unavailable"))?;
-        let backup_root = RegisteredRoot::register(&backup_path)
-            .map_err(|_| sync_error("Project Store backup is unavailable"))?;
-        Ok(Some(PropagationContext {
-            project,
-            docs_root_id: docs_root.id,
-            repository_root,
-            backup_root,
-            project_store_path: project_store_path.clone(),
-        }))
+    fn try_resolve_context(&self, project_id: &str) -> Result<Option<DocsSyncContext>, AppError> {
+        resolve_docs_sync_context(self.database, project_id)
     }
 }
 
-struct PropagationContext {
-    project: ProjectSummary,
-    docs_root_id: String,
-    repository_root: RegisteredRoot,
-    backup_root: RegisteredRoot,
-    project_store_path: PathBuf,
+/// Resolved repository/backup pair used by propagation, conflict resolution, and recovery.
+pub(crate) struct DocsSyncContext {
+    pub(crate) project: ProjectSummary,
+    pub(crate) docs_root_id: String,
+    pub(crate) repository_root: RegisteredRoot,
+    pub(crate) backup_root: RegisteredRoot,
+    pub(crate) project_store_path: PathBuf,
+}
+
+pub(crate) fn resolve_docs_sync_context(
+    database: &AppDatabase,
+    project_id: &str,
+) -> Result<Option<DocsSyncContext>, AppError> {
+    let projects = ProjectService::new(database);
+    let project_records = ProjectsRepository::new(database);
+    let backups = DocsBackupRepository::new(database);
+    let project = projects.get_project(project_id)?;
+    let docs_root = project_records
+        .get_docs_root(project_id)?
+        .ok_or_else(|| sync_error("Docs root is not configured"))?;
+    let stored_status = DocsRootStatus::parse(&docs_root.status).ok_or_else(AppError::database)?;
+    if stored_status != DocsRootStatus::Active {
+        return Ok(None);
+    }
+    let kind = DocsRootKind::parse(&docs_root.root_kind).ok_or_else(AppError::database)?;
+    if kind != DocsRootKind::Repository {
+        return Ok(None);
+    }
+    let project_store_path = PathBuf::from(&project.project_store_path);
+    let docs_root_summary = project
+        .docs_root
+        .as_ref()
+        .ok_or_else(|| sync_error("Docs root is not configured"))?;
+    if !docs_root_summary.available {
+        return Ok(None);
+    }
+    let Some(backup_state) = backups.get_state(project_id, &docs_root.id)? else {
+        return Ok(None);
+    };
+    if backup_state.state == "deferred" {
+        return Ok(None);
+    }
+    if !matches!(
+        backup_state.state.as_str(),
+        "current" | "stale" | "recovery_required"
+    ) {
+        return Ok(None);
+    }
+    let backup_path = Path::new(&project.project_store_path).join("docs");
+    confined::ensure_plain_directory(&backup_path)?;
+    let repository_root = RegisteredRoot::register(Path::new(&docs_root_summary.path))
+        .map_err(|_| sync_error("repository Docs root is unavailable"))?;
+    let backup_root = RegisteredRoot::register(&backup_path)
+        .map_err(|_| sync_error("Project Store backup is unavailable"))?;
+    Ok(Some(DocsSyncContext {
+        project,
+        docs_root_id: docs_root.id,
+        repository_root,
+        backup_root,
+        project_store_path,
+    }))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -785,7 +788,7 @@ fn plan_action(
     }
 }
 
-fn context_key(status: &DocsReconciliationStatus) -> Result<String, AppError> {
+pub(crate) fn context_key(status: &DocsReconciliationStatus) -> Result<String, AppError> {
     let head = status
         .current_head
         .as_deref()
@@ -823,6 +826,9 @@ fn scan_directory(
             .to_str()
             .map(str::to_owned)
             .ok_or_else(|| sync_error("a Docs path is not valid Unicode"))?;
+        if confined::is_internal_auxiliary_name(&name) {
+            continue;
+        }
         let relative_path = if prefix.is_empty() {
             name.clone()
         } else {
@@ -890,6 +896,7 @@ fn modified_at(metadata: &std::fs::Metadata) -> Option<String> {
 
 fn conflict_summary(conflict: &SyncConflictRecord) -> DocsConflictSummary {
     DocsConflictSummary {
+        id: conflict.id.clone(),
         relative_path: conflict.relative_path.clone(),
         repository_hash: conflict.repository_hash.clone(),
         backup_hash: conflict.backup_hash.clone(),

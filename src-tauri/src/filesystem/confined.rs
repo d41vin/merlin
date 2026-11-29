@@ -168,6 +168,11 @@ pub(crate) fn has_link_component(root: &Path, relative_path: &str) -> bool {
     false
 }
 
+/// Merlin-owned temporary or recovery files never become Docs documents or propagate.
+pub(crate) fn is_internal_auxiliary_name(name: &str) -> bool {
+    name.starts_with(".merlin-") && (name.ends_with(".staged") || name.ends_with(".snapshot"))
+}
+
 pub(crate) fn is_link_like(metadata: &std::fs::Metadata) -> bool {
     let file_type = metadata.file_type();
     if file_type.is_symlink() {

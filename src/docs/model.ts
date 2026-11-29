@@ -151,6 +151,7 @@ export interface DocsReconciliationResult {
 }
 
 export interface DocsConflictSummary {
+  id: string
   relativePath: string
   repositoryHash: string | null
   backupHash: string | null
@@ -159,6 +160,74 @@ export interface DocsConflictSummary {
   repositoryBranch: string | null
   status: string
   createdAt: string
+}
+
+export type DocsConflictAction =
+  | "keep_repository"
+  | "keep_backup"
+  | "save_both"
+  | "resolved_content"
+
+export type DocsConflictSide = "repository" | "backup" | "base"
+
+export interface DocsConflictVersion {
+  side: DocsConflictSide
+  present: boolean
+  matchesConflict: boolean
+  contentHash: string | null
+  sizeBytes: number | null
+  encoding: DocsEncoding | null
+  source: string | null
+  reason: string | null
+}
+
+export interface DocsConflictDetail {
+  id: string
+  relativePath: string
+  status: string
+  repositoryHash: string | null
+  backupHash: string | null
+  baseHash: string | null
+  repositoryHead: string | null
+  repositoryBranch: string | null
+  createdAt: string
+  currentHead: string | null
+  currentBranch: string | null
+  currentContextStatus: DocsContextStatus
+  docsRootAvailable: boolean
+  contextMatches: boolean
+  recoveryRequired: boolean
+  contextReason: string | null
+  repository: DocsConflictVersion
+  backup: DocsConflictVersion
+  base: DocsConflictVersion
+  availableActions: DocsConflictAction[]
+}
+
+export interface DocsConflictResolution {
+  conflictId: string
+  relativePath: string
+  action: DocsConflictAction
+  resolvedHash: string
+  savedPath: string | null
+  baselineAdvanced: boolean
+  resolvedAt: string
+}
+
+export interface DocsRecoveryOperation {
+  operationId: string
+  relativePath: string | null
+  state: string
+  operationKind: string
+  sourceSide: string
+  destinationSide: string
+  recoveryDetail: string | null
+  explanation: string
+  snapshotAvailable: boolean
+  stagingAvailable: boolean
+  canRetry: boolean
+  canDiscard: boolean
+  updatedAt: string
 }
 
 export interface DocsPropagationReport {

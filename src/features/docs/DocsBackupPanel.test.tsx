@@ -90,6 +90,10 @@ function createFakeStore(initial: DocsBackupSummary) {
       throw new Error("not used")
     }),
     listConflicts: vi.fn(async () => []),
+    getConflictDetail: vi.fn(),
+    resolveConflict: vi.fn(),
+    listRecovery: vi.fn(async () => []),
+    discardRecovery: vi.fn(async () => {}),
     recoverSync: vi.fn(async () => {}),
     startWatcher: vi.fn(async () => {}),
     stopWatcher: vi.fn(async () => {}),

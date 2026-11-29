@@ -732,6 +732,43 @@ test("project registration and docs-root confirmation persist through a native r
     )
     expect(readFileSync(path.join(backupDocs, "external.md"), "utf8")).toBe("# External\n")
 
+    writeFileSync(path.join(docsDirectory, "guide.md"), "# Repository conflict\n")
+    writeFileSync(backupGuide, "# Backup conflict\n")
+    await docsAfterEdit.getByRole("button", { name: "Check changes" }).click()
+    await docsAfterEdit.getByRole("button", { name: "Propagate safe changes" }).click()
+    const conflictList = reconciliationPanel.getByRole("list", { name: "Docs conflicts" })
+    await expect(conflictList.getByText("guide.md")).toBeVisible({ timeout: 15_000 })
+    await conflictList.getByRole("button", { name: "Review conflict" }).click()
+    const conflictSurface = session.page.getByRole("region", {
+      name: "Conflict resolution: guide.md",
+    })
+    await expect(conflictSurface).toBeVisible()
+    await expect(conflictSurface.getByRole("region", { name: "Repository version" })).toContainText(
+      "# Repository conflict",
+    )
+    await expect(conflictSurface.getByRole("region", { name: "Backup version" })).toContainText(
+      "# Backup conflict",
+    )
+    const conflictAccessibility = await new AxeBuilder({ page: session.page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+      .analyze()
+    expect(conflictAccessibility.violations).toEqual([])
+
+    await conflictSurface.getByRole("button", { name: "Keep backup version" }).click()
+    const conflictDialog = session.page.getByRole("dialog", {
+      name: "Keep the backup version?",
+    })
+    await conflictDialog.getByRole("button", { name: "Keep backup version" }).click()
+    await expect(
+      docsAfterEdit.getByText(/Conflict resolved\. Both copies now match the verified baseline/),
+    ).toBeVisible({ timeout: 15_000 })
+    expect(readFileSync(path.join(docsDirectory, "guide.md"), "utf8")).toBe("# Backup conflict\n")
+    expect(readFileSync(backupGuide, "utf8")).toBe("# Backup conflict\n")
+    expect(
+      await invokeNative<unknown[]>(session.page, "docs_conflicts_list", { projectId }),
+    ).toEqual([])
+    await expect(conflictSurface).toBeHidden()
+
     const docsAccessibility = await new AxeBuilder({ page: session.page })
       .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
       .analyze()

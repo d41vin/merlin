@@ -458,21 +458,38 @@ impl<'a> SyncService<'a> {
         // Phase 0 commits only its durable operation result; Docs finalization updates manifests
         // and baselines after this state is durable.
         let operation = self.transition(operation, SyncState::Committed)?;
-        let cleanup_pending = match self.staging_matches(&operation) {
-            Ok(false) => true, // Preserve an unexpected file rather than deleting it as ours.
-            Ok(true) => match std::fs::remove_file(&operation.staging_path) {
-                Ok(()) => false,
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
-                Err(_) => true,
-            },
-            Err(error) if error.code == AppErrorCode::PathUnavailable => false,
-            Err(_) => true,
-        };
+        // Cleanup is best-effort after the committed state is durable. Unexpected or unremovable
+        // staging files are preserved and reported rather than deleted as Merlin's.
+        let cleanup_pending = self
+            .cleanup_auxiliary_file(&operation.staging_path, &operation.intended_result_hash)
+            .unwrap_or(true);
         Ok(SyncReport {
             operation,
             outcome: SyncOutcome::Committed,
             cleanup_pending,
         })
+    }
+
+    /// Removes one Merlin-owned auxiliary file only when it still matches its expected hash.
+    /// Returns true when a preserved or unremovable file requires cleanup attention.
+    fn cleanup_auxiliary_file(&self, path: &Path, expected_hash: &str) -> Result<bool, AppError> {
+        match std::fs::symlink_metadata(path) {
+            Ok(metadata) => {
+                if crate::filesystem::confined::is_link_like(&metadata) || !metadata.is_file() {
+                    return Ok(true);
+                }
+                if sha256_file(path)? != expected_hash {
+                    return Ok(true);
+                }
+                match std::fs::remove_file(path) {
+                    Ok(()) => Ok(false),
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+                    Err(_) => Ok(true),
+                }
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+            Err(_) => Ok(true),
+        }
     }
 
     fn source_and_destination_match(&self, operation: &SyncOperation) -> Result<bool, AppError> {

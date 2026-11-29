@@ -26,9 +26,12 @@ import {
   type DocsManifest,
   type DocsPendingChangeKind,
   type DocsReconciliationStatus,
+  type DocsRecoveryOperation,
   type DocsTreeNode,
 } from "@/docs/model"
 import { createDocsStore, type DocsStore } from "@/docs/store"
+import { DocsConflictResolution } from "@/features/docs/DocsConflictResolution"
+import { DocsRecoveryPanel } from "@/features/docs/DocsRecoveryPanel"
 import { classifyMarkdown, requiresSourceFallback, type MarkdownFeature } from "@/markdown/fixtures"
 import { DocumentRenderer } from "@/markdown/renderer"
 
@@ -182,6 +185,8 @@ function NativeDocsBrowser({
   const [reconciling, setReconciling] = useState(false)
   const [reconciliation, setReconciliation] = useState<DocsReconciliationStatus | null>(null)
   const [conflicts, setConflicts] = useState<DocsConflictSummary[]>([])
+  const [recovery, setRecovery] = useState<DocsRecoveryOperation[]>([])
+  const [conflictId, setConflictId] = useState<string | null>(null)
   const [propagating, setPropagating] = useState(false)
   const [announcementKind, setAnnouncementKind] = useState<"success" | "warning">("success")
   const [scanError, setScanError] = useState<string | null>(null)
@@ -199,6 +204,8 @@ function NativeDocsBrowser({
   const [createError, setCreateError] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
   const rowRefs = useRef(new Map<string, HTMLElement>())
+  const conflictRefs = useRef(new Map<string, HTMLButtonElement>())
+  const checkChangesRef = useRef<HTMLButtonElement>(null)
   const readRequest = useRef(0)
 
   const tree = useMemo(
@@ -224,6 +231,7 @@ function NativeDocsBrowser({
         }
         setReconciliation(result.status)
         setConflicts(await store.listConflicts(projectId).catch(() => []))
+        setRecovery(await store.listRecovery(projectId).catch(() => []))
         setLoadState("ready")
         if (announce) {
           const total =
@@ -338,6 +346,7 @@ function NativeDocsBrowser({
       const report = await store.propagate(projectId)
       setReconciliation(report.status)
       setConflicts(report.conflicts)
+      setRecovery(await store.listRecovery(projectId).catch(() => []))
       const next = await store.getManifest(projectId).catch(() => null)
       if (next) {
         setManifest(next)
@@ -366,6 +375,29 @@ function NativeDocsBrowser({
       )
     } finally {
       setPropagating(false)
+    }
+  }
+
+  async function handleConflictResolved(
+    resolution: { savedPath: string | null; resolvedHash: string },
+  ) {
+    setConflictId(null)
+    setAnnouncementKind("success")
+    setAnnouncement(
+      resolution.savedPath
+        ? `Conflict resolved. The backup version was preserved as ${resolution.savedPath}.`
+        : "Conflict resolved. Both copies now match the verified baseline.",
+    )
+    await handleReconcile(false)
+    onSynced?.()
+    window.requestAnimationFrame(() => checkChangesRef.current?.focus())
+  }
+
+  function closeConflict() {
+    const resolvedId = conflictId
+    setConflictId(null)
+    if (resolvedId) {
+      window.requestAnimationFrame(() => conflictRefs.current.get(resolvedId)?.focus())
     }
   }
 
@@ -546,6 +578,7 @@ function NativeDocsBrowser({
             type="button"
             size="sm"
             variant="outline"
+            ref={checkChangesRef}
             onClick={() => void handleReconcile(true)}
             disabled={reconciling}
           >
@@ -712,25 +745,57 @@ function NativeDocsBrowser({
               <p className="merlin-metadata">
                 {conflicts.length} open{" "}
                 {conflicts.length === 1 ? "conflict" : "conflicts"}. Both copies are preserved;
-                resolution is not available in this milestone.
+                review each conflict before choosing a resolution.
               </p>
               <ul className="merlin-docs-conflict-list" aria-label="Docs conflicts">
                 {conflicts.map((conflict) => (
-                  <li key={conflict.relativePath}>
-                    <span className="merlin-docs-pending-path">{conflict.relativePath}</span>
-                    <span className="merlin-docs-conflict-meta">
-                      repo {shortHash(conflict.repositoryHash)} · backup{" "}
-                      {shortHash(conflict.backupHash)} · base {shortHash(conflict.baseHash)}
-                    </span>
+                  <li key={conflict.id}>
+                    <div className="merlin-docs-conflict-summary">
+                      <span className="merlin-docs-pending-path">{conflict.relativePath}</span>
+                      <span className="merlin-docs-conflict-meta">
+                        repo {shortHash(conflict.repositoryHash)} · backup{" "}
+                        {shortHash(conflict.backupHash)} · base {shortHash(conflict.baseHash)}
+                      </span>
+                    </div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      ref={(element) => {
+                        if (element) conflictRefs.current.set(conflict.id, element)
+                        else conflictRefs.current.delete(conflict.id)
+                      }}
+                      onClick={() => setConflictId(conflict.id)}
+                    >
+                      Review conflict
+                    </Button>
                   </li>
                 ))}
               </ul>
             </div>
           ) : null}
+          <DocsRecoveryPanel
+            projectId={projectId}
+            store={store}
+            operations={recovery}
+            onChanged={() => handleReconcile(false)}
+            onAnnounce={(message, kind) => {
+              setAnnouncementKind(kind)
+              setAnnouncement(message)
+            }}
+          />
         </section>
       ) : null}
 
-      {loadState === "loading" ? (
+      {conflictId ? (
+        <DocsConflictResolution
+          projectId={projectId}
+          conflictId={conflictId}
+          store={store}
+          onClose={closeConflict}
+          onResolved={handleConflictResolved}
+        />
+      ) : loadState === "loading" ? (
         <p className="merlin-status" data-kind="pending" role="status">
           Loading Docs reconciliation
         </p>

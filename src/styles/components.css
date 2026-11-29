@@ -664,11 +664,158 @@
 
 .merlin-docs-conflict-list li {
   display: grid;
-  gap: 2px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--panel-padding);
   padding: 3px 6px;
   border-left: var(--active-indicator-width) solid var(--danger);
   border-radius: var(--radius-control);
   background: var(--bg-canvas);
+}
+
+.merlin-docs-conflict-summary {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.merlin-docs-recovery {
+  display: grid;
+  gap: var(--panel-padding);
+  padding-top: var(--panel-padding);
+  border-top: var(--border-width) solid var(--border-hairline);
+}
+
+.merlin-docs-recovery-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--panel-padding);
+}
+
+.merlin-docs-recovery-list {
+  display: grid;
+  gap: var(--panel-padding);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.merlin-docs-recovery-list li {
+  display: grid;
+  gap: 4px;
+  padding: var(--panel-padding);
+  border-left: var(--active-indicator-width) solid var(--warning);
+  border-radius: var(--radius-control);
+  background: var(--bg-canvas);
+}
+
+.merlin-docs-recovery-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--panel-padding);
+}
+
+.merlin-docs-recovery-state {
+  color: var(--warning);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: var(--tracking-metadata);
+  text-transform: uppercase;
+}
+
+.merlin-docs-recovery-state[data-state="recovery_required"] {
+  color: var(--danger);
+}
+
+.merlin-conflict-resolution {
+  display: grid;
+  gap: var(--panel-padding);
+  min-width: 0;
+  padding-top: var(--section-padding);
+  border-top: var(--border-width) solid var(--border-hairline);
+}
+
+.merlin-conflict-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--panel-padding);
+}
+
+.merlin-conflict-heading {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.merlin-conflict-title {
+  margin: 0;
+  overflow-wrap: anywhere;
+  outline-offset: 2px;
+}
+
+.merlin-conflict-title:focus-visible {
+  outline: 2px solid var(--border-focus);
+}
+
+.merlin-conflict-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--section-padding);
+  align-items: start;
+}
+
+.merlin-conflict-version {
+  display: grid;
+  gap: var(--panel-padding);
+  min-width: 0;
+  padding: var(--panel-padding);
+  border: var(--border-width) solid var(--border-hairline);
+  border-radius: var(--radius-control);
+  background: var(--bg-surface-1);
+}
+
+.merlin-conflict-version-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--panel-padding);
+}
+
+.merlin-conflict-base summary {
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: var(--tracking-metadata);
+  cursor: pointer;
+}
+
+.merlin-conflict-base .merlin-docs-source {
+  margin-top: var(--panel-padding);
+}
+
+.merlin-conflict-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--panel-padding);
+}
+
+.merlin-conflict-editor {
+  display: grid;
+  gap: var(--panel-padding);
+  min-width: 0;
+}
+
+.merlin-conflict-editor textarea {
+  min-height: 240px;
+  font-family: var(--font-mono);
 }
 
 .merlin-docs-conflict-meta {
@@ -799,6 +946,10 @@
 
 @media (max-width: 900px) {
   .merlin-docs-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .merlin-conflict-columns {
     grid-template-columns: minmax(0, 1fr);
   }
 }

@@ -1308,6 +1308,9 @@ fn collect_directory(
             .to_str()
             .map(str::to_owned)
             .ok_or_else(|| invalid_backup("the Docs tree contains a non-Unicode file name"))?;
+        if crate::filesystem::confined::is_internal_auxiliary_name(&name) {
+            continue;
+        }
         let relative_path = if relative_prefix.is_empty() {
             name.clone()
         } else {

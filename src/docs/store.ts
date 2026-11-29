@@ -5,13 +5,17 @@ import type {
   DocsActiveSide,
   DocsBackupReport,
   DocsBackupSummary,
+  DocsConflictAction,
+  DocsConflictDetail,
+  DocsConflictResolution,
+  DocsConflictSummary,
   DocsDocument,
   DocsEditorDocument,
-  DocsConflictSummary,
   DocsFolderResult,
   DocsManifest,
   DocsPropagationReport,
   DocsReconciliationResult,
+  DocsRecoveryOperation,
   DocsSaveResult,
   DocsWatchKind,
 } from "@/docs/model"
@@ -42,6 +46,17 @@ export interface DocsStore {
   reconcile(projectId: string): Promise<DocsReconciliationResult>
   propagate(projectId: string): Promise<DocsPropagationReport>
   listConflicts(projectId: string): Promise<DocsConflictSummary[]>
+  getConflictDetail(projectId: string, conflictId: string): Promise<DocsConflictDetail>
+  resolveConflict(
+    projectId: string,
+    conflictId: string,
+    action: DocsConflictAction,
+    expectedRepositoryHash: string | null,
+    expectedBackupHash: string | null,
+    resolvedSource?: string | null,
+  ): Promise<DocsConflictResolution>
+  listRecovery(projectId: string): Promise<DocsRecoveryOperation[]>
+  discardRecovery(projectId: string, operationId: string): Promise<void>
   recoverSync(projectId: string): Promise<void>
   startWatcher(projectId: string): Promise<void>
   stopWatcher(): Promise<void>
@@ -81,6 +96,28 @@ export function createDocsStore(): DocsStore {
         invoke<DocsPropagationReport>("docs_propagate", { projectId }),
       listConflicts: (projectId) =>
         invoke<DocsConflictSummary[]>("docs_conflicts_list", { projectId }),
+      getConflictDetail: (projectId, conflictId) =>
+        invoke<DocsConflictDetail>("docs_conflict_detail", { projectId, conflictId }),
+      resolveConflict: (
+        projectId,
+        conflictId,
+        action,
+        expectedRepositoryHash,
+        expectedBackupHash,
+        resolvedSource = null,
+      ) =>
+        invoke<DocsConflictResolution>("docs_conflict_resolve", {
+          projectId,
+          conflictId,
+          action,
+          expectedRepositoryHash,
+          expectedBackupHash,
+          resolvedSource,
+        }),
+      listRecovery: (projectId) =>
+        invoke<DocsRecoveryOperation[]>("docs_recovery_list", { projectId }),
+      discardRecovery: (projectId, operationId) =>
+        invoke<void>("docs_recovery_discard", { projectId, operationId }),
       recoverSync: (projectId) => invoke<void>("docs_sync_recover", { projectId }),
       startWatcher: (projectId) => invoke<void>("docs_watch_start", { projectId }),
       stopWatcher: () => invoke<void>("docs_watch_stop"),
@@ -114,6 +151,10 @@ export function createDocsStore(): DocsStore {
     reconcile: unavailable,
     propagate: unavailable,
     listConflicts: unavailable,
+    getConflictDetail: unavailable,
+    resolveConflict: unavailable,
+    listRecovery: unavailable,
+    discardRecovery: unavailable,
     recoverSync: async () => {},
     startWatcher: async () => {},
     stopWatcher: async () => {},

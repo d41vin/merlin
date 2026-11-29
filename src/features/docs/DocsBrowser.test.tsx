@@ -3,10 +3,13 @@ import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vitest"
 
 import type {
+  DocsConflictDetail,
+  DocsConflictSummary,
   DocsDocument,
   DocsFileSummary,
   DocsManifest,
   DocsReconciliationResult,
+  DocsRecoveryOperation,
   DocsSaveResult,
 } from "@/docs/model"
 import type { DocsStore } from "@/docs/store"
@@ -94,6 +97,91 @@ function reconciliation(manifest: DocsManifest): DocsReconciliationResult {
   }
 }
 
+function conflictSummary(): DocsConflictSummary {
+  return {
+    id: "conflict-id",
+    relativePath: "guide.md",
+    repositoryHash: "b".repeat(64),
+    backupHash: "c".repeat(64),
+    baseHash: "a".repeat(64),
+    repositoryHead: "d".repeat(40),
+    repositoryBranch: "main",
+    status: "open",
+    createdAt: "2026-11-29T05:00:00Z",
+  }
+}
+
+function conflictDetail(): DocsConflictDetail {
+  return {
+    id: "conflict-id",
+    relativePath: "guide.md",
+    status: "open",
+    repositoryHash: "b".repeat(64),
+    backupHash: "c".repeat(64),
+    baseHash: "a".repeat(64),
+    repositoryHead: "d".repeat(40),
+    repositoryBranch: "main",
+    createdAt: "2026-11-29T05:00:00Z",
+    currentHead: "d".repeat(40),
+    currentBranch: "main",
+    currentContextStatus: "available",
+    docsRootAvailable: true,
+    contextMatches: true,
+    recoveryRequired: false,
+    contextReason: null,
+    repository: {
+      side: "repository",
+      present: true,
+      matchesConflict: true,
+      contentHash: "b".repeat(64),
+      sizeBytes: 12,
+      encoding: "utf-8",
+      source: "# Repository\n",
+      reason: null,
+    },
+    backup: {
+      side: "backup",
+      present: true,
+      matchesConflict: true,
+      contentHash: "c".repeat(64),
+      sizeBytes: 8,
+      encoding: "utf-8",
+      source: "# Backup\n",
+      reason: null,
+    },
+    base: {
+      side: "base",
+      present: false,
+      matchesConflict: false,
+      contentHash: "a".repeat(64),
+      sizeBytes: null,
+      encoding: null,
+      source: null,
+      reason: "The base version content is not retained; its hash is recorded.",
+    },
+    availableActions: ["keep_repository", "keep_backup", "save_both", "resolved_content"],
+  }
+}
+
+function recoveryOperation(): DocsRecoveryOperation {
+  return {
+    operationId: "operation-id",
+    relativePath: "guide.md",
+    state: "prepared",
+    operationKind: "propagate",
+    sourceSide: "repository",
+    destinationSide: "backup",
+    recoveryDetail: null,
+    explanation:
+      "No file write started. Merlin can discard this unused record and replan safely.",
+    snapshotAvailable: false,
+    stagingAvailable: false,
+    canRetry: false,
+    canDiscard: true,
+    updatedAt: "2026-11-29T05:00:00Z",
+  }
+}
+
 function createFakeStore(initial: DocsManifest, scanResult?: DocsManifest) {
   let reconcileCount = 0
   const store: DocsStore = {
@@ -122,6 +210,14 @@ function createFakeStore(initial: DocsManifest, scanResult?: DocsManifest) {
       pausedReason: null,
     })),
     listConflicts: vi.fn(async () => []),
+    getConflictDetail: vi.fn(async () => {
+      throw new Error("conflict detail is not used by this test")
+    }),
+    resolveConflict: vi.fn(async () => {
+      throw new Error("conflict resolution is not used by this test")
+    }),
+    listRecovery: vi.fn(async () => []),
+    discardRecovery: vi.fn(async () => {}),
     recoverSync: vi.fn(async () => {}),
     startWatcher: vi.fn(async () => {}),
     stopWatcher: vi.fn(async () => {}),
@@ -446,7 +542,7 @@ describe("docs browser", () => {
     expect(store.getManifest).toHaveBeenCalledWith(PROJECT_ID)
   })
 
-  it("lists conflicts read-only without resolution actions", async () => {
+  it("lists conflicts with an explicit review action", async () => {
     const initial = manifest([file("guide.md")])
     const store = createFakeStore(initial)
     const base = reconciliation(initial).status
@@ -468,6 +564,7 @@ describe("docs browser", () => {
     })
     vi.mocked(store.listConflicts).mockResolvedValue([
       {
+        id: "conflict-id",
         relativePath: "guide.md",
         repositoryHash: "b".repeat(64),
         backupHash: "c".repeat(64),
@@ -485,6 +582,112 @@ describe("docs browser", () => {
     const conflictList = within(panel).getByRole("list", { name: "Docs conflicts" })
     expect(within(conflictList).getByText("guide.md")).toBeInTheDocument()
     expect(within(conflictList).getByText(/repo bbbbbbbb/)).toBeInTheDocument()
-    expect(within(panel).queryByRole("button", { name: /Keep |Resolve|Compare/ })).toBeNull()
+    const review = within(conflictList).getByRole("button", { name: "Review conflict" })
+    expect(review).toBeVisible()
+    expect(within(panel).queryByRole("button", { name: /^Keep |^Save |^Compare/ })).toBeNull()
+  })
+
+  it("opens the dedicated conflict surface and restores focus on close", async () => {
+    const user = userEvent.setup()
+    const initial = manifest([file("guide.md")])
+    const store = createFakeStore(initial)
+    vi.mocked(store.listConflicts).mockResolvedValue([conflictSummary()])
+    vi.mocked(store.getConflictDetail).mockResolvedValue(conflictDetail())
+    render(<DocsBrowser projectId={PROJECT_ID} store={store} />)
+
+    const review = await screen.findByRole("button", { name: "Review conflict" })
+    await user.click(review)
+    const surface = await screen.findByRole("region", {
+      name: "Conflict resolution: guide.md",
+    })
+    expect(within(surface).getByText("# Repository")).toBeInTheDocument()
+    expect(within(surface).getByText("# Backup")).toBeInTheDocument()
+    expect(within(surface).getByText(/Base version \(hash aaaaaaaa\)/)).toBeInTheDocument()
+    expect(within(surface).getByRole("button", { name: "Keep repository version" })).toBeVisible()
+    expect(within(surface).getByRole("button", { name: "Keep backup version" })).toBeVisible()
+    expect(
+      within(surface).getByRole("button", { name: "Save both as separate copies" }),
+    ).toBeVisible()
+    expect(within(surface).getByRole("button", { name: "Compare and resolve" })).toBeVisible()
+
+    await user.click(within(surface).getByRole("button", { name: "Back to Docs" }))
+    expect(await screen.findByRole("treeitem", { name: "guide.md" })).toBeInTheDocument()
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Review conflict" })).toHaveFocus(),
+    )
+  })
+
+  it("resolves a conflict only after confirmation and refreshes the Docs view", async () => {
+    const user = userEvent.setup()
+    const initial = manifest([file("guide.md")])
+    const store = createFakeStore(initial)
+    vi.mocked(store.listConflicts).mockResolvedValueOnce([conflictSummary()]).mockResolvedValue([])
+    vi.mocked(store.getConflictDetail).mockResolvedValue(conflictDetail())
+    vi.mocked(store.resolveConflict).mockResolvedValue({
+      conflictId: "conflict-id",
+      relativePath: "guide.md",
+      action: "keep_repository",
+      resolvedHash: "b".repeat(64),
+      savedPath: null,
+      baselineAdvanced: true,
+      resolvedAt: "2026-11-29T06:00:00Z",
+    })
+    render(<DocsBrowser projectId={PROJECT_ID} store={store} />)
+
+    await user.click(await screen.findByRole("button", { name: "Review conflict" }))
+    const surface = await screen.findByRole("region", {
+      name: "Conflict resolution: guide.md",
+    })
+    await user.click(within(surface).getByRole("button", { name: "Keep repository version" }))
+    const dialog = screen.getByRole("dialog", { name: "Keep the repository version?" })
+    await user.click(
+      within(dialog).getByRole("button", { name: "Keep repository version" }),
+    )
+
+    await waitFor(() =>
+      expect(store.resolveConflict).toHaveBeenCalledWith(
+        PROJECT_ID,
+        "conflict-id",
+        "keep_repository",
+        "b".repeat(64),
+        "c".repeat(64),
+        null,
+      ),
+    )
+    expect(
+      await screen.findByText(/Conflict resolved\. Both copies now match the verified baseline/),
+    ).toBeInTheDocument()
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("region", { name: "Conflict resolution: guide.md" }),
+      ).toBeNull(),
+    )
+    expect(screen.getByRole("treeitem", { name: "guide.md" })).toBeInTheDocument()
+  })
+
+  it("shows recovery-required operations and discards only prepared records", async () => {
+    const user = userEvent.setup()
+    const initial = manifest([file("guide.md")])
+    const store = createFakeStore(initial)
+    vi.mocked(store.listRecovery)
+      .mockResolvedValueOnce([recoveryOperation()])
+      .mockResolvedValue([])
+    render(<DocsBrowser projectId={PROJECT_ID} store={store} />)
+
+    const recovery = await screen.findByRole("region", { name: "Docs recovery" })
+    expect(within(recovery).getByText(/No file write started/)).toBeInTheDocument()
+    expect(within(recovery).getByText("Not started")).toBeInTheDocument()
+    await user.click(within(recovery).getByRole("button", { name: "Discard unused record" }))
+    const dialog = screen.getByRole("dialog", {
+      name: "Discard the unused prepared operation?",
+    })
+    await user.click(within(dialog).getByRole("button", { name: "Discard record" }))
+
+    await waitFor(() =>
+      expect(store.discardRecovery).toHaveBeenCalledWith(PROJECT_ID, "operation-id"),
+    )
+    expect(
+      await screen.findByText(/The unused prepared operation was discarded/),
+    ).toBeInTheDocument()
   })
 })

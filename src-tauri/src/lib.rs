@@ -66,6 +66,10 @@ pub fn run() {
             commands::docs::docs_propagate,
             commands::docs::docs_conflicts_list,
             commands::docs::docs_sync_recover,
+            commands::docs::docs_conflict_detail,
+            commands::docs::docs_conflict_resolve,
+            commands::docs::docs_recovery_list,
+            commands::docs::docs_recovery_discard,
             commands::docs::docs_watch_start,
             commands::docs::docs_watch_stop,
         ])

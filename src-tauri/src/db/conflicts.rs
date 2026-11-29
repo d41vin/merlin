@@ -16,6 +16,11 @@ pub(crate) struct SyncConflictRecord {
     pub(crate) repository_head: Option<String>,
     pub(crate) repository_branch: Option<String>,
     pub(crate) status: String,
+    pub(crate) resolution_action: Option<String>,
+    pub(crate) resolved_at: Option<String>,
+    pub(crate) resolved_hash: Option<String>,
+    pub(crate) saved_path: Option<String>,
+    pub(crate) resolved_by: Option<String>,
     pub(crate) created_at: String,
     pub(crate) updated_at: String,
 }
@@ -44,6 +49,11 @@ impl SyncConflictRecord {
             repository_head,
             repository_branch,
             status: "open".to_owned(),
+            resolution_action: None,
+            resolved_at: None,
+            resolved_hash: None,
+            saved_path: None,
+            resolved_by: None,
             created_at: timestamp.to_owned(),
             updated_at: timestamp.to_owned(),
         }
@@ -76,6 +86,25 @@ impl<'a> SyncConflictRepository<'a> {
             conflicts.push(conflict?);
         }
         Ok(conflicts)
+    }
+
+    pub(crate) fn get_open(
+        &self,
+        project_id: &str,
+        docs_root_id: &str,
+        conflict_id: &str,
+    ) -> Result<Option<SyncConflictRecord>, AppError> {
+        let connection = self.database.lock()?;
+        Ok(connection
+            .query_row(
+                &format!(
+                    "SELECT {CONFLICT_COLUMNS} FROM sync_conflicts \
+                     WHERE id = ?1 AND project_id = ?2 AND docs_root_id = ?3 AND status = 'open'"
+                ),
+                params![conflict_id, project_id, docs_root_id],
+                conflict_from_row,
+            )
+            .optional()?)
     }
 
     /// Creates or updates the single open conflict for a file. Existing conflict bytes remain on
@@ -133,10 +162,40 @@ impl<'a> SyncConflictRepository<'a> {
         transaction.commit()?;
         Ok(())
     }
+
+    /// Records resolution metadata without removing either preserved copy.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn mark_resolved(
+        &self,
+        conflict_id: &str,
+        action: &str,
+        resolved_hash: Option<&str>,
+        saved_path: Option<&str>,
+        resolved_by: &str,
+        timestamp: &str,
+    ) -> Result<(), AppError> {
+        let connection = self.database.lock()?;
+        connection.execute(
+            "UPDATE sync_conflicts SET \
+                status = 'resolved', resolution_action = ?2, resolved_at = ?3, resolved_hash = ?4, \
+                saved_path = ?5, resolved_by = ?6, updated_at = ?3 \
+             WHERE id = ?1",
+            params![
+                conflict_id,
+                action,
+                timestamp,
+                resolved_hash,
+                saved_path,
+                resolved_by
+            ],
+        )?;
+        Ok(())
+    }
 }
 
 const CONFLICT_COLUMNS: &str = "id, project_id, docs_root_id, relative_path, repository_hash, \
-    backup_hash, base_hash, repository_head, repository_branch, status, created_at, updated_at";
+    backup_hash, base_hash, repository_head, repository_branch, status, created_at, updated_at, \
+    resolution_action, resolved_at, resolved_hash, saved_path, resolved_by";
 
 fn conflict_from_row(row: &Row<'_>) -> rusqlite::Result<SyncConflictRecord> {
     Ok(SyncConflictRecord {
@@ -152,5 +211,10 @@ fn conflict_from_row(row: &Row<'_>) -> rusqlite::Result<SyncConflictRecord> {
         status: row.get(9)?,
         created_at: row.get(10)?,
         updated_at: row.get(11)?,
+        resolution_action: row.get(12)?,
+        resolved_at: row.get(13)?,
+        resolved_hash: row.get(14)?,
+        saved_path: row.get(15)?,
+        resolved_by: row.get(16)?,
     })
 }

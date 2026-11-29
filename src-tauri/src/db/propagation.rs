@@ -99,9 +99,17 @@ impl<'a> SyncFinalizationRepository<'a> {
             params![data.project_id, data.docs_root_id, data.relative_path],
         )?;
         transaction.execute(
-            "DELETE FROM sync_conflicts \
+            "UPDATE sync_conflicts SET \
+                status = 'resolved', resolution_action = 'propagated', resolved_at = ?4, \
+                resolved_hash = ?5, resolved_by = 'merlin', updated_at = ?4 \
              WHERE project_id = ?1 AND docs_root_id = ?2 AND relative_path = ?3 AND status = 'open'",
-            params![data.project_id, data.docs_root_id, data.relative_path],
+            params![
+                data.project_id,
+                data.docs_root_id,
+                data.relative_path,
+                data.timestamp,
+                data.result_hash,
+            ],
         )?;
         if let Some(size) = data.repository_size {
             transaction.execute(

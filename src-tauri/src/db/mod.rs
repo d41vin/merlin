@@ -278,6 +278,21 @@ impl AppDatabase {
         Ok(())
     }
 
+    /// Removes only an unused prepared Docs operation. Callers must revalidate both copies first.
+    pub(crate) fn delete_prepared_sync_operation(
+        &self,
+        operation_id: &str,
+    ) -> Result<bool, AppError> {
+        validate_operation_id(operation_id)?;
+        let connection = self.lock()?;
+        let affected = connection.execute(
+            "DELETE FROM sync_operations \
+             WHERE operation_id = ?1 AND state = 'prepared' AND docs_finalized = 0",
+            params![operation_id],
+        )?;
+        Ok(affected == 1)
+    }
+
     fn lock(&self) -> Result<MutexGuard<'_, Connection>, AppError> {
         self.connection
             .lock()

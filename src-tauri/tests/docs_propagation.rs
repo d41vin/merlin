@@ -109,7 +109,7 @@ fn baseline_hashes(database: &AppDatabase) -> (String, String) {
 }
 
 #[test]
-fn v7_database_upgrades_to_v8_with_sync_identity_and_conflicts() {
+fn v7_database_upgrades_with_sync_identity_and_conflict_tables() {
     let directory = tempfile::tempdir().expect("temporary data directory");
     let database_path = directory.path().join("merlin.sqlite3");
     {
@@ -143,7 +143,7 @@ fn v7_database_upgrades_to_v8_with_sync_identity_and_conflicts() {
             row.get(0)
         })
         .expect("count migrations");
-    assert_eq!(migration_count, 8);
+    assert_eq!(migration_count, 9);
     let operation_kind: String = connection
         .query_row("SELECT operation_kind FROM sync_operations", [], |row| {
             row.get(0)

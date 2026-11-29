@@ -8,6 +8,10 @@ use crate::error::AppError;
 use crate::error::AppErrorCode;
 use crate::services::docs::{DocsDocument, DocsManifest, DocsService};
 use crate::services::docs_backup::{DocsBackupReport, DocsBackupService, DocsBackupSummary};
+use crate::services::docs_conflicts::{
+    DocsConflictAction, DocsConflictDetail, DocsConflictResolution, DocsConflictService,
+    DocsRecoveryOperation,
+};
 use crate::services::docs_edit::{
     DocsActiveSide, DocsEditService, DocsEditorDocument, DocsFolderResult, DocsSaveResult,
 };
@@ -138,6 +142,51 @@ pub fn list_conflicts(
 
 pub fn recover_sync(database: &AppDatabase, project_id: &str) -> Result<(), AppError> {
     DocsPropagationService::new(database).recover(project_id)
+}
+
+pub fn conflict_detail(
+    database: &AppDatabase,
+    project_id: &str,
+    conflict_id: &str,
+) -> Result<DocsConflictDetail, AppError> {
+    DocsConflictService::new(database).detail(project_id, conflict_id)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn resolve_conflict(
+    database: &AppDatabase,
+    project_id: &str,
+    conflict_id: &str,
+    action: &str,
+    expected_repository_hash: Option<&str>,
+    expected_backup_hash: Option<&str>,
+    resolved_source: Option<&str>,
+) -> Result<DocsConflictResolution, AppError> {
+    let action = DocsConflictAction::parse(action)
+        .ok_or_else(|| AppError::new(AppErrorCode::Conflict, "the conflict action is invalid"))?;
+    DocsConflictService::new(database).resolve(
+        project_id,
+        conflict_id,
+        action,
+        expected_repository_hash,
+        expected_backup_hash,
+        resolved_source,
+    )
+}
+
+pub fn list_recovery(
+    database: &AppDatabase,
+    project_id: &str,
+) -> Result<Vec<DocsRecoveryOperation>, AppError> {
+    DocsConflictService::new(database).recovery_operations(project_id)
+}
+
+pub fn discard_recovery(
+    database: &AppDatabase,
+    project_id: &str,
+    operation_id: &str,
+) -> Result<(), AppError> {
+    DocsConflictService::new(database).discard_prepared(project_id, operation_id)
 }
 
 #[tauri::command]
@@ -296,4 +345,52 @@ pub fn docs_sync_recover(
     database: State<'_, AppDatabase>,
 ) -> Result<(), AppError> {
     recover_sync(database.inner(), &project_id.0)
+}
+
+#[tauri::command]
+pub fn docs_conflict_detail(
+    project_id: ContentFreeString,
+    conflict_id: ContentFreeString,
+    database: State<'_, AppDatabase>,
+) -> Result<DocsConflictDetail, AppError> {
+    conflict_detail(database.inner(), &project_id.0, &conflict_id.0)
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub fn docs_conflict_resolve(
+    project_id: ContentFreeString,
+    conflict_id: ContentFreeString,
+    action: ContentFreeString,
+    expected_repository_hash: Option<String>,
+    expected_backup_hash: Option<String>,
+    resolved_source: Option<String>,
+    database: State<'_, AppDatabase>,
+) -> Result<DocsConflictResolution, AppError> {
+    resolve_conflict(
+        database.inner(),
+        &project_id.0,
+        &conflict_id.0,
+        &action.0,
+        expected_repository_hash.as_deref(),
+        expected_backup_hash.as_deref(),
+        resolved_source.as_deref(),
+    )
+}
+
+#[tauri::command]
+pub fn docs_recovery_list(
+    project_id: ContentFreeString,
+    database: State<'_, AppDatabase>,
+) -> Result<Vec<DocsRecoveryOperation>, AppError> {
+    list_recovery(database.inner(), &project_id.0)
+}
+
+#[tauri::command]
+pub fn docs_recovery_discard(
+    project_id: ContentFreeString,
+    operation_id: ContentFreeString,
+    database: State<'_, AppDatabase>,
+) -> Result<(), AppError> {
+    discard_recovery(database.inner(), &project_id.0, &operation_id.0)
 }

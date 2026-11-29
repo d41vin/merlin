@@ -427,6 +427,9 @@ fn scan_directory(
             .to_str()
             .map(str::to_owned)
             .ok_or_else(|| docs_manifest_error("Docs tree contains a non-Unicode file name"))?;
+        if crate::filesystem::confined::is_internal_auxiliary_name(&name) {
+            continue;
+        }
         let relative_path = if relative_prefix.is_empty() {
             name.clone()
         } else {

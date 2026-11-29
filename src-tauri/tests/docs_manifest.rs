@@ -71,6 +71,16 @@ fn write_fixture_repository(root: &Path) {
         b"\xEF\xBB\xBF# BOM\r\n\r\nCRLF body.\r\n",
     )
     .expect("write BOM document");
+    fs::write(
+        docs.join(".merlin-preflight-11111111-1111-4111-8111-111111111111.snapshot"),
+        "# Internal recovery snapshot\n",
+    )
+    .expect("write internal snapshot");
+    fs::write(
+        docs.join(".merlin-edit-11111111-1111-4111-8111-111111111111.staged"),
+        "# Internal staging file\n",
+    )
+    .expect("write internal staging");
 }
 
 #[test]
@@ -116,7 +126,7 @@ fn v3_database_upgrades_to_current_and_preserves_registration() {
             row.get(0)
         })
         .expect("count migrations");
-    assert_eq!(migration_count, 8);
+    assert_eq!(migration_count, 9);
     let project_name: String = connection
         .query_row(
             "SELECT name FROM projects WHERE id = '11111111-1111-4111-8111-111111111111'",
@@ -158,6 +168,9 @@ fn scan_builds_a_bounded_manifest_and_survives_restart() {
     assert!(paths.contains(&"readme.txt"));
     assert!(paths.contains(&"bom.md"));
     assert!(!paths.iter().any(|path| path.starts_with(".git")));
+    assert!(!paths
+        .iter()
+        .any(|path| path.contains(".merlin-preflight-") || path.contains(".merlin-edit-")));
     assert!(manifest.folders.contains(&"nested".to_owned()));
     assert!(manifest.folders.contains(&"nested/personal".to_owned()));
     assert!(!manifest.folders.iter().any(|path| path.starts_with(".git")));
