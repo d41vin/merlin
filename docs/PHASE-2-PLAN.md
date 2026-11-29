@@ -1,6 +1,6 @@
 # Phase 2 — Docs and Vault Milestone Plan
 
-Status: **In progress; P2-M1–P2-M8 implemented, automatically verified, and pushed under D-069. P2-M9 is next.** Phase 1
+Status: **In progress; P2-M1–P2-M8 implemented, automatically verified, and pushed under D-069. P2-M9 is in progress.** Phase 1
 manual Windows 11 acceptance and hosted CI for a pushed commit remain pending and are recorded
 separately. This document sequences Phase 2 work and may not weaken the authoritative product
 contract.
@@ -8,8 +8,9 @@ contract.
 Date: 2026-11-26
 
 Status update 2026-11-29: P2-M1–P2-M8 are implemented, automatically verified, and pushed; the latest
-verified feature tip is `752de55` (P2-M8). Manual Windows 11 acceptance for P2-M1–P2-M8 and hosted CI
-remain pending and are never inferred. P2-M9 is the next unblocked slice.
+verified feature tip is `752de55` (P2-M8). P2-M9's required versioned attachment envelope is
+implemented (D-080); attachment storage and UI remain. Manual Windows 11 acceptance for P2-M1–P2-M8
+and hosted CI remain pending and are never inferred.
 
 Authoritative requirements:
 
@@ -887,6 +888,8 @@ migration, trash/reconnect services, UI, tests, and documentation.
 
 ### P2-M9 — Attachments and shared/private assets
 
+**Status 2026-11-29:** In progress. The versioned production attachment envelope required by open decision 4 is implemented and automatically verified (D-080). Private attachment storage, references, shared `docs/assets/` handling, preview/export UI, and the V11 schema remain to be implemented.
+
 **Objective and user-visible outcome**
 
 Users can reference repository-shared assets under `docs/assets/` and import private attachments
@@ -1166,9 +1169,10 @@ These require explicit resolution before the affected milestone:
    narrow `.git` parsing, or a pinned Rust Git crate. A new dependency requires separate approval.
    The chosen mechanism must handle detached HEAD, worktrees, missing `.git`, and unavailable
    repositories without treating uncertainty as a branch match.
-4. **Production attachment envelope.** The Phase 0 DPAPI/AES-GCM proof has no format version or
-   context. Approve the versioned envelope, key lifecycle, recovery limits, and behavior when
-   DPAPI is unavailable before P2-M9.
+4. **Production attachment envelope.** Resolved by D-080 before the attachment-storage slice: versioned
+   `MLATTCH1` DPAPI-wrapped AES-256-GCM envelopes with context-bound AAD, per-payload keys, no
+   plaintext fallback, and explicit DPAPI/profile recovery limits. Storage and UI integration remain
+   in P2-M9.
 5. **Docs file policy.** Resolved by D-072 before P2-M2: `.md` and `.markdown` are previewable,
    `.mdx` is source-only, other regular files are listed but not opened, the per-file read/hash cap
    is 2 MiB, the manifest entry cap is 5,000, the scan depth cap is 32, UTF-8/UTF-8 BOM are

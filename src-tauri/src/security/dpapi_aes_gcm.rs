@@ -25,7 +25,7 @@ pub struct DpapiAesGcmEnvelope {
 
 #[cfg(windows)]
 mod implementation {
-    use aes_gcm::aead::{Aead, KeyInit};
+    use aes_gcm::aead::{Aead, KeyInit, Payload};
     use aes_gcm::{Aes256Gcm, Nonce};
     use std::convert::TryFrom;
     use windows::core::PCWSTR;
@@ -94,6 +94,13 @@ mod implementation {
     pub fn encrypt_sensitive_bytes_for_preflight(
         plaintext: &[u8],
     ) -> Result<DpapiAesGcmEnvelope, AppError> {
+        encrypt_sensitive_bytes_with_aad(plaintext, &[])
+    }
+
+    pub fn encrypt_sensitive_bytes_with_aad(
+        plaintext: &[u8],
+        aad: &[u8],
+    ) -> Result<DpapiAesGcmEnvelope, AppError> {
         let key = random_key()?;
         let wrapped_key = wrap_aes_key_with_dpapi(&key)?;
         let nonce_bytes = random_nonce()?;
@@ -102,7 +109,13 @@ mod implementation {
         let nonce = Nonce::try_from(nonce_bytes.as_slice())
             .map_err(|_| AppError::crypto("AES-GCM nonce initialization failed"))?;
         let ciphertext = cipher
-            .encrypt(&nonce, plaintext)
+            .encrypt(
+                &nonce,
+                Payload {
+                    msg: plaintext,
+                    aad,
+                },
+            )
             .map_err(|_| AppError::crypto("AES-256-GCM encryption failed"))?;
         Ok(DpapiAesGcmEnvelope {
             wrapped_key,
@@ -114,13 +127,26 @@ mod implementation {
     pub fn decrypt_sensitive_bytes_for_preflight(
         envelope: &DpapiAesGcmEnvelope,
     ) -> Result<Zeroizing<Vec<u8>>, AppError> {
+        decrypt_sensitive_bytes_with_aad(envelope, &[])
+    }
+
+    pub fn decrypt_sensitive_bytes_with_aad(
+        envelope: &DpapiAesGcmEnvelope,
+        aad: &[u8],
+    ) -> Result<Zeroizing<Vec<u8>>, AppError> {
         let key = unwrap_aes_key_with_dpapi(&envelope.wrapped_key)?;
         let cipher = Aes256Gcm::new_from_slice(&key)
             .map_err(|_| AppError::crypto("AES-256-GCM key initialization failed"))?;
         let nonce = Nonce::try_from(envelope.nonce.as_slice())
             .map_err(|_| AppError::crypto("AES-GCM nonce initialization failed"))?;
         let plaintext = cipher
-            .decrypt(&nonce, envelope.ciphertext.as_ref())
+            .decrypt(
+                &nonce,
+                Payload {
+                    msg: envelope.ciphertext.as_ref(),
+                    aad,
+                },
+            )
             .map_err(|_| AppError::crypto("AES-256-GCM authentication or decryption failed"))?;
         Ok(Zeroizing::new(plaintext))
     }
@@ -213,8 +239,22 @@ mod implementation {
         Err(unsupported())
     }
 
+    pub fn encrypt_sensitive_bytes_with_aad(
+        _plaintext: &[u8],
+        _aad: &[u8],
+    ) -> Result<DpapiAesGcmEnvelope, AppError> {
+        Err(unsupported())
+    }
+
     pub fn decrypt_sensitive_bytes_for_preflight(
         _envelope: &DpapiAesGcmEnvelope,
+    ) -> Result<Zeroizing<Vec<u8>>, AppError> {
+        Err(unsupported())
+    }
+
+    pub fn decrypt_sensitive_bytes_with_aad(
+        _envelope: &DpapiAesGcmEnvelope,
+        _aad: &[u8],
     ) -> Result<Zeroizing<Vec<u8>>, AppError> {
         Err(unsupported())
     }
