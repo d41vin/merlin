@@ -7,8 +7,8 @@ contract.
 
 Date: 2026-11-26
 
-Status update 2026-11-29: P2-M1–P2-M7 are implemented and automatically verified; the P2-M7 feature
-commit is recorded in `BUILD-STATUS.md`. Manual Windows 11 acceptance for P2-M1–P2-M7 and hosted CI
+Status update 2026-11-29: P2-M1–P2-M7 are implemented, automatically verified, and pushed; the latest
+verified feature tip is `48fdfd2` (P2-M7). Manual Windows 11 acceptance for P2-M1–P2-M7 and hosted CI
 remain pending and are never inferred. P2-M8 is the next unblocked slice.
 
 Authoritative requirements:
@@ -714,7 +714,7 @@ migration, planner/propagation/recovery services, conflict list UI, tests, and d
 
 ### P2-M7 — Conflict resolution and recovery surface
 
-**Status 2026-11-29:** Implemented and automatically verified under D-069. V9 adds content-free conflict resolution metadata and the dedicated conflict surface exposes both versions, hashes, recorded context, and a best-effort base version. Typed keep-repository, keep-backup, save-both, and resolved-content actions are validated against the conflict's expected hashes and current HEAD/branch context; both sides are checkpointed before writes, the existing persisted sync-operation protocol performs validated writes, and the baseline advances only after verification. Save-both preserves the backup version as a new sibling document without overwriting either original. The recovery surface lists persisted incomplete operations, explains preserved snapshot/staging state, retries safe recovery, and can discard only a revalidated unused prepared record; `recovery_required` stays paused and no action deletes a document copy. Product-owner manual acceptance and hosted CI remain pending and are not inferred. The policy is recorded in D-077.
+**Status 2026-11-29:** Implemented, automatically verified, and pushed as `48fdfd2` (`feat: add docs conflict resolution and recovery surface`). Product-owner manual acceptance and hosted CI are pending and are not inferred. V9 adds content-free conflict resolution metadata and the dedicated conflict surface exposes both versions, hashes, recorded context, and a best-effort base version. Typed keep-repository, keep-backup, save-both, and resolved-content actions are validated against the conflict's expected hashes and current HEAD/branch context; both sides are checkpointed before writes, the existing persisted sync-operation protocol performs validated writes, and the baseline advances only after verification. Save-both preserves the backup version as a new sibling document without overwriting either original. The recovery surface lists persisted incomplete operations, explains preserved snapshot/staging state, retries safe recovery, and can discard only a revalidated unused prepared record; `recovery_required` stays paused and no action deletes a document copy. Product-owner manual acceptance and hosted CI remain pending and are not inferred. The policy is recorded in D-077.
 
 **Objective and user-visible outcome**
 
