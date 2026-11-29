@@ -13,6 +13,7 @@ use crate::filesystem::hash::{sha256_bytes, sha256_file};
 use crate::filesystem::path::RegisteredRoot;
 use crate::filesystem::{atomic, confined};
 use crate::security::attachment_envelope::{decrypt_attachment_bytes, encrypt_attachment_bytes};
+use crate::security::secret_detection::{describe_findings, detect_secrets, SecretFinding};
 use crate::services::docs::{file_kind, DocsFileKind};
 use crate::services::projects::{DocsRootStatus, ProjectService};
 
@@ -95,6 +96,13 @@ impl AttachmentDerivativeKind {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AttachmentQuarantineState {
+    None,
+    Quarantined,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AttachmentSummary {
@@ -111,14 +119,43 @@ pub struct AttachmentSummary {
     pub reference_count: usize,
     pub document_references: Vec<String>,
     pub reference_markdown: String,
+    pub quarantine_state: AttachmentQuarantineState,
+    pub quarantined_at: Option<String>,
+    pub purged_at: Option<String>,
     pub created_at: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "status", rename_all = "camelCase")]
+pub enum AttachmentImportOutcome {
+    Imported {
+        attachment: AttachmentSummary,
+        deduplicated: bool,
+    },
+    Refused {
+        findings: Vec<SecretFinding>,
+        reasons: Vec<String>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct AttachmentImportResult {
+pub struct AttachmentQuarantineResult {
     pub attachment: AttachmentSummary,
-    pub deduplicated: bool,
+    pub findings: Vec<SecretFinding>,
+    pub reasons: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AttachmentPurgeResult {
+    pub attachment_id: String,
+    pub display_name: String,
+    pub affected_attachments: usize,
+    pub derivatives_removed: usize,
+    pub payload_removed: bool,
+    pub external_locations: Vec<String>,
+    pub secure_deletion_limited: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -208,10 +245,32 @@ impl<'a> DocsAttachmentsService<'a> {
         project_id: &str,
         source_path: &str,
         display_name: Option<&str>,
-    ) -> Result<AttachmentImportResult, AppError> {
+        redaction_confirmed: bool,
+    ) -> Result<AttachmentImportOutcome, AppError> {
         let _operation = self.database.try_lock_docs_filesystem_operation()?;
         let context = self.context(project_id)?;
+        if !redaction_confirmed {
+            return Err(sensitive_error(
+                "confirm that secrets were redacted before importing this attachment",
+            ));
+        }
         let bytes = read_source_file(source_path)?;
+        let findings = detect_secrets(&bytes);
+        if !findings.is_empty() {
+            self.attachments.insert_security_event(
+                &Uuid::new_v4().to_string(),
+                project_id,
+                None,
+                "import_refused",
+                Some(&categories_of(&findings)),
+                Some("import_refused"),
+                &utc_timestamp()?,
+            )?;
+            return Ok(AttachmentImportOutcome::Refused {
+                reasons: describe_findings(&findings),
+                findings,
+            });
+        }
         let content_hash = sha256_bytes(&bytes);
         let media_type = media_type_for_name(source_path);
         let name = display_name
@@ -250,7 +309,7 @@ impl<'a> DocsAttachmentsService<'a> {
                     .attachments
                     .get(project_id, &id)?
                     .ok_or_else(database_lost)?;
-                return Ok(AttachmentImportResult {
+                return Ok(AttachmentImportOutcome::Imported {
                     attachment: self.summary(&context, &record)?,
                     deduplicated: true,
                 });
@@ -295,7 +354,7 @@ impl<'a> DocsAttachmentsService<'a> {
             .attachments
             .get(project_id, &id)?
             .ok_or_else(database_lost)?;
-        Ok(AttachmentImportResult {
+        Ok(AttachmentImportOutcome::Imported {
             attachment: self.summary(&context, &record)?,
             deduplicated: false,
         })
@@ -339,6 +398,11 @@ impl<'a> DocsAttachmentsService<'a> {
 
         let record = match self.attachments.find_shared(project_id, &relative_path)? {
             Some(existing) => {
+                if existing.quarantine_state == "quarantined" {
+                    return Err(sensitive_error(
+                        "this shared asset is quarantined; purge its registration before registering it again",
+                    ));
+                }
                 if existing.content_hash != content_hash
                     || existing.size_bytes != size_bytes
                     || existing.media_type != media_type
@@ -385,6 +449,7 @@ impl<'a> DocsAttachmentsService<'a> {
         document_path: &str,
     ) -> Result<AttachmentReferenceResult, AppError> {
         let record = self.available_attachment(project_id, attachment_id)?;
+        ensure_not_quarantined(&record)?;
         let document_path = normalize_reference_document(document_path)?;
         let created = self.attachments.insert_reference(
             &Uuid::new_v4().to_string(),
@@ -443,6 +508,11 @@ impl<'a> DocsAttachmentsService<'a> {
                 "the attachment was already removed or is unavailable",
             ));
         }
+        if record.quarantine_state == "quarantined" {
+            return Err(sensitive_error(
+                "a quarantined attachment must be purged rather than removed",
+            ));
+        }
         let references = self.attachments.list_references(project_id, &record.id)?;
         if !references.is_empty() {
             return Err(attachment_error(
@@ -497,6 +567,107 @@ impl<'a> DocsAttachmentsService<'a> {
         })
     }
 
+    pub fn quarantine(
+        &self,
+        project_id: &str,
+        attachment_id: &str,
+    ) -> Result<AttachmentQuarantineResult, AppError> {
+        let context = self.context(project_id)?;
+        let record = self.available_attachment(project_id, attachment_id)?;
+        let findings = self.detect_attachment(&context, &record);
+        if record.quarantine_state != "quarantined" {
+            let timestamp = utc_timestamp()?;
+            self.attachments.set_quarantined(&record.id, &timestamp)?;
+            self.attachments.insert_security_event(
+                &Uuid::new_v4().to_string(),
+                project_id,
+                Some(&record.id),
+                "quarantined",
+                categories_option(&findings).as_deref(),
+                Some("user_reported"),
+                &timestamp,
+            )?;
+        }
+        let record = self.attachment(project_id, attachment_id)?;
+        Ok(AttachmentQuarantineResult {
+            attachment: self.summary(&context, &record)?,
+            reasons: describe_findings(&findings),
+            findings,
+        })
+    }
+
+    pub fn purge(
+        &self,
+        project_id: &str,
+        attachment_id: &str,
+    ) -> Result<AttachmentPurgeResult, AppError> {
+        let _operation = self.database.try_lock_docs_filesystem_operation()?;
+        let context = self.context(project_id)?;
+        let record = self.attachment(project_id, attachment_id)?;
+        if record.quarantine_state != "quarantined" {
+            return Err(sensitive_error(
+                "quarantine the attachment before purging its managed copies",
+            ));
+        }
+        if record.status != "available" {
+            return Err(attachment_error(
+                "the attachment is already removed or purged",
+            ));
+        }
+        let classification =
+            AttachmentClassification::parse(&record.classification).ok_or_else(database_lost)?;
+        let findings = self.detect_attachment(&context, &record);
+        let timestamp = utc_timestamp()?;
+        let affected_attachments = self.attachments.mark_purged_by_storage_reference(
+            project_id,
+            &record.storage_reference,
+            &timestamp,
+        )?;
+        let mut derivatives_removed = 0;
+        let derivative_references = self
+            .attachments
+            .delete_derivatives_for_payload(project_id, &record.storage_reference)?;
+        for reference in derivative_references {
+            if self.remove_managed_file(&context, &reference) {
+                derivatives_removed += 1;
+            }
+        }
+        let (payload_removed, external_locations) = if classification
+            == AttachmentClassification::Shared
+        {
+            let mut locations = Vec::new();
+            if let Some(root) = context.docs_root.as_ref() {
+                if let Ok(path) = confined::confined_regular_file(root, &record.storage_reference) {
+                    locations.push(path.to_string_lossy().into_owned());
+                }
+            }
+            (false, locations)
+        } else {
+            (
+                self.remove_managed_file(&context, &record.storage_reference),
+                Vec::new(),
+            )
+        };
+        self.attachments.insert_security_event(
+            &Uuid::new_v4().to_string(),
+            project_id,
+            Some(&record.id),
+            "purged",
+            categories_option(&findings).as_deref(),
+            Some("user_reported"),
+            &utc_timestamp()?,
+        )?;
+        Ok(AttachmentPurgeResult {
+            attachment_id: record.id,
+            display_name: record.display_name,
+            affected_attachments,
+            derivatives_removed,
+            payload_removed,
+            external_locations,
+            secure_deletion_limited: true,
+        })
+    }
+
     pub fn read(
         &self,
         project_id: &str,
@@ -504,6 +675,7 @@ impl<'a> DocsAttachmentsService<'a> {
     ) -> Result<AttachmentContent, AppError> {
         let context = self.context(project_id)?;
         let record = self.available_attachment(project_id, attachment_id)?;
+        ensure_not_quarantined(&record)?;
         let preview_kind = preview_kind(&record.media_type);
         if preview_kind == AttachmentPreviewKind::Unsupported {
             return Err(attachment_error(
@@ -532,6 +704,7 @@ impl<'a> DocsAttachmentsService<'a> {
         let _operation = self.database.try_lock_docs_filesystem_operation()?;
         let context = self.context(project_id)?;
         let record = self.available_attachment(project_id, attachment_id)?;
+        ensure_not_quarantined(&record)?;
         let bytes = self.verified_bytes(&context, &record)?;
         let destination = resolve_export_directory(destination_directory)?;
         let export_path = unique_export_path(&destination, &record.display_name)?;
@@ -571,6 +744,7 @@ impl<'a> DocsAttachmentsService<'a> {
         let record = self.available_attachment(project_id, attachment_id)?;
         let kind = AttachmentDerivativeKind::parse(kind)
             .ok_or_else(|| attachment_error("the derivative kind is not supported"))?;
+        ensure_not_quarantined(&record)?;
         if bytes.is_empty() || bytes.len() as u64 > MAX_ATTACHMENT_BYTES {
             return Err(attachment_error(
                 "the derivative content is empty or exceeds the supported size",
@@ -690,7 +864,13 @@ impl<'a> DocsAttachmentsService<'a> {
             AttachmentState::Missing
         };
         let preview_kind = preview_kind(&record.media_type);
+        let quarantine_state = if record.quarantine_state == "quarantined" {
+            AttachmentQuarantineState::Quarantined
+        } else {
+            AttachmentQuarantineState::None
+        };
         let previewable = state == AttachmentState::Available
+            && quarantine_state == AttachmentQuarantineState::None
             && preview_kind != AttachmentPreviewKind::Unsupported
             && u64::try_from(record.size_bytes).unwrap_or(u64::MAX) <= MAX_ATTACHMENT_PREVIEW_BYTES;
         Ok(AttachmentSummary {
@@ -710,8 +890,34 @@ impl<'a> DocsAttachmentsService<'a> {
                 .map(|reference| reference.document_path)
                 .collect(),
             reference_markdown: reference_markdown(record),
+            quarantine_state,
+            quarantined_at: record.quarantined_at.clone(),
+            purged_at: record.purged_at.clone(),
             created_at: record.created_at.clone(),
         })
+    }
+
+    fn detect_attachment(
+        &self,
+        context: &AttachmentContext,
+        record: &AttachmentRecord,
+    ) -> Vec<SecretFinding> {
+        match record.classification.as_str() {
+            "private" => self
+                .read_private_payload(context, record)
+                .map(|bytes| detect_secrets(&bytes))
+                .unwrap_or_default(),
+            "shared" => context
+                .docs_root
+                .as_ref()
+                .and_then(|root| {
+                    confined::confined_regular_file(root, &record.storage_reference).ok()
+                })
+                .and_then(|path| read_limited_file(&path, MAX_ATTACHMENT_BYTES).ok())
+                .map(|bytes| detect_secrets(&bytes))
+                .unwrap_or_default(),
+            _ => Vec::new(),
+        }
     }
 
     fn payload_available(&self, context: &AttachmentContext, record: &AttachmentRecord) -> bool {
@@ -1122,6 +1328,35 @@ fn preview_kind(media_type: &str) -> AttachmentPreviewKind {
 
 fn attachment_error(message: impl Into<String>) -> AppError {
     AppError::new(AppErrorCode::Attachment, message)
+}
+
+fn sensitive_error(message: impl Into<String>) -> AppError {
+    AppError::new(AppErrorCode::SensitiveData, message)
+}
+
+fn ensure_not_quarantined(record: &AttachmentRecord) -> Result<(), AppError> {
+    if record.quarantine_state == "quarantined" {
+        return Err(sensitive_error(
+            "the attachment is quarantined; preview, reference, export, and removal are blocked until it is purged",
+        ));
+    }
+    Ok(())
+}
+
+fn categories_of(findings: &[SecretFinding]) -> String {
+    findings
+        .iter()
+        .map(|finding| finding.category.as_str())
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+fn categories_option(findings: &[SecretFinding]) -> Option<String> {
+    if findings.is_empty() {
+        None
+    } else {
+        Some(categories_of(findings))
+    }
 }
 
 fn database_lost() -> AppError {

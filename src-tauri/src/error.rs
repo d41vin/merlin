@@ -16,6 +16,7 @@ pub enum AppErrorCode {
     DocsEdit,
     SaveBlocked,
     Attachment,
+    SensitiveData,
     Sync,
     ProjectStore,
     Database,

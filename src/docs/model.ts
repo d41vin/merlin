@@ -287,6 +287,19 @@ export type AttachmentState = "available" | "missing" | "removed"
 
 export type AttachmentPreviewKind = "image" | "markdown" | "text" | "unsupported"
 
+export type AttachmentQuarantineState = "none" | "quarantined"
+
+export type AttachmentSecretCategory =
+  | "api_key"
+  | "private_key"
+  | "password"
+  | "recovery_code"
+
+export interface AttachmentSecretFinding {
+  category: AttachmentSecretCategory
+  count: number
+}
+
 export interface AttachmentSummary {
   id: string
   classification: AttachmentClassification
@@ -301,12 +314,38 @@ export interface AttachmentSummary {
   referenceCount: number
   documentReferences: string[]
   referenceMarkdown: string
+  quarantineState: AttachmentQuarantineState
+  quarantinedAt: string | null
+  purgedAt: string | null
   createdAt: string
 }
 
-export interface AttachmentImportResult {
+export type AttachmentImportOutcome =
+  | {
+      status: "imported"
+      attachment: AttachmentSummary
+      deduplicated: boolean
+    }
+  | {
+      status: "refused"
+      findings: AttachmentSecretFinding[]
+      reasons: string[]
+    }
+
+export interface AttachmentQuarantineResult {
   attachment: AttachmentSummary
-  deduplicated: boolean
+  findings: AttachmentSecretFinding[]
+  reasons: string[]
+}
+
+export interface AttachmentPurgeResult {
+  attachmentId: string
+  displayName: string
+  affectedAttachments: number
+  derivativesRemoved: number
+  payloadRemoved: boolean
+  externalLocations: string[]
+  secureDeletionLimited: boolean
 }
 
 export interface AttachmentReferenceResult {

@@ -24,6 +24,9 @@ function attachment(overrides: Partial<AttachmentSummary> = {}): AttachmentSumma
     referenceCount: 0,
     documentReferences: [],
     referenceMarkdown: "![Evidence.png](.merlin-attachments/attachment-id)",
+    quarantineState: "none",
+    quarantinedAt: null,
+    purgedAt: null,
     createdAt: "2026-11-29T00:00:00Z",
     ...overrides,
   }
@@ -62,6 +65,8 @@ function createStore(attachments: AttachmentSummary[]): DocsStore {
     addAttachmentReference: vi.fn(),
     removeAttachmentReference: vi.fn(),
     removeAttachment: vi.fn(),
+    quarantineAttachment: vi.fn(),
+    purgeAttachment: vi.fn(),
     exportAttachment: vi.fn(),
     readAttachment: vi.fn(async () => new ArrayBuffer(0)),
     recoverSync: vi.fn(async () => {}),
@@ -77,6 +82,7 @@ describe("docs attachments panel", () => {
     const store = createStore([])
     const onAnnounce = vi.fn()
     vi.mocked(store.importAttachment).mockResolvedValue({
+      status: "imported",
       attachment: attachment(),
       deduplicated: false,
     })
@@ -96,6 +102,7 @@ describe("docs attachments panel", () => {
       "C:/Users/merlin/Pictures/evidence.png",
     )
     await user.type(screen.getByLabelText("Display name (optional)"), "Evidence")
+    await user.click(screen.getByLabelText("I confirm that secrets in this file are redacted"))
     await user.click(screen.getByRole("button", { name: "Import and encrypt" }))
 
     await waitFor(() =>
@@ -103,6 +110,7 @@ describe("docs attachments panel", () => {
         PROJECT_ID,
         "C:/Users/merlin/Pictures/evidence.png",
         "Evidence",
+        true,
       ),
     )
     expect(onAnnounce).toHaveBeenCalledWith(
@@ -122,6 +130,8 @@ describe("docs attachments panel", () => {
     await screen.findByText(/No attachments registered yet/)
     await user.click(screen.getByRole("button", { name: "Import private file" }))
     await user.type(screen.getByLabelText("Source file path"), "C:/tmp/secret.png")
+    expect(screen.getByRole("button", { name: "Import and encrypt" })).toBeDisabled()
+    await user.click(screen.getByLabelText("I confirm that secrets in this file are redacted"))
     await user.click(screen.getByRole("button", { name: "Import and encrypt" }))
 
     expect(
@@ -228,5 +238,86 @@ describe("docs attachments panel", () => {
     expect(await screen.findByText("guide.md")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Remove" })).toBeDisabled()
     expect(store.removeAttachment).not.toHaveBeenCalled()
+  })
+
+  it("reports detected secrets and stores nothing", async () => {
+    const user = userEvent.setup()
+    const store = createStore([])
+    vi.mocked(store.importAttachment).mockResolvedValue({
+      status: "refused",
+      findings: [{ category: "api_key", count: 1 }],
+      reasons: ["a possible API key"],
+    })
+    render(
+      <DocsAttachmentsPanel projectId={PROJECT_ID} documentPath={null} store={store} />,
+    )
+
+    await screen.findByText(/No attachments registered yet/)
+    await user.click(screen.getByRole("button", { name: "Import private file" }))
+    await user.type(screen.getByLabelText("Source file path"), "C:/tmp/evidence.png")
+    await user.click(screen.getByLabelText("I confirm that secrets in this file are redacted"))
+    await user.click(screen.getByRole("button", { name: "Import and encrypt" }))
+
+    expect(await screen.findByText("a possible API key")).toBeInTheDocument()
+    expect(
+      screen.getByText(/Nothing from this file was stored/),
+    ).toBeInTheDocument()
+  })
+
+  it("quarantines an attachment and then purges managed copies", async () => {
+    const user = userEvent.setup()
+    const base = attachment({ displayName: "notes.txt", mediaType: "text/plain" })
+    const quarantinedAttachment = attachment({
+      displayName: "notes.txt",
+      mediaType: "text/plain",
+      quarantineState: "quarantined",
+      previewable: false,
+    })
+    const store = createStore([base])
+    vi.mocked(store.listAttachments)
+      .mockResolvedValueOnce([base])
+      .mockResolvedValue([quarantinedAttachment])
+    vi.mocked(store.quarantineAttachment).mockResolvedValue({
+      attachment: quarantinedAttachment,
+      findings: [],
+      reasons: [],
+    })
+    vi.mocked(store.purgeAttachment).mockResolvedValue({
+      attachmentId: "attachment-id",
+      displayName: "notes.txt",
+      affectedAttachments: 2,
+      derivativesRemoved: 1,
+      payloadRemoved: true,
+      externalLocations: [],
+      secureDeletionLimited: true,
+    })
+    const onAnnounce = vi.fn()
+    render(
+      <DocsAttachmentsPanel
+        projectId={PROJECT_ID}
+        documentPath="guide.md"
+        store={store}
+        onAnnounce={onAnnounce}
+      />,
+    )
+
+    await user.click(await screen.findByRole("button", { name: "Quarantine" }))
+    await user.click(screen.getByRole("button", { name: "Quarantine attachment" }))
+    await waitFor(() =>
+      expect(store.quarantineAttachment).toHaveBeenCalledWith(PROJECT_ID, "attachment-id"),
+    )
+    expect(onAnnounce).toHaveBeenCalledWith(
+      "Attachment quarantined. Preview, reference, and export are blocked until it is purged.",
+      "warning",
+    )
+
+    await user.click(await screen.findByRole("button", { name: "Purge managed copies" }))
+    await user.click(screen.getByRole("button", { name: "Purge managed copies" }))
+    await waitFor(() =>
+      expect(store.purgeAttachment).toHaveBeenCalledWith(PROJECT_ID, "attachment-id"),
+    )
+    expect(
+      await screen.findByText(/Secure deletion cannot guarantee erasure/),
+    ).toBeInTheDocument()
   })
 })

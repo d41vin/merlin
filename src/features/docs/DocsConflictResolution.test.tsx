@@ -103,6 +103,8 @@ function createStore(detailResult: DocsConflictDetail): DocsStore {
     addAttachmentReference: vi.fn(),
     removeAttachmentReference: vi.fn(),
     removeAttachment: vi.fn(),
+    quarantineAttachment: vi.fn(),
+    purgeAttachment: vi.fn(),
     exportAttachment: vi.fn(),
     readAttachment: vi.fn(async () => new ArrayBuffer(0)),
     discardRecovery: vi.fn(),

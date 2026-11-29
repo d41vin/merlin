@@ -3,7 +3,9 @@ import { listen } from "@tauri-apps/api/event"
 
 import type {
   AttachmentExportResult,
-  AttachmentImportResult,
+  AttachmentImportOutcome,
+  AttachmentPurgeResult,
+  AttachmentQuarantineResult,
   AttachmentReferenceResult,
   AttachmentRemovalResult,
   AttachmentSummary,
@@ -82,7 +84,8 @@ export interface DocsStore {
     projectId: string,
     sourcePath: string,
     displayName: string | null,
-  ): Promise<AttachmentImportResult>
+    redactionConfirmed: boolean,
+  ): Promise<AttachmentImportOutcome>
   registerSharedAttachment(
     projectId: string,
     relativePath: string,
@@ -101,6 +104,14 @@ export interface DocsStore {
     projectId: string,
     attachmentId: string,
   ): Promise<AttachmentRemovalResult>
+  quarantineAttachment(
+    projectId: string,
+    attachmentId: string,
+  ): Promise<AttachmentQuarantineResult>
+  purgeAttachment(
+    projectId: string,
+    attachmentId: string,
+  ): Promise<AttachmentPurgeResult>
   exportAttachment(
     projectId: string,
     attachmentId: string,
@@ -185,11 +196,12 @@ export function createDocsStore(): DocsStore {
         invoke<DocsPurgeResult>("docs_trash_purge", { projectId, trashId }),
       listAttachments: (projectId) =>
         invoke<AttachmentSummary[]>("docs_attachments_list", { projectId }),
-      importAttachment: (projectId, sourcePath, displayName) =>
-        invoke<AttachmentImportResult>("docs_attachment_import", {
+      importAttachment: (projectId, sourcePath, displayName, redactionConfirmed) =>
+        invoke<AttachmentImportOutcome>("docs_attachment_import", {
           projectId,
           sourcePath,
           displayName,
+          redactionConfirmed,
         }),
       registerSharedAttachment: (projectId, relativePath) =>
         invoke<AttachmentSummary>("docs_attachment_shared_register", {
@@ -210,6 +222,16 @@ export function createDocsStore(): DocsStore {
         }),
       removeAttachment: (projectId, attachmentId) =>
         invoke<AttachmentRemovalResult>("docs_attachment_remove", {
+          projectId,
+          attachmentId,
+        }),
+      quarantineAttachment: (projectId, attachmentId) =>
+        invoke<AttachmentQuarantineResult>("docs_attachment_quarantine", {
+          projectId,
+          attachmentId,
+        }),
+      purgeAttachment: (projectId, attachmentId) =>
+        invoke<AttachmentPurgeResult>("docs_attachment_purge", {
           projectId,
           attachmentId,
         }),
@@ -270,6 +292,8 @@ export function createDocsStore(): DocsStore {
     addAttachmentReference: unavailable,
     removeAttachmentReference: unavailable,
     removeAttachment: unavailable,
+    quarantineAttachment: unavailable,
+    purgeAttachment: unavailable,
     exportAttachment: unavailable,
     readAttachment: unavailable,
     recoverSync: async () => {},

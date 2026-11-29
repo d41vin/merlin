@@ -7,11 +7,10 @@ contract.
 
 Date: 2026-11-26
 
-Status update 2026-11-29: P2-M1–P2-M8 are implemented, automatically verified, and pushed; the P2-M8
-feature tip is `752de55`. P2-M9 is implemented and automatically verified: the versioned attachment
-envelope was pushed as `24d2b1c` (D-080), and attachment storage, references, shared assets, V11,
-preview, export, and UI are recorded in D-081. Manual Windows 11 acceptance for P2-M1–P2-M9 and hosted
-CI remain pending and are never inferred.
+Status update 2026-11-30: P2-M1–P2-M9 are implemented, automatically verified, and pushed. P2-M10 is
+implemented, automatically verified, and recorded in D-082; the V12 migration, detector, quarantine,
+and purge are locally verified. Manual Windows 11 acceptance for P2-M1–P2-M10 and hosted CI remain
+pending and are never inferred.
 
 Authoritative requirements:
 
@@ -983,6 +982,8 @@ including the V11 migration, attachment/crypto services, UI, tests, and document
 ---
 
 ### P2-M10 — Sensitive-data detection, redaction, quarantine, and purge
+
+**Status 2026-11-30:** Implemented and automatically verified under D-069; the policy is recorded in D-082. V12 adds attachment quarantine/purge metadata and a content-free audit table. Import requires an explicit redaction confirmation and scans the same bytes that would be encrypted; detected full API keys, private keys, password assignments, and labelled recovery codes refuse the import without storing a payload or attachment row, returning categories and fixed explanations only. Quarantine blocks preview, new references, export, derivative creation, and ordinary removal, and survives restart. Purge requires quarantine, deletes the encrypted payload and derivatives, marks every attachment record that shares the payload removed/purged, preserves repository-shared files while reporting their locations, and states the limits of secure deletion and DPAPI recovery. The detector is local, bounded, and conservative; it does not perform OCR and is never presented as exhaustive. Product-owner manual acceptance and hosted CI remain pending and are not inferred.
 
 **Objective and user-visible outcome**
 

@@ -82,6 +82,8 @@ pub fn run() {
             commands::docs::docs_attachment_reference_add,
             commands::docs::docs_attachment_reference_remove,
             commands::docs::docs_attachment_remove,
+            commands::docs::docs_attachment_quarantine,
+            commands::docs::docs_attachment_purge,
             commands::docs::docs_attachment_export,
             commands::docs::docs_attachment_read,
             commands::docs::docs_watch_start,

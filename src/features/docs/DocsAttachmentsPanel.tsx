@@ -7,6 +7,7 @@ import { Label } from "@/components/ui/label"
 import {
   formatFileSize,
   type AttachmentPreviewKind,
+  type AttachmentPurgeResult,
   type AttachmentReferenceResult,
   type AttachmentSummary,
 } from "@/docs/model"
@@ -40,6 +41,8 @@ function errorCode(error: unknown): string | null {
 
 function importErrorMessage(error: unknown): string {
   switch (errorCode(error)) {
+    case "sensitive_data":
+      return "Confirm that secrets were redacted before importing. Merlin stores nothing until you do."
     case "crypto":
     case "unsupported_platform":
       return "Windows user protection is unavailable, so Merlin refused the private import. No unencrypted copy was stored."
@@ -126,6 +129,8 @@ function NativeDocsAttachmentsPanel({
   const [importName, setImportName] = useState("")
   const [importBusy, setImportBusy] = useState(false)
   const [importError, setImportError] = useState<string | null>(null)
+  const [importRedacted, setImportRedacted] = useState(false)
+  const [importRefusal, setImportRefusal] = useState<string[] | null>(null)
   const [sharedOpen, setSharedOpen] = useState(false)
   const [sharedPath, setSharedPath] = useState("")
   const [sharedBusy, setSharedBusy] = useState(false)
@@ -142,6 +147,13 @@ function NativeDocsAttachmentsPanel({
   const [removeTarget, setRemoveTarget] = useState<AttachmentSummary | null>(null)
   const [removeBusy, setRemoveBusy] = useState(false)
   const [removeError, setRemoveError] = useState<string | null>(null)
+  const [quarantineTarget, setQuarantineTarget] = useState<AttachmentSummary | null>(null)
+  const [quarantineBusy, setQuarantineBusy] = useState(false)
+  const [quarantineError, setQuarantineError] = useState<string | null>(null)
+  const [purgeTarget, setPurgeTarget] = useState<AttachmentSummary | null>(null)
+  const [purgeBusy, setPurgeBusy] = useState(false)
+  const [purgeError, setPurgeError] = useState<string | null>(null)
+  const [purgeResult, setPurgeResult] = useState<AttachmentPurgeResult | null>(null)
   const referenceInputRef = useRef<HTMLInputElement | null>(null)
 
   const load = useCallback(async () => {
@@ -184,18 +196,29 @@ function NativeDocsAttachmentsPanel({
       setImportError("Enter the absolute path of the file to import.")
       return
     }
+    if (!importRedacted) {
+      setImportError("Confirm that full API keys, passwords, and recovery codes are redacted.")
+      return
+    }
     setImportBusy(true)
     setImportError(null)
+    setImportRefusal(null)
     setActionError(null)
     try {
       const result = await store.importAttachment(
         projectId,
         importPath,
         importName.trim() || null,
+        true,
       )
+      if (result.status === "refused") {
+        setImportRefusal(result.reasons)
+        return
+      }
       setImportOpen(false)
       setImportPath("")
       setImportName("")
+      setImportRedacted(false)
       announce(
         result.deduplicated
           ? "Private attachment imported. Merlin reused the existing encrypted payload for identical content."
@@ -368,6 +391,55 @@ function NativeDocsAttachmentsPanel({
     }
   }
 
+  async function handleQuarantine() {
+    if (!quarantineTarget) return
+    setQuarantineBusy(true)
+    setQuarantineError(null)
+    try {
+      const result = await store.quarantineAttachment(projectId, quarantineTarget.id)
+      setQuarantineTarget(null)
+      setPurgeResult(null)
+      announce(
+        result.findings.length > 0
+          ? "Attachment quarantined. Merlin also detected a possible secret; rotate or revoke it, then purge every managed copy."
+          : "Attachment quarantined. Preview, reference, and export are blocked until it is purged.",
+        "warning",
+      )
+      await load()
+    } catch {
+      setQuarantineError(
+        "The attachment could not be quarantined. It must still be available.",
+      )
+    } finally {
+      setQuarantineBusy(false)
+    }
+  }
+
+  async function handlePurge() {
+    if (!purgeTarget) return
+    setPurgeBusy(true)
+    setPurgeError(null)
+    setPurgeResult(null)
+    try {
+      const result = await store.purgeAttachment(projectId, purgeTarget.id)
+      setPurgeTarget(null)
+      setPurgeResult(result)
+      announce(
+        `Quarantined attachment purged. ${result.affectedAttachments} managed ${result.affectedAttachments === 1 ? "attachment record was" : "attachment records were"} removed and ${result.derivativesRemoved} encrypted ${result.derivativesRemoved === 1 ? "derivative was" : "derivatives were"} deleted.`,
+        "warning",
+      )
+      await load()
+    } catch (error) {
+      setPurgeError(
+        errorCode(error) === "sensitive_data"
+          ? "Quarantine the attachment before purging it."
+          : "The purge could not be completed. Review the preserved state before trying again.",
+      )
+    } finally {
+      setPurgeBusy(false)
+    }
+  }
+
   return (
     <section className="merlin-docs-attachments" aria-label="Docs attachments">
       <div className="merlin-docs-attachments-header">
@@ -383,20 +455,30 @@ function NativeDocsAttachmentsPanel({
             open={importOpen}
             onOpenChange={(open) => {
               setImportOpen(open)
-              if (!open) setImportError(null)
+              if (!open) {
+                setImportError(null)
+                setImportRefusal(null)
+                setImportRedacted(false)
+              }
             }}
             trigger={<Button type="button" size="sm">Import private file</Button>}
             title="Import a private attachment"
             description="Merlin copies the file into the encrypted Project Store store. The original file is not modified."
             footer={
-              <Button type="button" onClick={() => void handleImport()} disabled={importBusy}>
+              <Button
+                type="button"
+                onClick={() => void handleImport()}
+                disabled={importBusy || !importRedacted}
+              >
                 Import and encrypt
               </Button>
             }
           >
             <p className="merlin-status" data-kind="warning" role="status">
-              Redact full API keys, passwords, and recovery codes before importing. Encryption does
-              not replace redaction, and Merlin cannot detect every secret yet.
+              Redact full API keys, passwords, recovery codes, and private keys before importing.
+              Encryption does not replace redaction. Detection is best effort and cannot see text
+              rendered inside a screenshot. Encryption is tied to the current Windows user&apos;s
+              protection; a different user or rebuilt profile cannot be assumed to decrypt it.
             </p>
             <div>
               <Label htmlFor="attachment-import-path">Source file path</Label>
@@ -417,6 +499,31 @@ function NativeDocsAttachmentsPanel({
                 autoComplete="off"
               />
             </div>
+            <div className="merlin-docs-attachment-confirm">
+              <input
+                id="attachment-redaction-confirmed"
+                type="checkbox"
+                checked={importRedacted}
+                onChange={(event) => setImportRedacted(event.target.checked)}
+              />
+              <Label htmlFor="attachment-redaction-confirmed">
+                I confirm that secrets in this file are redacted
+              </Label>
+            </div>
+            {importRefusal ? (
+              <div className="merlin-status" data-kind="error" role="alert">
+                <p>Merlin refused this import because it found:</p>
+                <ul>
+                  {importRefusal.map((reason) => (
+                    <li key={reason}>{reason}</li>
+                  ))}
+                </ul>
+                <p>
+                  Replace the secrets with redacted values and import the redacted copy. Nothing from
+                  this file was stored.
+                </p>
+              </div>
+            ) : null}
             {importError ? (
               <p className="merlin-status" data-kind="error" role="alert">
                 {importError}
@@ -510,6 +617,32 @@ function NativeDocsAttachmentsPanel({
         </p>
       ) : null}
 
+      {purgeResult ? (
+        <div className="merlin-status" data-kind="warning" role="status">
+          <p>
+            Purged {purgeResult.affectedAttachments} managed{" "}
+            {purgeResult.affectedAttachments === 1 ? "attachment record" : "attachment records"} and{" "}
+            {purgeResult.derivativesRemoved} encrypted{" "}
+            {purgeResult.derivativesRemoved === 1 ? "derivative" : "derivatives"}.
+            {purgeResult.payloadRemoved
+              ? " The managed payload was deleted."
+              : " No managed payload was deleted."}
+          </p>
+          {purgeResult.externalLocations.length > 0 ? (
+            <p>
+              Merlin never modifies repository-shared files. Redact or remove these external copies
+              yourself: {purgeResult.externalLocations.join(", ")}.
+            </p>
+          ) : (
+            <p>
+              Exported copies are outside Merlin&apos;s control; redact or remove any copy you
+              exported. Secure deletion cannot guarantee erasure from filesystem journals, backups, or
+              SSD wear-levelling.
+            </p>
+          )}
+        </div>
+      ) : null}
+
       {loadState === "loading" && attachments === null ? (
         <p className="merlin-status" data-kind="pending" role="status">
           Loading attachments
@@ -539,13 +672,30 @@ function NativeDocsAttachmentsPanel({
                       : attachment.state === "missing"
                         ? "payload missing"
                         : "removed"}
-                  </span>
+                  </span>{" "}
+                  {attachment.quarantineState === "quarantined" ? (
+                    <span className="merlin-docs-attachment-badge" data-kind="danger">
+                      Quarantined
+                    </span>
+                  ) : null}
+                  {attachment.purgedAt ? (
+                    <span className="merlin-docs-attachment-badge" data-kind="muted">
+                      Purged
+                    </span>
+                  ) : null}
                 </div>
                 <span className="merlin-docs-attachment-refcount">
                   {attachment.referenceCount}{" "}
                   {attachment.referenceCount === 1 ? "reference" : "references"}
                 </span>
               </div>
+
+              {attachment.quarantineState === "quarantined" ? (
+                <p className="merlin-status" data-kind="error" role="status">
+                  Blocked from preview, reference, and export. Rotate or revoke the exposed secret,
+                  then purge Merlin&apos;s managed copies.
+                </p>
+              ) : null}
 
               <div className="merlin-docs-attachment-actions">
                 <Button
@@ -562,7 +712,11 @@ function NativeDocsAttachmentsPanel({
                   size="sm"
                   variant="outline"
                   onClick={() => void handleAddReference(attachment)}
-                  disabled={!documentPath || attachment.state !== "available"}
+                  disabled={
+                    !documentPath ||
+                    attachment.state !== "available" ||
+                    attachment.quarantineState === "quarantined"
+                  }
                 >
                   Reference in selected document
                 </Button>
@@ -578,7 +732,10 @@ function NativeDocsAttachmentsPanel({
                       type="button"
                       size="sm"
                       variant="outline"
-                      disabled={attachment.state !== "available"}
+                      disabled={
+                        attachment.state !== "available" ||
+                        attachment.quarantineState === "quarantined"
+                      }
                     >
                       Export
                     </Button>
@@ -624,7 +781,9 @@ function NativeDocsAttachmentsPanel({
                       size="sm"
                       variant="ghost"
                       disabled={
-                        attachment.state === "removed" || attachment.referenceCount > 0
+                        attachment.state === "removed" ||
+                        attachment.referenceCount > 0 ||
+                        attachment.quarantineState === "quarantined"
                       }
                     >
                       Remove
@@ -649,6 +808,80 @@ function NativeDocsAttachmentsPanel({
                     </p>
                   ) : null}
                 </Dialog>
+                {attachment.state === "available" &&
+                attachment.quarantineState !== "quarantined" ? (
+                  <Dialog
+                    open={quarantineTarget?.id === attachment.id}
+                    onOpenChange={(open) => {
+                      setQuarantineTarget(open ? attachment : null)
+                      setQuarantineError(null)
+                    }}
+                    trigger={
+                      <Button type="button" size="sm" variant="ghost">
+                        Quarantine
+                      </Button>
+                    }
+                    title={`Quarantine ${attachment.displayName}?`}
+                    description="Quarantine blocks preview, reference, and export immediately. Rotate or revoke the exposed secret before purging."
+                    footer={
+                      <Button
+                        type="button"
+                        onClick={() => void handleQuarantine()}
+                        disabled={quarantineBusy}
+                      >
+                        Quarantine attachment
+                      </Button>
+                    }
+                  >
+                    <p className="merlin-status" data-kind="warning" role="status">
+                      Quarantining does not delete any copy. Merlin runs its local detector again
+                      and records only content-free categories.
+                    </p>
+                    {quarantineError ? (
+                      <p className="merlin-status" data-kind="error" role="alert">
+                        {quarantineError}
+                      </p>
+                    ) : null}
+                  </Dialog>
+                ) : null}
+                {attachment.quarantineState === "quarantined" &&
+                attachment.state === "available" ? (
+                  <Dialog
+                    open={purgeTarget?.id === attachment.id}
+                    onOpenChange={(open) => {
+                      setPurgeTarget(open ? attachment : null)
+                      setPurgeError(null)
+                    }}
+                    trigger={
+                      <Button type="button" size="sm">
+                        Purge managed copies
+                      </Button>
+                    }
+                    title={`Purge ${attachment.displayName}?`}
+                    description="This removes every Merlin-managed copy of the exposed attachment. It cannot be undone."
+                    footer={
+                      <Button type="button" onClick={() => void handlePurge()} disabled={purgeBusy}>
+                        Purge managed copies
+                      </Button>
+                    }
+                  >
+                    <p className="merlin-status" data-kind="warning" role="status">
+                      First rotate or revoke the secret with its provider. Merlin deletes the managed
+                      payload, encrypted derivatives, and every attachment record that shares the
+                      payload. It never modifies repository-shared files or completed exports.
+                    </p>
+                    <p className="merlin-metadata">
+                      Secure deletion cannot guarantee erasure from filesystem journals, backups, or
+                      SSD wear-levelling. DPAPI material from another user profile cannot recover
+                      these bytes.
+                    </p>
+                    {purgeError ? (
+                      <p className="merlin-status" data-kind="error" role="alert">
+                        {purgeError}
+                      </p>
+                    ) : null}
+                  </Dialog>
+                ) : null}
               </div>
 
               {attachment.documentReferences.length > 0 ? (

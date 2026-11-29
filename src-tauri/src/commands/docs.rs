@@ -8,8 +8,9 @@ use crate::error::AppError;
 use crate::error::AppErrorCode;
 use crate::services::docs::{DocsDocument, DocsManifest, DocsService};
 use crate::services::docs_attachments::{
-    AttachmentExportResult, AttachmentImportResult, AttachmentReferenceResult,
-    AttachmentRemovalResult, AttachmentSummary, DocsAttachmentsService,
+    AttachmentExportResult, AttachmentImportOutcome, AttachmentPurgeResult,
+    AttachmentQuarantineResult, AttachmentReferenceResult, AttachmentRemovalResult,
+    AttachmentSummary, DocsAttachmentsService,
 };
 use crate::services::docs_backup::{DocsBackupReport, DocsBackupService, DocsBackupSummary};
 use crate::services::docs_conflicts::{
@@ -256,8 +257,14 @@ pub fn import_attachment(
     project_id: &str,
     source_path: &str,
     display_name: Option<&str>,
-) -> Result<AttachmentImportResult, AppError> {
-    DocsAttachmentsService::new(database).import_private(project_id, source_path, display_name)
+    redaction_confirmed: bool,
+) -> Result<AttachmentImportOutcome, AppError> {
+    DocsAttachmentsService::new(database).import_private(
+        project_id,
+        source_path,
+        display_name,
+        redaction_confirmed,
+    )
 }
 
 pub fn register_shared_attachment(
@@ -292,6 +299,22 @@ pub fn remove_attachment(
     attachment_id: &str,
 ) -> Result<AttachmentRemovalResult, AppError> {
     DocsAttachmentsService::new(database).remove_attachment(project_id, attachment_id)
+}
+
+pub fn quarantine_attachment(
+    database: &AppDatabase,
+    project_id: &str,
+    attachment_id: &str,
+) -> Result<AttachmentQuarantineResult, AppError> {
+    DocsAttachmentsService::new(database).quarantine(project_id, attachment_id)
+}
+
+pub fn purge_attachment(
+    database: &AppDatabase,
+    project_id: &str,
+    attachment_id: &str,
+) -> Result<AttachmentPurgeResult, AppError> {
+    DocsAttachmentsService::new(database).purge(project_id, attachment_id)
 }
 
 pub fn export_attachment(
@@ -588,13 +611,15 @@ pub fn docs_attachment_import(
     project_id: ContentFreeString,
     source_path: ContentFreeString,
     display_name: Option<String>,
+    redaction_confirmed: bool,
     database: State<'_, AppDatabase>,
-) -> Result<AttachmentImportResult, AppError> {
+) -> Result<AttachmentImportOutcome, AppError> {
     import_attachment(
         database.inner(),
         &project_id.0,
         &source_path.0,
         display_name.as_deref(),
+        redaction_confirmed,
     )
 }
 
@@ -644,6 +669,24 @@ pub fn docs_attachment_remove(
     database: State<'_, AppDatabase>,
 ) -> Result<AttachmentRemovalResult, AppError> {
     remove_attachment(database.inner(), &project_id.0, &attachment_id.0)
+}
+
+#[tauri::command]
+pub fn docs_attachment_quarantine(
+    project_id: ContentFreeString,
+    attachment_id: ContentFreeString,
+    database: State<'_, AppDatabase>,
+) -> Result<AttachmentQuarantineResult, AppError> {
+    quarantine_attachment(database.inner(), &project_id.0, &attachment_id.0)
+}
+
+#[tauri::command]
+pub fn docs_attachment_purge(
+    project_id: ContentFreeString,
+    attachment_id: ContentFreeString,
+    database: State<'_, AppDatabase>,
+) -> Result<AttachmentPurgeResult, AppError> {
+    purge_attachment(database.inner(), &project_id.0, &attachment_id.0)
 }
 
 #[tauri::command]

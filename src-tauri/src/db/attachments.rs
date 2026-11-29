@@ -16,6 +16,9 @@ pub(crate) struct AttachmentRecord {
     pub(crate) encryption_format: Option<String>,
     pub(crate) encryption_context: Option<String>,
     pub(crate) status: String,
+    pub(crate) quarantine_state: String,
+    pub(crate) quarantined_at: Option<String>,
+    pub(crate) purged_at: Option<String>,
     pub(crate) created_at: String,
 }
 
@@ -203,7 +206,8 @@ impl<'a> DocsAttachmentsRepository<'a> {
                 &format!(
                     "SELECT {ATTACHMENT_COLUMNS} FROM attachments \
                      WHERE project_id = ?1 AND classification = 'private' AND status = 'available' \
-                       AND content_hash = ?2 ORDER BY created_at LIMIT 1"
+                       AND quarantine_state = 'none' AND content_hash = ?2 \
+                     ORDER BY created_at LIMIT 1"
                 ),
                 params![project_id, content_hash],
                 attachment_from_row,
@@ -233,6 +237,62 @@ impl<'a> DocsAttachmentsRepository<'a> {
             "UPDATE attachments SET status = 'removed', removed_at = ?2 \
              WHERE id = ?1 AND status = 'available'",
             params![id, removed_at],
+        )?;
+        Ok(())
+    }
+
+    pub(crate) fn set_quarantined(&self, id: &str, quarantined_at: &str) -> Result<(), AppError> {
+        let connection = self.database.lock()?;
+        connection.execute(
+            "UPDATE attachments SET quarantine_state = 'quarantined', quarantined_at = ?2 \
+             WHERE id = ?1 AND status = 'available'",
+            params![id, quarantined_at],
+        )?;
+        Ok(())
+    }
+
+    /// Marks every available copy of an exposed payload removed and purged. Returns the count.
+    pub(crate) fn mark_purged_by_storage_reference(
+        &self,
+        project_id: &str,
+        storage_reference: &str,
+        purged_at: &str,
+    ) -> Result<usize, AppError> {
+        let connection = self.database.lock()?;
+        let affected = connection.execute(
+            "UPDATE attachments SET status = 'removed', quarantine_state = 'quarantined', \
+                quarantined_at = COALESCE(quarantined_at, ?3), purged_at = ?3 \
+             WHERE project_id = ?1 AND storage_reference = ?2 AND status = 'available'",
+            params![project_id, storage_reference, purged_at],
+        )?;
+        Ok(affected)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn insert_security_event(
+        &self,
+        id: &str,
+        project_id: &str,
+        attachment_id: Option<&str>,
+        event_kind: &str,
+        categories: Option<&str>,
+        detail: Option<&str>,
+        created_at: &str,
+    ) -> Result<(), AppError> {
+        let connection = self.database.lock()?;
+        connection.execute(
+            "INSERT INTO attachment_security_events (\
+                id, project_id, attachment_id, event_kind, categories, detail, created_at\
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![
+                id,
+                project_id,
+                attachment_id,
+                event_kind,
+                categories,
+                detail,
+                created_at,
+            ],
         )?;
         Ok(())
     }
@@ -330,8 +390,10 @@ impl<'a> DocsAttachmentsRepository<'a> {
     }
 }
 
-const ATTACHMENT_COLUMNS: &str = "id, project_id, classification, display_name, storage_reference, \
-    content_hash, size_bytes, media_type, encryption_format, encryption_context, status, created_at";
+const ATTACHMENT_COLUMNS: &str =
+    "id, project_id, classification, display_name, storage_reference, \
+    content_hash, size_bytes, media_type, encryption_format, encryption_context, status, \
+    quarantine_state, quarantined_at, purged_at, created_at";
 
 fn attachment_from_row(row: &Row<'_>) -> rusqlite::Result<AttachmentRecord> {
     Ok(AttachmentRecord {
@@ -346,7 +408,10 @@ fn attachment_from_row(row: &Row<'_>) -> rusqlite::Result<AttachmentRecord> {
         encryption_format: row.get(8)?,
         encryption_context: row.get(9)?,
         status: row.get(10)?,
-        created_at: row.get(11)?,
+        quarantine_state: row.get(11)?,
+        quarantined_at: row.get(12)?,
+        purged_at: row.get(13)?,
+        created_at: row.get(14)?,
     })
 }
 

@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 use merlin::db::AppDatabase;
 use merlin::error::AppErrorCode;
 use merlin::services::docs_attachments::{
-    AttachmentClassification, AttachmentDerivativeKind, AttachmentPreviewKind, AttachmentState,
-    DocsAttachmentsService,
+    AttachmentClassification, AttachmentDerivativeKind, AttachmentImportOutcome,
+    AttachmentPreviewKind, AttachmentState, AttachmentSummary, DocsAttachmentsService,
 };
 use merlin::services::projects::{ProjectService, RepositoryConnectOutcome};
 use refinery::Target;
@@ -53,6 +53,26 @@ fn write_source(directory: &Path, name: &str, bytes: &[u8]) -> PathBuf {
     let path = directory.join(name);
     fs::write(&path, bytes).expect("write attachment source");
     path
+}
+
+fn import(
+    service: &DocsAttachmentsService<'_>,
+    project_id: &str,
+    source_path: &str,
+    display_name: Option<&str>,
+) -> (AttachmentSummary, bool) {
+    match service
+        .import_private(project_id, source_path, display_name, true)
+        .expect("import private attachment")
+    {
+        AttachmentImportOutcome::Imported {
+            attachment,
+            deduplicated,
+        } => (attachment, deduplicated),
+        AttachmentImportOutcome::Refused {
+            findings, reasons, ..
+        } => panic!("unexpected refusal: {findings:?} {reasons:?}"),
+    }
 }
 
 fn project_store(database: &AppDatabase, project_id: &str) -> PathBuf {
@@ -118,7 +138,7 @@ fn v10_database_upgrades_to_v11_with_attachment_tables() {
             row.get(0)
         })
         .expect("count migrations");
-    assert_eq!(migration_count, 11);
+    assert_eq!(migration_count, 12);
     for table in [
         "attachments",
         "attachment_references",
@@ -145,26 +165,19 @@ fn private_import_encrypts_at_rest_and_reads_exact_bytes() {
     let source = write_source(directory.path(), "evidence.png", plaintext);
     let service = DocsAttachmentsService::new(&database);
 
-    let imported = service
-        .import_private(
-            &project_id,
-            source.to_str().expect("source path"),
-            Some("Evidence screenshot"),
-        )
-        .expect("import private attachment");
-    assert!(!imported.deduplicated);
-    assert_eq!(
-        imported.attachment.classification,
-        AttachmentClassification::Private
+    let (imported, deduplicated) = import(
+        &service,
+        &project_id,
+        source.to_str().expect("source path"),
+        Some("Evidence screenshot"),
     );
-    assert!(imported.attachment.encrypted);
-    assert_eq!(imported.attachment.state, AttachmentState::Available);
-    assert_eq!(
-        imported.attachment.preview_kind,
-        AttachmentPreviewKind::Image
-    );
-    assert!(imported.attachment.previewable);
-    assert_eq!(imported.attachment.display_name, "Evidence screenshot");
+    assert!(!deduplicated);
+    assert_eq!(imported.classification, AttachmentClassification::Private);
+    assert!(imported.encrypted);
+    assert_eq!(imported.state, AttachmentState::Available);
+    assert_eq!(imported.preview_kind, AttachmentPreviewKind::Image);
+    assert!(imported.previewable);
+    assert_eq!(imported.display_name, "Evidence screenshot");
 
     let store = project_store(&database, &project_id);
     let payloads = payload_files(&store);
@@ -179,7 +192,7 @@ fn private_import_encrypts_at_rest_and_reads_exact_bytes() {
     );
 
     let content = service
-        .read(&project_id, &imported.attachment.id)
+        .read(&project_id, &imported.id)
         .expect("read attachment");
     assert_eq!(content.bytes, plaintext);
     assert_eq!(content.media_type, "image/png");
@@ -194,7 +207,7 @@ fn private_import_encrypts_at_rest_and_reads_exact_bytes() {
     let reopened_service = DocsAttachmentsService::new(&reopened);
     assert_eq!(
         reopened_service
-            .read(&project_id, &imported.attachment.id)
+            .read(&project_id, &imported.id)
             .expect("read after restart")
             .bytes,
         plaintext
@@ -219,34 +232,29 @@ fn identical_imports_share_one_encrypted_payload_until_the_last_copy_is_removed(
     let service = DocsAttachmentsService::new(&database);
     let source_path = source.to_str().expect("source path");
 
-    let first = service
-        .import_private(&project_id, source_path, Some("First copy"))
-        .expect("first import");
-    let second = service
-        .import_private(&project_id, source_path, Some("Second copy"))
-        .expect("second import");
-    assert!(!first.deduplicated);
-    assert!(second.deduplicated);
-    assert_ne!(first.attachment.id, second.attachment.id);
+    let (first, first_deduplicated) =
+        import(&service, &project_id, source_path, Some("First copy"));
+    let (second, second_deduplicated) =
+        import(&service, &project_id, source_path, Some("Second copy"));
+    assert!(!first_deduplicated);
+    assert!(second_deduplicated);
+    assert_ne!(first.id, second.id);
+    assert_eq!(first.content_hash, second.content_hash);
     assert_eq!(
-        first.attachment.content_hash,
-        second.attachment.content_hash
-    );
-    assert_eq!(
-        storage_reference(&database, &first.attachment.id),
-        storage_reference(&database, &second.attachment.id)
+        storage_reference(&database, &first.id),
+        storage_reference(&database, &second.id)
     );
     let store = project_store(&database, &project_id);
     assert_eq!(payload_files(&store).len(), 1, "dedupe keeps one payload");
 
     let first_removal = service
-        .remove_attachment(&project_id, &first.attachment.id)
+        .remove_attachment(&project_id, &first.id)
         .expect("remove first attachment");
     assert!(!first_removal.payload_removed);
     assert_eq!(payload_files(&store).len(), 1);
 
     let second_removal = service
-        .remove_attachment(&project_id, &second.attachment.id)
+        .remove_attachment(&project_id, &second.id)
         .expect("remove second attachment");
     assert!(second_removal.payload_removed);
     assert_eq!(
@@ -274,14 +282,13 @@ fn references_are_counted_and_protect_a_shared_payload() {
     let project_id = store_only_project(&database);
     let source = write_source(directory.path(), "notes.txt", b"reference counted bytes");
     let service = DocsAttachmentsService::new(&database);
-    let imported = service
-        .import_private(
-            &project_id,
-            source.to_str().expect("source path"),
-            Some("Notes"),
-        )
-        .expect("import attachment");
-    let attachment_id = imported.attachment.id;
+    let (imported, _) = import(
+        &service,
+        &project_id,
+        source.to_str().expect("source path"),
+        Some("Notes"),
+    );
+    let attachment_id = imported.id;
 
     let first = service
         .add_reference(&project_id, &attachment_id, "docs/guide.md")
@@ -336,9 +343,12 @@ fn tampered_private_payload_is_rejected_without_plaintext_export() {
         b"original secret attachment bytes",
     );
     let service = DocsAttachmentsService::new(&database);
-    let imported = service
-        .import_private(&project_id, source.to_str().expect("source path"), None)
-        .expect("import attachment");
+    let (imported, _) = import(
+        &service,
+        &project_id,
+        source.to_str().expect("source path"),
+        None,
+    );
     let store = project_store(&database, &project_id);
     let payload = payload_files(&store).pop().expect("managed payload");
     let mut bytes = fs::read(&payload).expect("read payload");
@@ -347,7 +357,7 @@ fn tampered_private_payload_is_rejected_without_plaintext_export() {
     fs::write(&payload, bytes).expect("tamper payload");
 
     let read_error = service
-        .read(&project_id, &imported.attachment.id)
+        .read(&project_id, &imported.id)
         .expect_err("tampered payload must not decrypt");
     assert_eq!(read_error.code, AppErrorCode::Crypto);
     let export_directory = directory.path().join("export");
@@ -355,7 +365,7 @@ fn tampered_private_payload_is_rejected_without_plaintext_export() {
     let export_error = service
         .export(
             &project_id,
-            &imported.attachment.id,
+            &imported.id,
             export_directory.to_str().expect("export path"),
         )
         .expect_err("tampered payload must not export");
@@ -441,24 +451,23 @@ fn export_writes_verified_plaintext_only_to_the_chosen_folder() {
     let bytes = b"exported attachment bytes";
     let source = write_source(directory.path(), "report.txt", bytes);
     let service = DocsAttachmentsService::new(&database);
-    let imported = service
-        .import_private(
-            &project_id,
-            source.to_str().expect("source path"),
-            Some("Report.txt"),
-        )
-        .expect("import attachment");
+    let (imported, _) = import(
+        &service,
+        &project_id,
+        source.to_str().expect("source path"),
+        Some("Report.txt"),
+    );
     let export_directory = directory.path().join("exports");
     fs::create_dir(&export_directory).expect("export directory");
 
     let export = service
         .export(
             &project_id,
-            &imported.attachment.id,
+            &imported.id,
             export_directory.to_str().expect("export path"),
         )
         .expect("export attachment");
-    assert_eq!(export.content_hash, imported.attachment.content_hash);
+    assert_eq!(export.content_hash, imported.content_hash);
     let exported = fs::read(&export.export_path).expect("read export");
     assert_eq!(exported, bytes);
     let names: Vec<String> = fs::read_dir(&export_directory)
@@ -476,14 +485,14 @@ fn export_writes_verified_plaintext_only_to_the_chosen_folder() {
     let second = service
         .export(
             &project_id,
-            &imported.attachment.id,
+            &imported.id,
             export_directory.to_str().expect("export path"),
         )
         .expect("second export");
     assert!(second.export_path.ends_with("Report (1).txt"));
 
     let relative_error = service
-        .export(&project_id, &imported.attachment.id, "exports")
+        .export(&project_id, &imported.id, "exports")
         .expect_err("relative export paths are rejected");
     assert_eq!(relative_error.code, AppErrorCode::Attachment);
 }
@@ -496,14 +505,17 @@ fn derivatives_are_encrypted_at_rest_and_removed_with_the_payload() {
     let project_id = store_only_project(&database);
     let source = write_source(directory.path(), "preview.png", b"derivative source bytes");
     let service = DocsAttachmentsService::new(&database);
-    let imported = service
-        .import_private(&project_id, source.to_str().expect("source path"), None)
-        .expect("import attachment");
+    let (imported, _) = import(
+        &service,
+        &project_id,
+        source.to_str().expect("source path"),
+        None,
+    );
     let derivative_bytes = b"DERIVATIVE-PLAINTEXT-MARKER";
     let derivative = service
         .store_derivative(
             &project_id,
-            &imported.attachment.id,
+            &imported.id,
             "thumbnail",
             derivative_bytes,
             "image/png",
@@ -521,14 +533,14 @@ fn derivatives_are_encrypted_at_rest_and_removed_with_the_payload() {
         .any(|window| window == derivative_bytes));
     assert_eq!(
         service
-            .list_derivatives(&project_id, &imported.attachment.id)
+            .list_derivatives(&project_id, &imported.id)
             .expect("list derivatives")
             .len(),
         1
     );
 
     service
-        .remove_attachment(&project_id, &imported.attachment.id)
+        .remove_attachment(&project_id, &imported.id)
         .expect("remove attachment");
     assert!(payload_files(&store).is_empty());
     assert!(derivative_files(&store).is_empty());
@@ -543,7 +555,7 @@ fn private_import_rejects_invalid_sources() {
     let service = DocsAttachmentsService::new(&database);
 
     let relative = service
-        .import_private(&project_id, "relative.txt", None)
+        .import_private(&project_id, "relative.txt", None, true)
         .expect_err("relative source paths are rejected");
     assert_eq!(relative.code, AppErrorCode::Attachment);
     let folder = service
@@ -551,6 +563,7 @@ fn private_import_rejects_invalid_sources() {
             &project_id,
             directory.path().to_str().expect("directory path"),
             None,
+            true,
         )
         .expect_err("directories are rejected");
     assert_eq!(folder.code, AppErrorCode::Attachment);
@@ -563,6 +576,7 @@ fn private_import_rejects_invalid_sources() {
                 .to_str()
                 .expect("missing path"),
             None,
+            true,
         )
         .expect_err("missing files are rejected");
     assert_eq!(missing.code, AppErrorCode::Attachment);
