@@ -245,6 +245,37 @@ fn missing_repository_file_is_ambiguous_and_the_backup_is_preserved() {
     assert!(item.current_hash.is_none());
     assert!(item.reference_hash.is_some());
     assert!(backup_guide.exists(), "backup must not be deleted");
+
+    let summary = project_service(&database)
+        .get_project(&project_id)
+        .expect("summary");
+    let project_store = Path::new(&summary.project_store_path);
+    let connection = Connection::open(database.file_path()).expect("inspect versions");
+    let (side, reason, storage_reference): (String, String, String) = connection
+        .query_row(
+            "SELECT side, reason, storage_reference FROM file_versions \
+             WHERE relative_path = 'guide.md'",
+            params![],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .expect("missing-file recovery version");
+    assert_eq!(side, "backup");
+    assert_eq!(reason, "checkpoint");
+    let snapshot = fs::read(project_store.join(&storage_reference)).expect("read snapshot");
+    assert_eq!(snapshot, b"# Guide\n");
+
+    service.reconcile(&project_id).expect("repeat reconcile");
+    let count: i64 = connection
+        .query_row(
+            "SELECT count(*) FROM file_versions WHERE relative_path = 'guide.md'",
+            params![],
+            |row| row.get(0),
+        )
+        .expect("version count");
+    assert_eq!(
+        count, 1,
+        "repeated reconciliation deduplicates the snapshot"
+    );
 }
 
 #[test]

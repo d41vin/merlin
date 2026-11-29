@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
@@ -12,7 +12,11 @@ use crate::db::reconciliation::{
 use crate::db::trash::DocsTrashRepository;
 use crate::db::{utc_timestamp, AppDatabase};
 use crate::error::{AppError, AppErrorCode};
-use crate::services::docs::{DocsFileStatus, DocsManifest};
+use crate::filesystem::confined;
+use crate::filesystem::hash::sha256_bytes;
+use crate::filesystem::path::RegisteredRoot;
+use crate::services::docs::{DocsFileStatus, DocsManifest, MAX_DOCUMENT_BYTES};
+use crate::services::docs_versions::DocsVersionService;
 use crate::services::git_context::{GitContext, GitContextService, GitContextStatus};
 use crate::services::projects::{DocsRootKind, DocsRootStatus, ProjectService, ProjectSummary};
 
@@ -95,6 +99,7 @@ pub struct DocsReconciliationService<'a> {
     files: DocsFilesRepository<'a>,
     reconciliation: DocsReconciliationRepository<'a>,
     trash: DocsTrashRepository<'a>,
+    versions: DocsVersionService<'a>,
     docs: crate::services::docs::DocsService<'a>,
 }
 
@@ -107,6 +112,7 @@ impl<'a> DocsReconciliationService<'a> {
             files: DocsFilesRepository::new(database),
             reconciliation: DocsReconciliationRepository::new(database),
             trash: DocsTrashRepository::new(database),
+            versions: DocsVersionService::new(database),
             docs: crate::services::docs::DocsService::new(database),
         }
     }
@@ -215,6 +221,7 @@ impl<'a> DocsReconciliationService<'a> {
                 )?
             }
         };
+        self.snapshot_missing_backups(project_id, &root, &items, &baselines, &timestamp)?;
 
         let context = resolve_context(root.kind, root.repository_path.as_deref(), &previous_state);
         let pending_added = items
@@ -405,6 +412,69 @@ impl<'a> DocsReconciliationService<'a> {
             items,
             last_reconciled_at: state.map(|state| state.last_reconciled_at.clone()),
         })
+    }
+
+    /// Copies a missing repository file's verified backup content into bounded recovery versions.
+    /// The backup remains the primary copy; this proves a recoverable snapshot exists even if the
+    /// backup is later replaced. Repeated reconciles deduplicate by content hash.
+    fn snapshot_missing_backups(
+        &self,
+        project_id: &str,
+        root: &ResolvedRoot,
+        items: &[PendingChangeRecord],
+        baselines: &[DocsBaselineRecord],
+        timestamp: &str,
+    ) -> Result<(), AppError> {
+        if root.kind != DocsRootKind::Repository {
+            return Ok(());
+        }
+        let backup_root = Path::new(&root.project.project_store_path).join("docs");
+        if !backup_root.is_dir() {
+            return Ok(());
+        }
+        let Ok(registered) = RegisteredRoot::register(&backup_root) else {
+            return Ok(());
+        };
+        for item in items
+            .iter()
+            .filter(|item| item.change_kind == DocsPendingChangeKind::Missing.as_str())
+        {
+            let Some(baseline) = baselines
+                .iter()
+                .find(|baseline| baseline.relative_path == item.relative_path)
+            else {
+                continue;
+            };
+            let Ok(path) = confined::confined_regular_file(&registered, &item.relative_path) else {
+                continue;
+            };
+            let Ok(metadata) = std::fs::metadata(&path) else {
+                continue;
+            };
+            if !metadata.is_file() || metadata.len() > MAX_DOCUMENT_BYTES {
+                continue;
+            }
+            let Ok(bytes) = std::fs::read(&path) else {
+                continue;
+            };
+            if bytes.len() as u64 > MAX_DOCUMENT_BYTES
+                || sha256_bytes(&bytes) != baseline.backup_hash
+            {
+                continue;
+            }
+            self.versions.checkpoint(
+                project_id,
+                &root.docs_root_id,
+                Path::new(&root.project.project_store_path),
+                &item.relative_path,
+                "backup",
+                &baseline.backup_hash,
+                &bytes,
+                "checkpoint",
+                timestamp,
+            )?;
+        }
+        Ok(())
     }
 
     fn resolve_root(&self, project_id: &str) -> Result<ResolvedRoot, AppError> {
