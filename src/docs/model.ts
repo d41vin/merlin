@@ -281,6 +281,57 @@ export interface DocsPropagationReport {
   pausedReason: string | null
 }
 
+export type AttachmentClassification = "shared" | "private"
+
+export type AttachmentState = "available" | "missing" | "removed"
+
+export type AttachmentPreviewKind = "image" | "markdown" | "text" | "unsupported"
+
+export interface AttachmentSummary {
+  id: string
+  classification: AttachmentClassification
+  displayName: string
+  contentHash: string
+  sizeBytes: number
+  mediaType: string
+  state: AttachmentState
+  encrypted: boolean
+  previewKind: AttachmentPreviewKind
+  previewable: boolean
+  referenceCount: number
+  documentReferences: string[]
+  referenceMarkdown: string
+  createdAt: string
+}
+
+export interface AttachmentImportResult {
+  attachment: AttachmentSummary
+  deduplicated: boolean
+}
+
+export interface AttachmentReferenceResult {
+  attachmentId: string
+  documentPath: string
+  referenceMarkdown: string
+  referenceCount: number
+  created: boolean
+}
+
+export interface AttachmentExportResult {
+  attachmentId: string
+  exportPath: string
+  contentHash: string
+  sizeBytes: number
+}
+
+export interface AttachmentRemovalResult {
+  attachmentId: string
+  displayName: string
+  payloadRemoved: boolean
+  payloadRemoval: "deleted" | "retained" | "missing" | "not_applicable"
+  sharedFilePreserved: boolean
+}
+
 export type DocsWatchKind = "changed" | "error"
 
 export interface DocsFolderNode {

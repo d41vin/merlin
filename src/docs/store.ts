@@ -2,6 +2,11 @@ import { invoke } from "@tauri-apps/api/core"
 import { listen } from "@tauri-apps/api/event"
 
 import type {
+  AttachmentExportResult,
+  AttachmentImportResult,
+  AttachmentReferenceResult,
+  AttachmentRemovalResult,
+  AttachmentSummary,
   DocsActiveSide,
   DocsBackupReport,
   DocsBackupSummary,
@@ -72,6 +77,36 @@ export interface DocsStore {
   restoreTrash(projectId: string, trashId: string): Promise<DocsRestoreResult>
   exportTrash(projectId: string, trashId: string): Promise<DocsTrashExportResult>
   purgeTrash(projectId: string, trashId: string): Promise<DocsPurgeResult>
+  listAttachments(projectId: string): Promise<AttachmentSummary[]>
+  importAttachment(
+    projectId: string,
+    sourcePath: string,
+    displayName: string | null,
+  ): Promise<AttachmentImportResult>
+  registerSharedAttachment(
+    projectId: string,
+    relativePath: string,
+  ): Promise<AttachmentSummary>
+  addAttachmentReference(
+    projectId: string,
+    attachmentId: string,
+    documentPath: string,
+  ): Promise<AttachmentReferenceResult>
+  removeAttachmentReference(
+    projectId: string,
+    attachmentId: string,
+    documentPath: string,
+  ): Promise<AttachmentReferenceResult>
+  removeAttachment(
+    projectId: string,
+    attachmentId: string,
+  ): Promise<AttachmentRemovalResult>
+  exportAttachment(
+    projectId: string,
+    attachmentId: string,
+    destinationDirectory: string,
+  ): Promise<AttachmentExportResult>
+  readAttachment(projectId: string, attachmentId: string): Promise<ArrayBuffer>
   recoverSync(projectId: string): Promise<void>
   startWatcher(projectId: string): Promise<void>
   stopWatcher(): Promise<void>
@@ -148,6 +183,44 @@ export function createDocsStore(): DocsStore {
         invoke<DocsTrashExportResult>("docs_trash_export", { projectId, trashId }),
       purgeTrash: (projectId, trashId) =>
         invoke<DocsPurgeResult>("docs_trash_purge", { projectId, trashId }),
+      listAttachments: (projectId) =>
+        invoke<AttachmentSummary[]>("docs_attachments_list", { projectId }),
+      importAttachment: (projectId, sourcePath, displayName) =>
+        invoke<AttachmentImportResult>("docs_attachment_import", {
+          projectId,
+          sourcePath,
+          displayName,
+        }),
+      registerSharedAttachment: (projectId, relativePath) =>
+        invoke<AttachmentSummary>("docs_attachment_shared_register", {
+          projectId,
+          relativePath,
+        }),
+      addAttachmentReference: (projectId, attachmentId, documentPath) =>
+        invoke<AttachmentReferenceResult>("docs_attachment_reference_add", {
+          projectId,
+          attachmentId,
+          documentPath,
+        }),
+      removeAttachmentReference: (projectId, attachmentId, documentPath) =>
+        invoke<AttachmentReferenceResult>("docs_attachment_reference_remove", {
+          projectId,
+          attachmentId,
+          documentPath,
+        }),
+      removeAttachment: (projectId, attachmentId) =>
+        invoke<AttachmentRemovalResult>("docs_attachment_remove", {
+          projectId,
+          attachmentId,
+        }),
+      exportAttachment: (projectId, attachmentId, destinationDirectory) =>
+        invoke<AttachmentExportResult>("docs_attachment_export", {
+          projectId,
+          attachmentId,
+          destinationDirectory,
+        }),
+      readAttachment: (projectId, attachmentId) =>
+        invoke<ArrayBuffer>("docs_attachment_read", { projectId, attachmentId }),
       recoverSync: (projectId) => invoke<void>("docs_sync_recover", { projectId }),
       startWatcher: (projectId) => invoke<void>("docs_watch_start", { projectId }),
       stopWatcher: () => invoke<void>("docs_watch_stop"),
@@ -191,6 +264,14 @@ export function createDocsStore(): DocsStore {
     restoreTrash: unavailable,
     exportTrash: unavailable,
     purgeTrash: unavailable,
+    listAttachments: unavailable,
+    importAttachment: unavailable,
+    registerSharedAttachment: unavailable,
+    addAttachmentReference: unavailable,
+    removeAttachmentReference: unavailable,
+    removeAttachment: unavailable,
+    exportAttachment: unavailable,
+    readAttachment: unavailable,
     recoverSync: async () => {},
     startWatcher: async () => {},
     stopWatcher: async () => {},

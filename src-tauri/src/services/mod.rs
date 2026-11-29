@@ -1,4 +1,5 @@
 pub mod docs;
+pub mod docs_attachments;
 pub mod docs_backup;
 pub mod docs_conflicts;
 pub mod docs_edit;

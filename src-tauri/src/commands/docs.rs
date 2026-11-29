@@ -7,6 +7,10 @@ use crate::db::AppDatabase;
 use crate::error::AppError;
 use crate::error::AppErrorCode;
 use crate::services::docs::{DocsDocument, DocsManifest, DocsService};
+use crate::services::docs_attachments::{
+    AttachmentExportResult, AttachmentImportResult, AttachmentReferenceResult,
+    AttachmentRemovalResult, AttachmentSummary, DocsAttachmentsService,
+};
 use crate::services::docs_backup::{DocsBackupReport, DocsBackupService, DocsBackupSummary};
 use crate::services::docs_conflicts::{
     DocsConflictAction, DocsConflictDetail, DocsConflictResolution, DocsConflictService,
@@ -238,6 +242,73 @@ pub fn acknowledge_context(
     project_id: &str,
 ) -> Result<DocsReconciliationResult, AppError> {
     DocsReconciliationService::new(database).acknowledge_context(project_id)
+}
+
+pub fn list_attachments(
+    database: &AppDatabase,
+    project_id: &str,
+) -> Result<Vec<AttachmentSummary>, AppError> {
+    DocsAttachmentsService::new(database).list(project_id)
+}
+
+pub fn import_attachment(
+    database: &AppDatabase,
+    project_id: &str,
+    source_path: &str,
+    display_name: Option<&str>,
+) -> Result<AttachmentImportResult, AppError> {
+    DocsAttachmentsService::new(database).import_private(project_id, source_path, display_name)
+}
+
+pub fn register_shared_attachment(
+    database: &AppDatabase,
+    project_id: &str,
+    relative_path: &str,
+) -> Result<AttachmentSummary, AppError> {
+    DocsAttachmentsService::new(database).register_shared(project_id, relative_path)
+}
+
+pub fn add_attachment_reference(
+    database: &AppDatabase,
+    project_id: &str,
+    attachment_id: &str,
+    document_path: &str,
+) -> Result<AttachmentReferenceResult, AppError> {
+    DocsAttachmentsService::new(database).add_reference(project_id, attachment_id, document_path)
+}
+
+pub fn remove_attachment_reference(
+    database: &AppDatabase,
+    project_id: &str,
+    attachment_id: &str,
+    document_path: &str,
+) -> Result<AttachmentReferenceResult, AppError> {
+    DocsAttachmentsService::new(database).remove_reference(project_id, attachment_id, document_path)
+}
+
+pub fn remove_attachment(
+    database: &AppDatabase,
+    project_id: &str,
+    attachment_id: &str,
+) -> Result<AttachmentRemovalResult, AppError> {
+    DocsAttachmentsService::new(database).remove_attachment(project_id, attachment_id)
+}
+
+pub fn export_attachment(
+    database: &AppDatabase,
+    project_id: &str,
+    attachment_id: &str,
+    destination_directory: &str,
+) -> Result<AttachmentExportResult, AppError> {
+    DocsAttachmentsService::new(database).export(project_id, attachment_id, destination_directory)
+}
+
+pub fn read_attachment(
+    database: &AppDatabase,
+    project_id: &str,
+    attachment_id: &str,
+) -> Result<crate::services::docs_attachments::AttachmentContent, AppError> {
+    DocsAttachmentsService::new(database).read(project_id, attachment_id)
 }
 
 #[tauri::command]
@@ -502,4 +573,100 @@ pub fn docs_context_acknowledge(
     database: State<'_, AppDatabase>,
 ) -> Result<DocsReconciliationResult, AppError> {
     acknowledge_context(database.inner(), &project_id.0)
+}
+
+#[tauri::command]
+pub fn docs_attachments_list(
+    project_id: ContentFreeString,
+    database: State<'_, AppDatabase>,
+) -> Result<Vec<AttachmentSummary>, AppError> {
+    list_attachments(database.inner(), &project_id.0)
+}
+
+#[tauri::command]
+pub fn docs_attachment_import(
+    project_id: ContentFreeString,
+    source_path: ContentFreeString,
+    display_name: Option<String>,
+    database: State<'_, AppDatabase>,
+) -> Result<AttachmentImportResult, AppError> {
+    import_attachment(
+        database.inner(),
+        &project_id.0,
+        &source_path.0,
+        display_name.as_deref(),
+    )
+}
+
+#[tauri::command]
+pub fn docs_attachment_shared_register(
+    project_id: ContentFreeString,
+    relative_path: ContentFreeString,
+    database: State<'_, AppDatabase>,
+) -> Result<AttachmentSummary, AppError> {
+    register_shared_attachment(database.inner(), &project_id.0, &relative_path.0)
+}
+
+#[tauri::command]
+pub fn docs_attachment_reference_add(
+    project_id: ContentFreeString,
+    attachment_id: ContentFreeString,
+    document_path: ContentFreeString,
+    database: State<'_, AppDatabase>,
+) -> Result<AttachmentReferenceResult, AppError> {
+    add_attachment_reference(
+        database.inner(),
+        &project_id.0,
+        &attachment_id.0,
+        &document_path.0,
+    )
+}
+
+#[tauri::command]
+pub fn docs_attachment_reference_remove(
+    project_id: ContentFreeString,
+    attachment_id: ContentFreeString,
+    document_path: ContentFreeString,
+    database: State<'_, AppDatabase>,
+) -> Result<AttachmentReferenceResult, AppError> {
+    remove_attachment_reference(
+        database.inner(),
+        &project_id.0,
+        &attachment_id.0,
+        &document_path.0,
+    )
+}
+
+#[tauri::command]
+pub fn docs_attachment_remove(
+    project_id: ContentFreeString,
+    attachment_id: ContentFreeString,
+    database: State<'_, AppDatabase>,
+) -> Result<AttachmentRemovalResult, AppError> {
+    remove_attachment(database.inner(), &project_id.0, &attachment_id.0)
+}
+
+#[tauri::command]
+pub fn docs_attachment_export(
+    project_id: ContentFreeString,
+    attachment_id: ContentFreeString,
+    destination_directory: ContentFreeString,
+    database: State<'_, AppDatabase>,
+) -> Result<AttachmentExportResult, AppError> {
+    export_attachment(
+        database.inner(),
+        &project_id.0,
+        &attachment_id.0,
+        &destination_directory.0,
+    )
+}
+
+#[tauri::command]
+pub fn docs_attachment_read(
+    project_id: ContentFreeString,
+    attachment_id: ContentFreeString,
+    database: State<'_, AppDatabase>,
+) -> Result<tauri::ipc::Response, AppError> {
+    let content = read_attachment(database.inner(), &project_id.0, &attachment_id.0)?;
+    Ok(tauri::ipc::Response::new(content.bytes))
 }

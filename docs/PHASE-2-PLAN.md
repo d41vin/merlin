@@ -8,9 +8,10 @@ contract.
 Date: 2026-11-26
 
 Status update 2026-11-29: P2-M1–P2-M8 are implemented, automatically verified, and pushed; the P2-M8
-feature tip is `752de55`. P2-M9's required versioned attachment envelope is implemented, verified,
-and pushed as `24d2b1c` (D-080); attachment storage and UI remain. Manual Windows 11 acceptance for
-P2-M1–P2-M8 and hosted CI remain pending and are never inferred.
+feature tip is `752de55`. P2-M9 is implemented and automatically verified: the versioned attachment
+envelope was pushed as `24d2b1c` (D-080), and attachment storage, references, shared assets, V11,
+preview, export, and UI are recorded in D-081. Manual Windows 11 acceptance for P2-M1–P2-M9 and hosted
+CI remain pending and are never inferred.
 
 Authoritative requirements:
 
@@ -888,7 +889,7 @@ migration, trash/reconnect services, UI, tests, and documentation.
 
 ### P2-M9 — Attachments and shared/private assets
 
-**Status 2026-11-29:** In progress. The versioned production attachment envelope required by open decision 4 is implemented, automatically verified, and pushed as `24d2b1c` (D-080). Private attachment storage, references, shared `docs/assets/` handling, preview/export UI, and the V11 schema remain to be implemented.
+**Status 2026-11-29:** Implemented and automatically verified under D-069. The versioned attachment envelope was pushed as `24d2b1c` (D-080); V11 and the attachment workflow are recorded in D-081. `attachments`, `attachment_references`, and `attachment_derivatives` store metadata only. Shared assets are registered by reference from `assets/` inside the active Docs root and are never copied or deleted by Merlin. Private imports accept an absolute plain file up to 32 MiB, deduplicate by plaintext SHA-256, and store `MLATTCH1`-encrypted payloads under `project-store/<project-id>/attachments/` with per-payload context binding and DPAPI protection; import, preview, and export fail closed with content-free errors when protection is unavailable. Reference counting protects a payload while any document reference or available attachment row remains. The attachments panel imports, registers, previews (raster images, Markdown, plain text, JSON, CSV, XML up to 8 MiB through a typed binary read and the sanitized renderer), copies the non-secret Markdown reference, exports with an explicit warning through staged and verified atomic publication, and removes only unreferenced attachments. Managed derivatives are encrypted through the same envelope but none are generated yet. Product-owner manual acceptance and hosted CI remain pending and are not inferred.
 
 **Objective and user-visible outcome**
 
@@ -1169,10 +1170,10 @@ These require explicit resolution before the affected milestone:
    narrow `.git` parsing, or a pinned Rust Git crate. A new dependency requires separate approval.
    The chosen mechanism must handle detached HEAD, worktrees, missing `.git`, and unavailable
    repositories without treating uncertainty as a branch match.
-4. **Production attachment envelope.** Resolved by D-080 before the attachment-storage slice: versioned
-   `MLATTCH1` DPAPI-wrapped AES-256-GCM envelopes with context-bound AAD, per-payload keys, no
-   plaintext fallback, and explicit DPAPI/profile recovery limits. Storage and UI integration remain
-   in P2-M9.
+4. **Production attachment envelope.** Resolved by D-080 and implemented with storage in D-081:
+   versioned `MLATTCH1` DPAPI-wrapped AES-256-GCM envelopes with context-bound AAD, per-payload keys,
+   no plaintext fallback, and explicit DPAPI/profile recovery limits. Shared assets, private storage,
+   references, V11, preview, and export are implemented; derivative generation remains deferred.
 5. **Docs file policy.** Resolved by D-072 before P2-M2: `.md` and `.markdown` are previewable,
    `.mdx` is source-only, other regular files are listed but not opened, the per-file read/hash cap
    is 2 MiB, the manifest entry cap is 5,000, the scan depth cap is 32, UTF-8/UTF-8 BOM are

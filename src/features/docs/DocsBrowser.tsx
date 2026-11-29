@@ -32,6 +32,7 @@ import {
 } from "@/docs/model"
 import { createDocsStore, type DocsStore } from "@/docs/store"
 import { DocsConflictResolution } from "@/features/docs/DocsConflictResolution"
+import { DocsAttachmentsPanel } from "@/features/docs/DocsAttachmentsPanel"
 import { DocsRecoveryPanel } from "@/features/docs/DocsRecoveryPanel"
 import { DocsTrashPanel } from "@/features/docs/DocsTrashPanel"
 import { classifyMarkdown, requiresSourceFallback, type MarkdownFeature } from "@/markdown/fixtures"
@@ -1161,6 +1162,16 @@ function NativeDocsBrowser({
           </section>
         </div>
       )}
+
+      <DocsAttachmentsPanel
+        projectId={projectId}
+        documentPath={activeDocument?.relativePath ?? selectedPath}
+        store={store}
+        onAnnounce={(message, kind) => {
+          setAnnouncementKind(kind)
+          setAnnouncement(message)
+        }}
+      />
     </section>
   )
 }

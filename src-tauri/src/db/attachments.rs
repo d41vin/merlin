@@ -1,0 +1,366 @@
+use rusqlite::{params, OptionalExtension, Row};
+
+use crate::db::AppDatabase;
+use crate::error::AppError;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct AttachmentRecord {
+    pub(crate) id: String,
+    pub(crate) project_id: String,
+    pub(crate) classification: String,
+    pub(crate) display_name: String,
+    pub(crate) storage_reference: String,
+    pub(crate) content_hash: String,
+    pub(crate) size_bytes: i64,
+    pub(crate) media_type: String,
+    pub(crate) encryption_format: Option<String>,
+    pub(crate) encryption_context: Option<String>,
+    pub(crate) status: String,
+    pub(crate) created_at: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct AttachmentDerivativeRecord {
+    pub(crate) id: String,
+    pub(crate) project_id: String,
+    pub(crate) attachment_id: String,
+    pub(crate) derivative_kind: String,
+    pub(crate) storage_reference: String,
+    pub(crate) content_hash: String,
+    pub(crate) size_bytes: i64,
+    pub(crate) media_type: String,
+    pub(crate) encryption_context: String,
+    pub(crate) created_at: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct AttachmentReferenceRecord {
+    pub(crate) attachment_id: String,
+    pub(crate) document_path: String,
+}
+
+pub(crate) struct DocsAttachmentsRepository<'a> {
+    database: &'a AppDatabase,
+}
+
+impl<'a> DocsAttachmentsRepository<'a> {
+    pub(crate) fn new(database: &'a AppDatabase) -> Self {
+        Self { database }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn insert(
+        &self,
+        id: &str,
+        project_id: &str,
+        classification: &str,
+        display_name: &str,
+        storage_reference: &str,
+        content_hash: &str,
+        size_bytes: i64,
+        media_type: &str,
+        encryption_format: Option<&str>,
+        encryption_context: Option<&str>,
+        created_at: &str,
+    ) -> Result<(), AppError> {
+        let connection = self.database.lock()?;
+        connection.execute(
+            "INSERT INTO attachments (\
+                id, project_id, classification, display_name, storage_reference, content_hash, \
+                size_bytes, media_type, encryption_format, encryption_context, status, created_at\
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 'available', ?11)",
+            params![
+                id,
+                project_id,
+                classification,
+                display_name,
+                storage_reference,
+                content_hash,
+                size_bytes,
+                media_type,
+                encryption_format,
+                encryption_context,
+                created_at,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub(crate) fn get(
+        &self,
+        project_id: &str,
+        id: &str,
+    ) -> Result<Option<AttachmentRecord>, AppError> {
+        let connection = self.database.lock()?;
+        Ok(connection
+            .query_row(
+                &format!(
+                    "SELECT {ATTACHMENT_COLUMNS} FROM attachments WHERE project_id = ?1 AND id = ?2"
+                ),
+                params![project_id, id],
+                attachment_from_row,
+            )
+            .optional()?)
+    }
+
+    pub(crate) fn list(&self, project_id: &str) -> Result<Vec<AttachmentRecord>, AppError> {
+        let connection = self.database.lock()?;
+        let mut statement = connection.prepare(&format!(
+            "SELECT {ATTACHMENT_COLUMNS} FROM attachments WHERE project_id = ?1 \
+             ORDER BY created_at DESC, display_name COLLATE NOCASE"
+        ))?;
+        let rows = statement.query_map(params![project_id], attachment_from_row)?;
+        let mut attachments = Vec::new();
+        for attachment in rows {
+            attachments.push(attachment?);
+        }
+        Ok(attachments)
+    }
+
+    pub(crate) fn list_references(
+        &self,
+        project_id: &str,
+        attachment_id: &str,
+    ) -> Result<Vec<AttachmentReferenceRecord>, AppError> {
+        let connection = self.database.lock()?;
+        let mut statement = connection.prepare(
+            "SELECT attachment_id, document_path FROM attachment_references \
+             WHERE project_id = ?1 AND attachment_id = ?2 ORDER BY document_path COLLATE NOCASE",
+        )?;
+        let rows = statement.query_map(params![project_id, attachment_id], |row| {
+            Ok(AttachmentReferenceRecord {
+                attachment_id: row.get(0)?,
+                document_path: row.get(1)?,
+            })
+        })?;
+        let mut references = Vec::new();
+        for reference in rows {
+            references.push(reference?);
+        }
+        Ok(references)
+    }
+
+    pub(crate) fn insert_reference(
+        &self,
+        id: &str,
+        project_id: &str,
+        attachment_id: &str,
+        document_path: &str,
+        created_at: &str,
+    ) -> Result<bool, AppError> {
+        let connection = self.database.lock()?;
+        let affected = connection.execute(
+            "INSERT OR IGNORE INTO attachment_references (\
+                id, project_id, attachment_id, document_path, created_at\
+             ) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![id, project_id, attachment_id, document_path, created_at],
+        )?;
+        Ok(affected == 1)
+    }
+
+    pub(crate) fn delete_reference(
+        &self,
+        project_id: &str,
+        attachment_id: &str,
+        document_path: &str,
+    ) -> Result<bool, AppError> {
+        let connection = self.database.lock()?;
+        let affected = connection.execute(
+            "DELETE FROM attachment_references \
+             WHERE project_id = ?1 AND attachment_id = ?2 AND document_path = ?3",
+            params![project_id, attachment_id, document_path],
+        )?;
+        Ok(affected == 1)
+    }
+
+    pub(crate) fn find_shared(
+        &self,
+        project_id: &str,
+        storage_reference: &str,
+    ) -> Result<Option<AttachmentRecord>, AppError> {
+        let connection = self.database.lock()?;
+        Ok(connection
+            .query_row(
+                &format!(
+                    "SELECT {ATTACHMENT_COLUMNS} FROM attachments \
+                     WHERE project_id = ?1 AND classification = 'shared' \
+                       AND storage_reference = ?2 AND status = 'available'"
+                ),
+                params![project_id, storage_reference],
+                attachment_from_row,
+            )
+            .optional()?)
+    }
+
+    pub(crate) fn find_available_private_by_hash(
+        &self,
+        project_id: &str,
+        content_hash: &str,
+    ) -> Result<Option<AttachmentRecord>, AppError> {
+        let connection = self.database.lock()?;
+        Ok(connection
+            .query_row(
+                &format!(
+                    "SELECT {ATTACHMENT_COLUMNS} FROM attachments \
+                     WHERE project_id = ?1 AND classification = 'private' AND status = 'available' \
+                       AND content_hash = ?2 ORDER BY created_at LIMIT 1"
+                ),
+                params![project_id, content_hash],
+                attachment_from_row,
+            )
+            .optional()?)
+    }
+
+    pub(crate) fn update_shared_metadata(
+        &self,
+        id: &str,
+        content_hash: &str,
+        size_bytes: i64,
+        media_type: &str,
+    ) -> Result<(), AppError> {
+        let connection = self.database.lock()?;
+        connection.execute(
+            "UPDATE attachments SET content_hash = ?2, size_bytes = ?3, media_type = ?4 \
+             WHERE id = ?1 AND status = 'available'",
+            params![id, content_hash, size_bytes, media_type],
+        )?;
+        Ok(())
+    }
+
+    pub(crate) fn mark_removed(&self, id: &str, removed_at: &str) -> Result<(), AppError> {
+        let connection = self.database.lock()?;
+        connection.execute(
+            "UPDATE attachments SET status = 'removed', removed_at = ?2 \
+             WHERE id = ?1 AND status = 'available'",
+            params![id, removed_at],
+        )?;
+        Ok(())
+    }
+
+    pub(crate) fn count_available_by_storage_reference(
+        &self,
+        project_id: &str,
+        storage_reference: &str,
+    ) -> Result<i64, AppError> {
+        let connection = self.database.lock()?;
+        Ok(connection.query_row(
+            "SELECT count(*) FROM attachments \
+             WHERE project_id = ?1 AND storage_reference = ?2 AND status = 'available'",
+            params![project_id, storage_reference],
+            |row| row.get(0),
+        )?)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn insert_derivative(
+        &self,
+        id: &str,
+        project_id: &str,
+        attachment_id: &str,
+        derivative_kind: &str,
+        storage_reference: &str,
+        content_hash: &str,
+        size_bytes: i64,
+        media_type: &str,
+        encryption_context: &str,
+        created_at: &str,
+    ) -> Result<(), AppError> {
+        let connection = self.database.lock()?;
+        connection.execute(
+            "INSERT INTO attachment_derivatives (\
+                id, project_id, attachment_id, derivative_kind, storage_reference, content_hash, \
+                size_bytes, media_type, encryption_format, encryption_context, created_at\
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'mlattch1', ?9, ?10)",
+            params![
+                id,
+                project_id,
+                attachment_id,
+                derivative_kind,
+                storage_reference,
+                content_hash,
+                size_bytes,
+                media_type,
+                encryption_context,
+                created_at,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub(crate) fn list_derivatives(
+        &self,
+        project_id: &str,
+        attachment_id: &str,
+    ) -> Result<Vec<AttachmentDerivativeRecord>, AppError> {
+        let connection = self.database.lock()?;
+        let mut statement = connection.prepare(
+            "SELECT id, project_id, attachment_id, derivative_kind, storage_reference, \
+                    content_hash, size_bytes, media_type, encryption_context, created_at \
+             FROM attachment_derivatives \
+             WHERE project_id = ?1 AND attachment_id = ?2 \
+             ORDER BY derivative_kind, created_at",
+        )?;
+        let rows = statement.query_map(params![project_id, attachment_id], derivative_from_row)?;
+        let mut derivatives = Vec::new();
+        for derivative in rows {
+            derivatives.push(derivative?);
+        }
+        Ok(derivatives)
+    }
+
+    pub(crate) fn delete_derivatives_for_payload(
+        &self,
+        project_id: &str,
+        storage_reference: &str,
+    ) -> Result<Vec<String>, AppError> {
+        let connection = self.database.lock()?;
+        let mut statement = connection.prepare(
+            "DELETE FROM attachment_derivatives \
+             WHERE project_id = ?1 AND attachment_id IN (\
+                 SELECT id FROM attachments \
+                 WHERE project_id = ?1 AND storage_reference = ?2 AND status = 'removed'\
+             ) RETURNING storage_reference",
+        )?;
+        let rows = statement.query_map(params![project_id, storage_reference], |row| row.get(0))?;
+        let mut removed = Vec::new();
+        for path in rows {
+            removed.push(path?);
+        }
+        Ok(removed)
+    }
+}
+
+const ATTACHMENT_COLUMNS: &str = "id, project_id, classification, display_name, storage_reference, \
+    content_hash, size_bytes, media_type, encryption_format, encryption_context, status, created_at";
+
+fn attachment_from_row(row: &Row<'_>) -> rusqlite::Result<AttachmentRecord> {
+    Ok(AttachmentRecord {
+        id: row.get(0)?,
+        project_id: row.get(1)?,
+        classification: row.get(2)?,
+        display_name: row.get(3)?,
+        storage_reference: row.get(4)?,
+        content_hash: row.get(5)?,
+        size_bytes: row.get(6)?,
+        media_type: row.get(7)?,
+        encryption_format: row.get(8)?,
+        encryption_context: row.get(9)?,
+        status: row.get(10)?,
+        created_at: row.get(11)?,
+    })
+}
+
+fn derivative_from_row(row: &Row<'_>) -> rusqlite::Result<AttachmentDerivativeRecord> {
+    Ok(AttachmentDerivativeRecord {
+        id: row.get(0)?,
+        project_id: row.get(1)?,
+        attachment_id: row.get(2)?,
+        derivative_kind: row.get(3)?,
+        storage_reference: row.get(4)?,
+        content_hash: row.get(5)?,
+        size_bytes: row.get(6)?,
+        media_type: row.get(7)?,
+        encryption_context: row.get(8)?,
+        created_at: row.get(9)?,
+    })
+}
