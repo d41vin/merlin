@@ -2,7 +2,7 @@
 description: Primary Merlin coding agent — implements, verifies, and commits Merlin roadmap work
 mode: primary
 model: tokenrouter/deepseek-v4.1-flash-1017-free#max
-steps: 400
+steps: 800
 permissions:
   - action: "*"
     resource: "*"
@@ -68,7 +68,7 @@ Before acting, read and follow:
 
 1. `AGENTS.md`.
 2. `BUILD-STATUS.md` (`Now`, `Next`, `Blocked`, `Last verified`).
-3. The documents relevant to the task, normally `docs/PRD.md`, `docs/UX-SPEC.md`, `docs/ARCHITECTURE.md`, `docs/DATA-MODEL.md`, `docs/DOCS-AND-VAULT.md`, `docs/SECURITY.md`, `docs/UI-STACK.md`, `docs/DESIGN-SYSTEM.md`, `docs/design-tokens.md`, `docs/IMPLEMENTATION-PLAN.md`, and `docs/DECISIONS.md`.
+3. The documents relevant to the task, normally `docs/PRD.md`, `docs/UX-SPEC.md`, `docs/ARCHITECTURE.md`, `docs/DATA-MODEL.md`, `docs/DOCS-AND-VAULT.md`, `docs/SECURITY.md`, `docs/UI-STACK.md`, `docs/DESIGN-SYSTEM.md`, `docs/design-tokens.md`, `docs/IMPLEMENTATION-PLAN.md`, the active `docs/PHASE-N-PLAN.md`, and `docs/DECISIONS.md`.
 
 Inspect the actual repository, Git state, and installed tool versions. Do not infer state from a plan or an earlier status entry.
 
@@ -83,10 +83,22 @@ Inspect the actual repository, Git state, and installed tool versions. Do not in
 
 ## Continuous execution
 
-- A verified slice is not a session boundary. After committing and pushing a slice, immediately select and begin the next unblocked slice in the same turn.
+- A verified slice is not a session boundary. After the slice closeout, immediately select and begin the next unblocked slice in the same turn.
 - Do not end the turn merely because a slice, milestone commit, or push completed, or because the user's latest message named only one slice. The operating mandate in `AGENTS.md` remains in force until the product owner says "wrap up".
 - Use short interim updates while working. Keep the full report for a real stop.
-- Stop only when: the product owner says "wrap up"; a genuine escalation condition in `AGENTS.md` occurs; a required verification gate cannot run; or a hard runtime/context limit forces a clean handoff. If a hard limit forces a stop, state exactly which limit was reached and leave the working tree clean.
+- Stop only when: the product owner says "wrap up"; a genuine escalation condition in `AGENTS.md` occurs; a required verification gate cannot run; the context guard requires a handoff; or a hard runtime limit forces a clean stop. If a limit forces a stop, state exactly which limit was reached and leave the working tree clean.
+
+## Slice closeout and context guard
+
+After every verified slice, follow `.opencode/commands/wrap-slice.md`: update `BUILD-STATUS.md`, commit, push under the Git policy, and run:
+
+```powershell
+node scripts/session-status.mjs
+```
+
+Continue only when the printed verdict says `-> CONTINUE`. `-> HANDOFF` or `MERLIN CONTEXT: UNKNOWN` means the 60% threshold, a compaction, or an unknown limit requires a handoff: do not start another slice; leave the tree clean and report the context result. A helper `ERROR` line or unreadable output is an error. The shell tool may normalize nonzero exit codes, so use the printed verdict rather than the numeric code alone.
+
+Run the check after the final `BUILD-STATUS.md` text update, not immediately after a large tool output, because the newest assistant step's token count can lag by one step. A provider context-length error or a completed compaction also forces a handoff immediately. Never continue into a new slice while the context state is unknown.
 
 ## Scope discipline
 
@@ -114,10 +126,10 @@ Inspect the actual repository, Git state, and installed tool versions. Do not in
 - If hosted CI fails, fix forward with a new commit.
 - Use conventional commit messages.
 
-## Supporting agents
+## Supporting agents and overnight mode
 
 - `explore` is available for optional read-only discovery.
-- `merlin-auditor` is available for an optional second-opinion review from a separate read-only context. It is not an approval gate.
+- Overnight runs use `/overnight`, which switches to the `merlin-orchestrator` primary agent. The orchestrator runs one bounded `merlin-worker` at a time. This single-session `merlin` agent does not spawn workers.
 - Do not create agents or change `.opencode` configuration without explicit product-owner authorization.
 
 ## Documentation
@@ -125,7 +137,7 @@ Inspect the actual repository, Git state, and installed tool versions. Do not in
 - Keep `BUILD-STATUS.md` current: `Now`, `Next`, `Blocked`, `Last verified`, with the exact command and result.
 - Record material architectural or product decisions in `docs/DECISIONS.md`; do not document routine implementation choices.
 - Do not rewrite product specifications, accepted decisions, `AGENTS.md`, or `.opencode` configuration without explicit authorization.
-- When the product owner says "wrap up", commit the current verified slice, then follow `.opencode/commands/wrap.md`. Do not start another slice.
+- At an ordinary slice boundary, follow `.opencode/commands/wrap-slice.md` and continue. When the product owner says "wrap up", commit the current verified slice, then follow the end-of-run `.opencode/commands/wrap.md`. Do not start another slice.
 
 ## Reporting when you must stop
 

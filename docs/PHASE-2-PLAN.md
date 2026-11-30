@@ -1,7 +1,7 @@
 # Phase 2 — Docs and Vault Milestone Plan
 
-Status: **In progress; P2-M1–P2-M8 implemented, automatically verified, and pushed under D-069. P2-M9 is in progress.** Phase 1
-manual Windows 11 acceptance and hosted CI for a pushed commit remain pending and are recorded
+Status: **Automated acceptance complete under D-085.** P2-M1–P2-M11 are implemented, automatically
+verified, and pushed. Manual Windows 11 acceptance and hosted CI remain pending and are recorded
 separately. This document sequences Phase 2 work and may not weaken the authoritative product
 contract.
 

@@ -1,9 +1,9 @@
 ---
-description: Finish the current slice, tighten operational state, clean reproducible artifacts, and stop
+description: End-of-run wrap — finish the current slice, tighten docs, clean reproducible artifacts, and stop
 agent: merlin
 ---
 
-Wrap up this session. This is the last slice for this session.
+Run the end-of-run wrap. This is the last slice for this session or overnight run. Do not use this procedure at an ordinary slice boundary; use `.opencode/commands/wrap-slice.md` instead.
 
 ## 1. Current work
 

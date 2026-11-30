@@ -7,18 +7,29 @@ Build Merlin according to the product and engineering contracts in `docs/`. Thes
 Before implementation:
 
 1. Read `README.md`.
-2. Read `docs/PRD.md`, `docs/UX-SPEC.md`, `docs/ARCHITECTURE.md`, `docs/DATA-MODEL.md`, `docs/DOCS-AND-VAULT.md`, `docs/SECURITY.md`, `docs/UI-STACK.md`, `docs/DESIGN-SYSTEM.md`, `docs/design-tokens.md`, and `docs/IMPLEMENTATION-PLAN.md`.
+2. Read `docs/PRD.md`, `docs/UX-SPEC.md`, `docs/ARCHITECTURE.md`, `docs/DATA-MODEL.md`, `docs/DOCS-AND-VAULT.md`, `docs/SECURITY.md`, `docs/UI-STACK.md`, `docs/DESIGN-SYSTEM.md`, `docs/design-tokens.md`, `docs/IMPLEMENTATION-PLAN.md`, the active `docs/PHASE-N-PLAN.md`, and `docs/DECISIONS.md`.
 3. Inspect the actual repository and installed package versions.
 4. Report conflicts, missing decisions, and technical risks before changing architecture.
 
 ## How work happens
 
-- One primary coding agent (`merlin`) implements, verifies, and commits. It is the default agent.
+- The single-session mode uses the primary `merlin` agent to implement, verify, and commit. It is the default agent.
+- The overnight mode uses `/overnight`, which switches to `merlin-orchestrator`. The supervisor selects slices and runs exactly one bounded `merlin-worker` subagent at a time. Workers implement, verify, commit, push their assigned slice, and hand off.
 - The product owner defines the outcome and accepts each milestone. Acceptance is never inferred from code existing.
-- `explore` and `merlin-auditor` are optional read-only support. They are not approval stages.
-- Local commits are allowed at verified slice boundaries. Pushing requires explicit product-owner authorization.
+- `explore` is optional read-only support. It is not an approval stage.
+- Local commits and pushes at verified slice boundaries are authorized under `## Commits and pushes`. Tags, releases, package publication, and history rewriting are not.
 - Every claim that a command passed must include the exact command, exit code, and relevant result in the same report.
 - Keep `BUILD-STATUS.md` current using `Now`, `Next`, `Blocked`, and `Last verified`.
+
+## Session modes and context handoff
+
+- `/merlin` runs one continuous session. After every verified slice it performs the slice closeout in `.opencode/commands/wrap-slice.md`.
+- `/overnight` runs the supervisor. Its worker prompt contains exactly one slice, and the supervisor never runs two workers at once.
+- Run `node scripts/session-status.mjs` directly (it does not need `scripts/native.ps1`) after each slice closeout and after each worker handoff. Read the printed verdict: `-> CONTINUE` means continue. `-> HANDOFF` or `MERLIN CONTEXT: UNKNOWN` means the 60% threshold, a compaction, or an unknown limit requires a handoff. A helper `ERROR` line or unreadable output is an error. The shell tool may normalize nonzero exit codes, so do not rely on the numeric exit code alone.
+- A provider context-length error or a completed compaction forces an immediate handoff. Never continue into a new slice with an unknown context state.
+- The supervisor must stay context-lean. If it reaches 60%, it writes `C:\Users\Win8.1\AppData\Local\Temp\opencode\merlin-overnight-handoff.md` and stops instead of degrading.
+- A worker handoff must start with `MERLIN_STATUS: DONE`, `BLOCKED`, `NEEDS_INPUT`, or `ERROR`. The supervisor stops on a missing, ambiguous, or contradictory status.
+- The end-of-run wrap is `.opencode/commands/wrap.md`. Do not run it at an ordinary slice boundary.
 
 ## Non-negotiable engineering rules
 
@@ -284,7 +295,9 @@ The product owner's role is to establish product direction, resolve genuine esca
 
 ## Session wrap-up
 
-When the product owner says "wrap up", treat the current slice as the last one: finish and verify it, commit it, then follow `.opencode/commands/wrap.md` and stop. Do not start another slice.
+At an ordinary slice boundary, follow `.opencode/commands/wrap-slice.md` and continue with the next slice.
+
+When the product owner says "wrap up", treat the current slice as the last one: finish and verify it, commit it, then follow the end-of-run `.opencode/commands/wrap.md` and stop. Do not start another slice.
 
 ## Build artifact and storage management
 
