@@ -2,6 +2,8 @@ import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vitest"
 
+import type { PanelLayout } from "@/layout/model"
+import type { LayoutStore } from "@/layout/store"
 import { PROJECTS_UNAVAILABLE_DESCRIPTION } from "@/projects/copy"
 import type { ProjectSummary } from "@/projects/model"
 import type { ProjectStore } from "@/projects/store"
@@ -157,6 +159,13 @@ function createFakeStore(initial: ProjectSummary[]) {
     skipDocsRoot: vi.fn(async (projectId) => find(projectId)),
   }
   return { store, projects }
+}
+
+function fakeLayoutStore(initial: PanelLayout | null = null) {
+  const load = vi.fn(async () => initial)
+  const save = vi.fn(async () => {})
+  const store: LayoutStore = { kind: "sqlite", load, save }
+  return { store, load, save }
 }
 
 describe("projects page", () => {
@@ -528,4 +537,87 @@ describe("projects page", () => {
       await within(detail).findByText("ChatGPT project URL must be a valid HTTPS URL."),
     ).toBeInTheDocument()
   })
+
+  it("opens the four-panel workbench and keeps project registration reachable", async () => {
+    const user = userEvent.setup()
+    const { store } = createFakeStore([project({ name: "Apollo" })])
+    const layout = fakeLayoutStore()
+    render(<ProjectsPage store={store} layoutStore={layout.store} />)
+
+    const workbench = await screen.findByTestId("project-workbench")
+    expect(await screen.findByRole("table", { name: "Projects" })).toBeInTheDocument()
+
+    const panels = within(workbench).getByRole("group", { name: "Apollo workbench panels" })
+    expect(
+      within(panels)
+        .getAllByRole("region")
+        .map((panel) => panel.getAttribute("aria-label")),
+    ).toEqual(["Docs", "Todos", "Activity", "Resources"])
+    expect(within(workbench).getByRole("heading", { name: "Apollo" })).toBeInTheDocument()
+    expect(within(workbench).getByText("Status: Planned")).toBeInTheDocument()
+    expect(within(workbench).getByTestId("workbench-repository-state")).toHaveTextContent(
+      "No repository connected",
+    )
+
+    const details = screen.getByRole("region", { name: "Project registration" })
+    expect(within(details).getByRole("textbox", { name: "Project name" })).toHaveValue("Apollo")
+
+    const toggle = within(workbench).getByRole("button", { name: "Project details" })
+    expect(toggle).toHaveAttribute("aria-expanded", "true")
+    await user.click(toggle)
+    expect(screen.queryByRole("region", { name: "Project registration" })).toBeNull()
+    expect(toggle).toHaveAttribute("aria-expanded", "false")
+    await user.click(toggle)
+    expect(await screen.findByRole("region", { name: "Project registration" })).toBeInTheDocument()
+    expect(layout.load).toHaveBeenCalledTimes(1)
+  }, 30_000)
+
+  it("keeps the global panel layout across project switches", async () => {
+    const user = userEvent.setup()
+    const { store } = createFakeStore([
+      project({ id: "11111111-1111-4111-8111-111111111111", name: "Apollo" }),
+      project({ id: "22222222-2222-4222-8222-222222222222", name: "Beta" }),
+    ])
+    const layout = fakeLayoutStore()
+    render(<ProjectsPage store={store} layoutStore={layout.store} />)
+
+    const workbench = await screen.findByTestId("project-workbench")
+    const panels = within(workbench).getByRole("group", { name: "Apollo workbench panels" })
+    const firstHandle = within(panels).getAllByRole("separator")[0]!
+    expect(firstHandle).toHaveAttribute("aria-valuenow", "35")
+    firstHandle.focus()
+    await user.keyboard("{ArrowRight}")
+    await waitFor(() => expect(layout.save).toHaveBeenCalled())
+    await waitFor(() => expect(firstHandle.getAttribute("aria-valuenow")).not.toBe("35"))
+    const resized = firstHandle.getAttribute("aria-valuenow")
+
+    await user.click(screen.getByRole("row", { name: /Beta/ }))
+    expect(await within(workbench).findByRole("heading", { name: "Beta" })).toBeInTheDocument()
+    expect(layout.load).toHaveBeenCalledTimes(1)
+    expect(firstHandle.getAttribute("aria-valuenow")).toBe(resized)
+    expect(within(workbench).queryByRole("button", { name: "Restore Docs" })).toBeNull()
+  }, 30_000)
+
+  it("opens the existing Docs surface in project details from the Docs panel", async () => {
+    const user = userEvent.setup()
+    const { store } = createFakeStore([project({ name: "Apollo" })])
+    const layout = fakeLayoutStore()
+    render(<ProjectsPage store={store} layoutStore={layout.store} />)
+
+    const workbench = await screen.findByTestId("project-workbench")
+    await user.click(within(workbench).getByRole("button", { name: "Project details" }))
+    expect(screen.queryByRole("region", { name: "Project registration" })).toBeNull()
+
+    await user.click(
+      within(workbench).getByRole("button", { name: "Open Docs in project details" }),
+    )
+    const details = await screen.findByRole("region", { name: "Project registration" })
+    expect(details).toHaveFocus()
+    expect(within(details).getByRole("region", { name: "Docs browser" })).toBeInTheDocument()
+    expect(
+      within(details).getByText(
+        "Select a document to preview it, then choose Edit. Merlin saves to the active copy and shows when the other copy is pending reconciliation.",
+      ),
+    ).toBeInTheDocument()
+  }, 30_000)
 })

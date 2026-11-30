@@ -299,7 +299,7 @@ test("real WebView2 interactions and SQLite persistence survive a native process
     await session.page.getByRole("button", { name: "Reset panel layout" }).click()
     await expect
       .poll(async () => (await layout(session!.page)).panels.map((panel) => panel.size))
-      .toEqual([25, 25, 25, 25])
+      .toEqual([35, 35, 15, 15])
     await expect(session.page.getByTestId("layout-status")).toHaveText("Layout saved to SQLite")
     expect(await session.page.evaluate(() => window.localStorage.length)).toBe(0)
 

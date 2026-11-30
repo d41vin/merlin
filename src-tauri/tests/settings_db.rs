@@ -56,6 +56,38 @@ fn valid_layout() -> PanelLayout {
     }
 }
 
+fn workbench_default_layout() -> PanelLayout {
+    PanelLayout {
+        version: 1,
+        panels: vec![
+            PanelState {
+                id: "docs".to_owned(),
+                size: 35.0,
+                restore_size: 35.0,
+                collapsed: false,
+            },
+            PanelState {
+                id: "todos".to_owned(),
+                size: 35.0,
+                restore_size: 35.0,
+                collapsed: false,
+            },
+            PanelState {
+                id: "activity".to_owned(),
+                size: 15.0,
+                restore_size: 15.0,
+                collapsed: false,
+            },
+            PanelState {
+                id: "resources".to_owned(),
+                size: 15.0,
+                restore_size: 15.0,
+                collapsed: false,
+            },
+        ],
+    }
+}
+
 #[test]
 fn v1_database_upgrades_through_current_migrations_without_changing_existing_data() {
     let directory = tempfile::tempdir().expect("temporary data directory");
@@ -492,6 +524,146 @@ fn actual_database_failures_are_not_converted_to_preference_defaults() {
     let error = load_application_settings(&database).expect_err("missing table must fail");
     assert_eq!(error.code, AppErrorCode::Database);
     assert_eq!(error.message, "SQLite operation failed");
+}
+
+#[test]
+fn malformed_layout_does_not_block_unrelated_settings_reads_or_writes() {
+    let directory = tempfile::tempdir().expect("temporary data directory");
+    let database = AppDatabase::open_in_data_dir(directory.path()).expect("open database");
+    store_application_density(&database, "compact").expect("seed density");
+
+    let connection = Connection::open(database.file_path()).expect("open raw settings");
+    connection
+        .execute(
+            "INSERT INTO settings (key, value_json, updated_at) VALUES (?1, ?2, ?3) \
+             ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, \
+             updated_at = excluded.updated_at",
+            params![
+                LAYOUT_KEY,
+                "{malformed-layout-canary",
+                "2026-02-03T04:05:06Z"
+            ],
+        )
+        .expect("inject malformed layout");
+    drop(connection);
+
+    let current =
+        load_application_settings(&database).expect("settings read must not depend on the layout");
+    assert_eq!(current.density, Density::Compact);
+    assert_eq!(current.theme_slug, ThemeSlug::MerlinDark);
+
+    let themed = store_application_theme(&database, "merlin-dark").expect("theme write");
+    assert_eq!(themed.theme_slug, ThemeSlug::MerlinDark);
+    store_application_reduced_motion(&database, true).expect("motion write");
+    store_application_density(&database, "default").expect("density write");
+    let current = load_application_settings(&database).expect("settings after unrelated writes");
+    assert_eq!(current.density, Density::Default);
+    assert!(current.force_reduced_motion);
+
+    let error = load_persisted_layout(&database).expect_err("malformed layout must fail closed");
+    assert_eq!(error.code, AppErrorCode::Database);
+    assert_eq!(error.message, "stored JSON is invalid");
+    let serialized = serde_json::to_string(&error).expect("serialize command error");
+    assert_eq!(
+        serialized,
+        r#"{"code":"database","message":"stored JSON is invalid"}"#
+    );
+    assert!(!serialized.contains("malformed-layout-canary"));
+
+    let connection = Connection::open(database.file_path()).expect("inspect layout row");
+    let stored: String = connection
+        .query_row(
+            "SELECT value_json FROM settings WHERE key = ?1",
+            params![LAYOUT_KEY],
+            |row| row.get(0),
+        )
+        .expect("read malformed layout row");
+    assert_eq!(stored, "{malformed-layout-canary");
+}
+
+#[test]
+fn layout_save_repairs_only_the_layout_key_after_malformed_value() {
+    let directory = tempfile::tempdir().expect("temporary data directory");
+    let database = AppDatabase::open_in_data_dir(directory.path()).expect("open database");
+    store_application_density(&database, "compact").expect("seed density");
+    store_application_theme(&database, "merlin-dark").expect("seed theme");
+    store_application_reduced_motion(&database, true).expect("seed motion");
+
+    let connection = Connection::open(database.file_path()).expect("open raw settings");
+    let setting_keys = [
+        "app.theme_slug.v1",
+        "app.density.v1",
+        "app.accessibility.force_reduced_motion.v1",
+    ];
+    let mut before = Vec::new();
+    for key in setting_keys {
+        let row: (String, String) = connection
+            .query_row(
+                "SELECT value_json, updated_at FROM settings WHERE key = ?1",
+                params![key],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .expect("read seeded setting");
+        before.push((key.to_owned(), row.0, row.1));
+    }
+    connection
+        .execute(
+            "INSERT INTO settings (key, value_json, updated_at) VALUES (?1, ?2, ?3) \
+             ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, \
+             updated_at = excluded.updated_at",
+            params![
+                LAYOUT_KEY,
+                "{malformed-layout-canary",
+                "2026-02-03T04:05:06Z"
+            ],
+        )
+        .expect("inject malformed layout");
+    let before_count: i64 = connection
+        .query_row("SELECT count(*) FROM settings", [], |row| row.get(0))
+        .expect("count settings after injecting malformed layout");
+    drop(connection);
+
+    store_persisted_layout(&database, workbench_default_layout()).expect("reset repairs layout");
+    assert_eq!(
+        load_persisted_layout(&database).expect("load repaired layout"),
+        Some(workbench_default_layout())
+    );
+
+    let connection = Connection::open(database.file_path()).expect("inspect repaired settings");
+    let after_count: i64 = connection
+        .query_row("SELECT count(*) FROM settings", [], |row| row.get(0))
+        .expect("count settings after repair");
+    assert_eq!(after_count, before_count);
+    for (key, value, updated_at) in before {
+        let after: (String, String) = connection
+            .query_row(
+                "SELECT value_json, updated_at FROM settings WHERE key = ?1",
+                params![key],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .expect("read unrelated setting after repair");
+        assert_eq!(
+            after,
+            (value, updated_at),
+            "unrelated setting {key} changed"
+        );
+    }
+
+    let stored: String = connection
+        .query_row(
+            "SELECT value_json FROM settings WHERE key = ?1",
+            params![LAYOUT_KEY],
+            |row| row.get(0),
+        )
+        .expect("read repaired layout row");
+    assert!(!stored.contains("malformed-layout-canary"));
+    let value: serde_json::Value = serde_json::from_str(&stored).expect("valid repaired JSON");
+    assert_eq!(value["version"], 1);
+    assert_eq!(value["panels"][0]["id"], "docs");
+    assert_eq!(value["panels"][0]["size"], 35.0);
+    assert_eq!(value["panels"][1]["size"], 35.0);
+    assert_eq!(value["panels"][2]["size"], 15.0);
+    assert_eq!(value["panels"][3]["size"], 15.0);
 }
 
 #[test]

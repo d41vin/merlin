@@ -340,6 +340,123 @@
   padding: var(--section-padding);
 }
 
+.merlin-project-workspace-stack {
+  display: grid;
+  gap: var(--section-padding);
+  min-width: 0;
+}
+
+.merlin-project-workspace {
+  display: grid;
+  gap: var(--panel-padding);
+  min-width: 0;
+}
+
+.merlin-project-workbench-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--panel-padding);
+  padding: var(--section-padding);
+  border: var(--border-width) solid var(--border-hairline);
+  border-radius: var(--radius-panel);
+  background: var(--bg-surface-1);
+}
+
+.merlin-project-workbench-heading {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.merlin-project-workbench-heading .merlin-section-title {
+  margin: 0;
+}
+
+.merlin-workbench-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.merlin-workbench-meta [data-state="unavailable"] {
+  color: var(--warning);
+}
+
+.merlin-workbench-actions,
+.merlin-workbench-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--panel-padding);
+}
+
+.merlin-workbench-toolbar {
+  justify-content: space-between;
+}
+
+.merlin-workbench-status {
+  flex: 1 1 280px;
+  margin: 0;
+}
+
+.merlin-workbench-collapsed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--panel-padding);
+  padding: var(--panel-padding);
+  border: var(--border-width) solid var(--warning);
+  border-radius: var(--radius-control);
+  background: var(--bg-surface-2);
+}
+
+.merlin-workbench-collapsed-label {
+  color: var(--warning);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: var(--tracking-metadata);
+  text-transform: uppercase;
+}
+
+.merlin-workbench-panels {
+  height: clamp(320px, 48vh, 520px);
+  overflow: hidden;
+  border: var(--border-width) solid var(--border-hairline);
+  border-radius: var(--radius-panel);
+  background: var(--bg-canvas);
+}
+
+.merlin-workbench-panel {
+  display: grid;
+  align-content: start;
+  gap: var(--panel-padding);
+}
+
+.merlin-workbench-panel-body {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.merlin-workbench-panel-body p {
+  margin: 0;
+}
+
+.merlin-workbench-panel-note {
+  color: var(--text-tertiary);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: var(--tracking-metadata);
+}
+
 .merlin-project-edit,
 .merlin-project-archive {
   display: grid;

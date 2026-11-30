@@ -14,7 +14,26 @@ export interface PanelLayout {
   panels: PanelState[]
 }
 
+export const PANEL_LABELS: Record<PanelId, string> = {
+  docs: "Docs",
+  todos: "Todos",
+  activity: "Activity",
+  resources: "Resources",
+}
+
+export const DEFAULT_PANEL_SIZES = [35, 35, 15, 15] as const
+
 export const DEFAULT_PANEL_LAYOUT: PanelLayout = {
+  version: 1,
+  panels: ORDERED_PANEL_IDS.map((id, index) => ({
+    id,
+    size: DEFAULT_PANEL_SIZES[index],
+    restoreSize: DEFAULT_PANEL_SIZES[index],
+    collapsed: false,
+  })),
+}
+
+export const LEGACY_PROOF_PANEL_LAYOUT: PanelLayout = {
   version: 1,
   panels: ORDERED_PANEL_IDS.map((id) => ({
     id,
@@ -29,6 +48,12 @@ export function cloneLayout(layout: PanelLayout): PanelLayout {
     version: 1,
     panels: layout.panels.map((panel) => ({ ...panel })),
   }
+}
+
+export function isLegacyProofLayout(layout: PanelLayout): boolean {
+  return layout.panels.every(
+    (panel) => panel.size === 25 && panel.restoreSize === 25 && !panel.collapsed,
+  )
 }
 
 export function validatePanelLayout(value: unknown): PanelLayout {
@@ -70,6 +95,38 @@ export function validatePanelLayout(value: unknown): PanelLayout {
     throw new Error("Panel sizes must sum to 100 within 0.01")
   }
   return { version: 1, panels }
+}
+
+export type PanelLayoutLoadSource = "default" | "stored" | "migrated" | "fallback"
+
+export interface ResolvedPanelLayout {
+  layout: PanelLayout
+  source: PanelLayoutLoadSource
+  shouldPersist: boolean
+}
+
+/**
+ * Decides what a workbench should show for a stored value. Malformed values fall
+ * back in memory and are left untouched until an explicit save or reset.
+ */
+export function resolveLoadedLayout(stored: unknown): ResolvedPanelLayout {
+  if (stored === null || stored === undefined) {
+    return { layout: cloneLayout(DEFAULT_PANEL_LAYOUT), source: "default", shouldPersist: false }
+  }
+
+  try {
+    const layout = validatePanelLayout(stored)
+    if (isLegacyProofLayout(layout)) {
+      return {
+        layout: cloneLayout(DEFAULT_PANEL_LAYOUT),
+        source: "migrated",
+        shouldPersist: true,
+      }
+    }
+    return { layout, source: "stored", shouldPersist: false }
+  } catch {
+    return { layout: cloneLayout(DEFAULT_PANEL_LAYOUT), source: "fallback", shouldPersist: false }
+  }
 }
 
 export function fromUiSdkLayout(sizes: number[], previous: PanelLayout): PanelLayout {

@@ -1,100 +1,58 @@
-import {
-  createResizableController,
-  Resizable,
-  ResizableHandle,
-  ResizablePanel,
-} from "@ui-sdk/react/resizable"
-import { Fragment, useEffect, useRef, useState } from "react"
+import { Resizable, ResizableHandle, ResizablePanel } from "@ui-sdk/react/resizable"
+import { Fragment } from "react"
 
 import { Button } from "@/components/ui/button"
-import {
-  cloneLayout,
-  DEFAULT_PANEL_LAYOUT,
-  fromUiSdkLayout,
-  ORDERED_PANEL_IDS,
-  toUiSdkLayout,
-  validatePanelLayout,
-  type PanelLayout,
-} from "@/layout/model"
+import { ORDERED_PANEL_IDS, PANEL_LABELS, toUiSdkLayout, type PanelId } from "@/layout/model"
 import type { LayoutStore } from "@/layout/store"
+import { usePanelLayout, type PanelLayoutState } from "@/layout/usePanelLayout"
 
 interface PanelProofProps {
   store: LayoutStore
 }
 
-const PANEL_LABELS: Record<(typeof ORDERED_PANEL_IDS)[number], string> = {
-  docs: "Docs",
-  todos: "Todos",
-  activity: "Activity",
-  resources: "Resources",
+function proofStatus(layout: PanelLayoutState, store: LayoutStore) {
+  if (!layout.loaded) {
+    return { message: "Loading layout", kind: "pending" as const }
+  }
+  if (layout.loadOutcome === "load-error") {
+    return {
+      message: layout.loadError ?? "Layout load failed",
+      kind: "error" as const,
+    }
+  }
+  if (layout.loadOutcome === "fallback") {
+    return {
+      message: "Saved layout is invalid; using the default layout for this session",
+      kind: "warning" as const,
+    }
+  }
+  if (layout.saveState.status === "error") {
+    return {
+      message: layout.saveState.message ?? "Layout save failed",
+      kind: "error" as const,
+    }
+  }
+  if (layout.loadOutcome === "migrated") {
+    return {
+      message: "Panel layout migrated to the Docs and Todos workbench default",
+      kind: "success" as const,
+    }
+  }
+  if (layout.saveState.status === "saving") {
+    return { message: "Saving layout", kind: "pending" as const }
+  }
+  if (layout.saveState.status === "saved") {
+    return { message: "Layout saved to SQLite", kind: "success" as const }
+  }
+  return {
+    message: store.kind === "sqlite" ? "SQLite layout ready" : "Browser-only interaction proof",
+    kind: "success" as const,
+  }
 }
 
 export function PanelProof({ store }: PanelProofProps) {
-  const [controller] = useState(() => createResizableController())
-  const [layout, setLayout] = useState<PanelLayout>(() => cloneLayout(DEFAULT_PANEL_LAYOUT))
-  const layoutRef = useRef(layout)
-  const saveSequence = useRef(0)
-  const [status, setStatus] = useState("Loading layout")
-  const [statusKind, setStatusKind] = useState<"success" | "error" | "pending">("pending")
-  const [loaded, setLoaded] = useState(false)
-
-  useEffect(() => {
-    let active = true
-    store
-      .load()
-      .then((stored) => {
-        if (!active) return
-        const next = stored ? validatePanelLayout(stored) : cloneLayout(DEFAULT_PANEL_LAYOUT)
-        layoutRef.current = next
-        setLayout(next)
-        setLoaded(true)
-        setStatus(
-          store.kind === "sqlite" ? "SQLite layout ready" : "Browser-only interaction proof",
-        )
-        setStatusKind("success")
-      })
-      .catch((error: unknown) => {
-        if (!active) return
-        setLoaded(true)
-        setStatus(error instanceof Error ? error.message : "Layout load failed")
-        setStatusKind("error")
-      })
-    return () => {
-      active = false
-      saveSequence.current += 1
-    }
-  }, [store])
-
-  function updateLayout(sizes: number[]) {
-    const next = fromUiSdkLayout(sizes, layoutRef.current)
-    layoutRef.current = next
-    setLayout(next)
-    return next
-  }
-
-  async function persistLayout(next: PanelLayout) {
-    const sequence = ++saveSequence.current
-    setStatus("Saving layout")
-    setStatusKind("pending")
-    try {
-      await store.save(next)
-      if (sequence !== saveSequence.current) return
-      setStatus("Layout saved to SQLite")
-      setStatusKind("success")
-    } catch (error) {
-      if (sequence !== saveSequence.current) return
-      setStatus(error instanceof Error ? error.message : "Layout save failed")
-      setStatusKind("error")
-    }
-  }
-
-  function resetLayout() {
-    const next = cloneLayout(DEFAULT_PANEL_LAYOUT)
-    controller.setLayout(toUiSdkLayout(next), { reason: "imperative" })
-    layoutRef.current = next
-    setLayout(next)
-    void persistLayout(next)
-  }
+  const layout = usePanelLayout(store)
+  const status = proofStatus(layout, store)
 
   return (
     <section className="merlin-surface" aria-labelledby="panel-proof-title">
@@ -106,35 +64,34 @@ export function PanelProof({ store }: PanelProofProps) {
         Layout commits use typed Tauri commands; browser localStorage is never configured.
       </p>
       <div className="merlin-toolbar">
-        <Button type="button" variant="outline" onClick={resetLayout} disabled={!loaded}>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={layout.resetLayout}
+          disabled={!layout.loaded}
+        >
           Reset panel layout
         </Button>
       </div>
       <div
         className="merlin-status"
         role="status"
-        data-kind={statusKind}
+        data-kind={status.kind}
         data-testid="layout-status"
       >
-        {status}
+        {status.message}
       </div>
       <div className="merlin-panel-proof" data-testid="panel-proof">
         <Resizable
-          controller={controller}
-          layout={toUiSdkLayout(layout)}
-          onLayoutChange={(sizes) => {
-            updateLayout(sizes)
-          }}
-          onLayoutCommit={(sizes) => {
-            const next = fromUiSdkLayout(sizes, layoutRef.current)
-            layoutRef.current = next
-            void persistLayout(next)
-          }}
+          controller={layout.controller}
+          layout={toUiSdkLayout(layout.layout)}
+          onLayoutChange={layout.onLayoutChange}
+          onLayoutCommit={layout.onLayoutCommit}
           role="group"
           aria-label="Phase 0 panel proof"
         >
-          {ORDERED_PANEL_IDS.map((id, index) => {
-            const panel = layout.panels[index]
+          {ORDERED_PANEL_IDS.map((id: PanelId, index) => {
+            const panel = layout.layout.panels[index]
             if (!panel) throw new Error(`Missing panel state: ${id}`)
             return (
               <Fragment key={id}>
@@ -157,8 +114,8 @@ export function PanelProof({ store }: PanelProofProps) {
                       className="merlin-panel-collapse"
                       aria-label={`${panel.collapsed ? "Restore" : "Collapse"} ${PANEL_LABELS[id]}`}
                       onClick={() => {
-                        if (controller.isCollapsed(id)) controller.expand(id)
-                        else controller.collapse(id)
+                        if (layout.controller.isCollapsed(id)) layout.controller.expand(id)
+                        else layout.controller.collapse(id)
                       }}
                     >
                       {panel.collapsed ? "Restore" : "Collapse"}
@@ -184,7 +141,7 @@ export function PanelProof({ store }: PanelProofProps) {
         </Resizable>
       </div>
       <output className="merlin-result" data-testid="layout-json" aria-label="Current layout">
-        {JSON.stringify(layout)}
+        {JSON.stringify(layout.layout)}
       </output>
     </section>
   )

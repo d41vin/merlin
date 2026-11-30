@@ -29,13 +29,16 @@ import {
 } from "@/projects/list"
 import { createProjectStore, type ProjectStore } from "@/projects/store"
 import { createDocsStore, type DocsStore } from "@/docs/store"
+import { createLayoutStore, type LayoutStore } from "@/layout/store"
+import { ProjectWorkbench } from "@/features/projects/ProjectWorkbench"
 
 type DocsDialog = "confirm" | "create" | "choose" | null
 
 export function ProjectsPage({
   store,
   docsStore,
-}: { store?: ProjectStore; docsStore?: DocsStore } = {}) {
+  layoutStore,
+}: { store?: ProjectStore; docsStore?: DocsStore; layoutStore?: LayoutStore } = {}) {
   const [projectStore] = useState(() => store ?? createProjectStore())
   if (projectStore.kind === "browser-unavailable") {
     return (
@@ -45,11 +48,20 @@ export function ProjectsPage({
       </div>
     )
   }
-  return <NativeProjectsPage store={projectStore} docsStore={docsStore} />
+  return <NativeProjectsPage store={projectStore} docsStore={docsStore} layoutStore={layoutStore} />
 }
 
-function NativeProjectsPage({ store, docsStore }: { store: ProjectStore; docsStore?: DocsStore }) {
+function NativeProjectsPage({
+  store,
+  docsStore,
+  layoutStore: providedLayoutStore,
+}: {
+  store: ProjectStore
+  docsStore?: DocsStore
+  layoutStore?: LayoutStore
+}) {
   const [docs] = useState(() => docsStore ?? createDocsStore())
+  const [layoutStore] = useState(() => providedLayoutStore ?? createLayoutStore())
   const [projects, setProjects] = useState<ProjectSummary[] | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [query, setQuery] = useState("")
@@ -89,6 +101,8 @@ function NativeProjectsPage({ store, docsStore }: { store: ProjectStore; docsSto
   const [docsError, setDocsError] = useState<string | null>(null)
   const [editingPath, setEditingPath] = useState<string | null>(null)
   const [docsRevision, setDocsRevision] = useState(0)
+  const [detailsOpen, setDetailsOpen] = useState(true)
+  const detailsRef = useRef<HTMLElement | null>(null)
 
   const selected = projects?.find((project) => project.id === selectedId) ?? null
   const visibleProjects = useMemo(
@@ -103,6 +117,20 @@ function NativeProjectsPage({ store, docsStore }: { store: ProjectStore; docsSto
   const selectedRepositoryPath = selected?.repository?.path ?? null
   const activeDocsRoot =
     selected?.docsRoot?.status === "active" && selected.docsRoot.available === true
+
+  function toggleDetails() {
+    setDetailsOpen((open) => !open)
+  }
+
+  function openDetails() {
+    setDetailsOpen(true)
+    window.requestAnimationFrame(() => {
+      const element = detailsRef.current
+      if (!element) return
+      element.scrollIntoView({ block: "start" })
+      element.focus()
+    })
+  }
 
   useEffect(() => {
     if (!selected) {
@@ -575,545 +603,573 @@ function NativeProjectsPage({ store, docsStore }: { store: ProjectStore; docsSto
             )}
           </section>
 
-          <section
-            className="merlin-surface merlin-project-detail"
-            aria-label="Project registration"
-          >
+          <div className="merlin-project-workspace-stack">
             {selected ? (
               <>
-                <div>
-                  <h2 className="merlin-section-title">{selected.name}</h2>
-                  {selected.description ? (
-                    <p className="merlin-reading">{selected.description}</p>
-                  ) : (
-                    <p className="merlin-metadata">No description</p>
-                  )}
-                </div>
-
-                <dl className="merlin-project-facts">
-                  <div>
-                    <dt>Status</dt>
-                    <dd>{PROJECT_STATUS_LABELS[selected.status]}</dd>
-                  </div>
-                  {selected.status === "archived" ? (
-                    <>
-                      <div>
-                        <dt>Archived</dt>
-                        <dd>{selected.archivedAt ?? "Not recorded"}</dd>
-                      </div>
-                      <div>
-                        <dt>Archive reason</dt>
-                        <dd>{selected.archiveReason ?? "No reason recorded"}</dd>
-                      </div>
-                    </>
-                  ) : null}
-                  <div>
-                    <dt>Repository</dt>
-                    <dd>
-                      {repository ? (
-                        <span className="merlin-project-path">{repository.path}</span>
-                      ) : (
-                        "Not connected"
-                      )}
-                    </dd>
-                  </div>
-                  {repository ? (
-                    <div>
-                      <dt>Repository state</dt>
-                      <dd>{repository.available ? "Available" : "Unavailable"}</dd>
-                    </div>
-                  ) : null}
-                  {repository?.remoteIdentity ? (
-                    <div>
-                      <dt>Remote identity</dt>
-                      <dd className="merlin-project-path">{repository.remoteIdentity}</dd>
-                    </div>
-                  ) : null}
-                  <div>
-                    <dt>Docs root</dt>
-                    <dd>
-                      {docsRoot ? (
-                        docsRoot.status === "skipped" ? (
-                          "Not configured (skipped)"
-                        ) : (
-                          <>
-                            {docsRoot.kind === "repository"
-                              ? docsRoot.relativePath
-                              : "Merlin Project Store"}
-                            {" · "}
-                            {docsRoot.available ? "Available" : "Missing"}
-                          </>
-                        )
-                      ) : (
-                        "Not configured"
-                      )}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>Project Store</dt>
-                    <dd>
-                      {selected.projectStoreReady ? "Ready" : "Unavailable"}
-                      <span className="merlin-project-path merlin-project-store-path">
-                        {selected.projectStorePath}
-                      </span>
-                    </dd>
-                  </div>
-                </dl>
-
-                {selected.status === "archived" ? (
-                  <div className="merlin-project-archive">
-                    <p className="merlin-status" data-kind="warning" role="status">
-                      This project is archived. It is hidden from the default list and no data is
-                      deleted. Restore it to edit its details.
-                    </p>
-                    <Button
-                      type="button"
-                      onClick={() => void handleRestoreProject()}
-                      disabled={busy}
-                    >
-                      Restore project
-                    </Button>
-                    {editError ? (
-                      <p className="merlin-status" data-kind="error" role="alert">
-                        {editError}
-                      </p>
-                    ) : null}
-                  </div>
-                ) : (
-                  <form
-                    className="merlin-project-edit"
-                    onSubmit={(event) => {
-                      event.preventDefault()
-                      void handleUpdateProject()
-                    }}
+                <ProjectWorkbench
+                  project={selected}
+                  layoutStore={layoutStore}
+                  detailsOpen={detailsOpen}
+                  busy={busy}
+                  onToggleDetails={toggleDetails}
+                  onOpenDetails={openDetails}
+                  onRestore={handleRestoreProject}
+                />
+                {detailsOpen ? (
+                  <section
+                    id="project-details"
+                    ref={detailsRef}
+                    tabIndex={-1}
+                    className="merlin-surface merlin-project-detail"
+                    aria-label="Project registration"
                   >
-                    <h3 className="merlin-label">Project details</h3>
                     <div>
-                      <Label htmlFor="project-edit-name">Project name</Label>
-                      <Input
-                        id="project-edit-name"
-                        value={editName}
-                        onChange={(event) => setEditName(event.target.value)}
-                        autoComplete="off"
-                      />
+                      <h2 className="merlin-section-title">{selected.name}</h2>
+                      {selected.description ? (
+                        <p className="merlin-reading">{selected.description}</p>
+                      ) : (
+                        <p className="merlin-metadata">No description</p>
+                      )}
                     </div>
-                    <div>
-                      <Label htmlFor="project-edit-description">Description</Label>
-                      <Textarea
-                        id="project-edit-description"
-                        rows={3}
-                        value={editDescription}
-                        onChange={(event) => setEditDescription(event.target.value)}
-                      />
-                    </div>
-                    <div>
-                      <Label htmlFor="project-edit-status">Status</Label>
-                      <select
-                        id="project-edit-status"
-                        className="merlin-select"
-                        value={editStatus}
-                        onChange={(event) =>
-                          setEditStatus(event.target.value as EditableProjectStatus)
-                        }
-                      >
-                        {EDITABLE_PROJECT_STATUSES.map((status) => (
-                          <option key={status} value={status}>
-                            {PROJECT_STATUS_LABELS[status]}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <Button type="submit" disabled={busy}>
-                        Save changes
-                      </Button>
-                    </div>
-                    {editError ? (
-                      <p className="merlin-status" data-kind="error" role="alert">
-                        {editError}
-                      </p>
-                    ) : null}
-                  </form>
-                )}
 
-                <form
-                  className="merlin-project-edit"
-                  onSubmit={(event) => {
-                    event.preventDefault()
-                    void handleSaveChatgptUrl()
-                  }}
-                >
-                  <h3 className="merlin-label">ChatGPT project link</h3>
-                  <div>
-                    <Label htmlFor="project-chatgpt-url">ChatGPT project URL</Label>
-                    <Input
-                      id="project-chatgpt-url"
-                      value={urlValue}
-                      onChange={(event) => setUrlValue(event.target.value)}
-                      placeholder="https://chatgpt.com/g/..."
-                      autoComplete="off"
-                      aria-describedby="project-chatgpt-url-help"
-                    />
-                    <p className="merlin-metadata" id="project-chatgpt-url-help">
-                      HTTPS only. Merlin stores this link; opening it is not part of this milestone.
-                      Leave the field empty and save to clear it.
-                    </p>
-                  </div>
-                  <div>
-                    <Button type="submit" disabled={busy}>
-                      Save URL
-                    </Button>
-                  </div>
-                  {urlError ? (
-                    <p className="merlin-status" data-kind="error" role="alert">
-                      {urlError}
-                    </p>
-                  ) : null}
-                </form>
+                    <dl className="merlin-project-facts">
+                      <div>
+                        <dt>Status</dt>
+                        <dd>{PROJECT_STATUS_LABELS[selected.status]}</dd>
+                      </div>
+                      {selected.status === "archived" ? (
+                        <>
+                          <div>
+                            <dt>Archived</dt>
+                            <dd>{selected.archivedAt ?? "Not recorded"}</dd>
+                          </div>
+                          <div>
+                            <dt>Archive reason</dt>
+                            <dd>{selected.archiveReason ?? "No reason recorded"}</dd>
+                          </div>
+                        </>
+                      ) : null}
+                      <div>
+                        <dt>Repository</dt>
+                        <dd>
+                          {repository ? (
+                            <span className="merlin-project-path">{repository.path}</span>
+                          ) : (
+                            "Not connected"
+                          )}
+                        </dd>
+                      </div>
+                      {repository ? (
+                        <div>
+                          <dt>Repository state</dt>
+                          <dd>{repository.available ? "Available" : "Unavailable"}</dd>
+                        </div>
+                      ) : null}
+                      {repository?.remoteIdentity ? (
+                        <div>
+                          <dt>Remote identity</dt>
+                          <dd className="merlin-project-path">{repository.remoteIdentity}</dd>
+                        </div>
+                      ) : null}
+                      <div>
+                        <dt>Docs root</dt>
+                        <dd>
+                          {docsRoot ? (
+                            docsRoot.status === "skipped" ? (
+                              "Not configured (skipped)"
+                            ) : (
+                              <>
+                                {docsRoot.kind === "repository"
+                                  ? docsRoot.relativePath
+                                  : "Merlin Project Store"}
+                                {" · "}
+                                {docsRoot.available ? "Available" : "Missing"}
+                              </>
+                            )
+                          ) : (
+                            "Not configured"
+                          )}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>Project Store</dt>
+                        <dd>
+                          {selected.projectStoreReady ? "Ready" : "Unavailable"}
+                          <span className="merlin-project-path merlin-project-store-path">
+                            {selected.projectStorePath}
+                          </span>
+                        </dd>
+                      </div>
+                    </dl>
 
-                <div className="merlin-project-actions">
-                  {selected.status !== "archived" ? (
-                    <Dialog
-                      open={archiveOpen}
-                      onOpenChange={(open) => {
-                        setArchiveOpen(open)
-                        if (!open) {
-                          setArchiveReason("")
-                          setArchiveError(null)
-                        }
-                      }}
-                      trigger={
-                        <Button type="button" variant="outline">
-                          Archive project
-                        </Button>
-                      }
-                      title="Archive project?"
-                      description="Archived projects are hidden from the default list but remain searchable and restorable. No project data is deleted."
-                      footer={
+                    {selected.status === "archived" ? (
+                      <div className="merlin-project-archive">
+                        <p className="merlin-status" data-kind="warning" role="status">
+                          This project is archived. It is hidden from the default list and no data
+                          is deleted. Restore it to edit its details.
+                        </p>
                         <Button
                           type="button"
-                          onClick={() => void handleArchiveProject()}
+                          onClick={() => void handleRestoreProject()}
                           disabled={busy}
                         >
-                          Archive
+                          Restore project
                         </Button>
-                      }
-                    >
-                      <div>
-                        <Label htmlFor="archive-reason">Archive reason (optional)</Label>
-                        <Textarea
-                          id="archive-reason"
-                          rows={3}
-                          value={archiveReason}
-                          onChange={(event) => setArchiveReason(event.target.value)}
-                        />
+                        {editError ? (
+                          <p className="merlin-status" data-kind="error" role="alert">
+                            {editError}
+                          </p>
+                        ) : null}
                       </div>
-                      <p className="merlin-metadata">
-                        The reason is stored with the project and cleared when it is restored.
-                      </p>
-                      {archiveError ? (
-                        <p className="merlin-status" data-kind="error" role="alert">
-                          {archiveError}
-                        </p>
-                      ) : null}
-                    </Dialog>
-                  ) : null}
-
-                  {!repository ? (
-                    <Dialog
-                      open={connectOpen}
-                      onOpenChange={(open) => {
-                        setConnectOpen(open)
-                        if (!open) {
-                          setConnectError(null)
-                          setReconnect(null)
-                        }
-                      }}
-                      trigger={<Button type="button">Connect repository</Button>}
-                      title="Connect repository"
-                      description="Use an existing local folder as the repository for this project. Merlin stores the canonical path and optional remote identity."
-                      footer={
-                        reconnect ? (
-                          <Button type="button" onClick={handleOpenExistingProject}>
-                            Open {reconnect.name}
-                          </Button>
-                        ) : (
-                          <Button
-                            type="button"
-                            onClick={() => void handleConnectRepository()}
-                            disabled={busy}
-                          >
-                            Connect repository
-                          </Button>
-                        )
-                      }
-                    >
-                      {reconnect ? (
-                        <>
-                          <p className="merlin-reading" role="status">
-                            This repository is already registered to{" "}
-                            <strong>{reconnect.name}</strong>. Open that project instead of creating
-                            a duplicate. Merlin does not attach the same repository to a second
-                            project.
-                          </p>
-                          <dl className="merlin-project-facts">
-                            <div>
-                              <dt>Repository path</dt>
-                              <dd className="merlin-project-path">
-                                {reconnect.comparison.localPath}
-                              </dd>
-                            </div>
-                            <div>
-                              <dt>Remote identity</dt>
-                              <dd className="merlin-project-path">
-                                {reconnect.comparison.remoteIdentity ?? "Not recorded"}
-                              </dd>
-                            </div>
-                            <div>
-                              <dt>Docs configuration</dt>
-                              <dd>
-                                {reconnect.comparison.docsRootKind === "project_store"
-                                  ? "Merlin Project Store"
-                                  : (reconnect.comparison.docsRootRelativePath ?? "Not configured")}
-                                {" · "}
-                                {reconnect.comparison.docsRootAvailable
-                                  ? "available"
-                                  : "unavailable"}
-                              </dd>
-                            </div>
-                            <div>
-                              <dt>Manifest entries</dt>
-                              <dd>{reconnect.comparison.manifestFileCount}</dd>
-                            </div>
-                            <div>
-                              <dt>Last observed context</dt>
-                              <dd>
-                                {reconnect.comparison.lastObservedBranch ?? "detached or unknown"}
-                                {" at "}
-                                {reconnect.comparison.lastObservedHead?.slice(0, 8) ?? "unknown"}
-                              </dd>
-                            </div>
-                            <div>
-                              <dt>Backup state</dt>
-                              <dd>{reconnect.comparison.backupState ?? "Not enrolled"}</dd>
-                            </div>
-                          </dl>
-                        </>
-                      ) : (
-                        <>
-                          <div>
-                            <Label htmlFor="repository-path">Repository folder</Label>
-                            <Input
-                              id="repository-path"
-                              value={repositoryPath}
-                              onChange={(event) => setRepositoryPath(event.target.value)}
-                              placeholder="C:/dev/project"
-                              autoComplete="off"
-                            />
-                          </div>
-                          <div>
-                            <Label htmlFor="repository-remote">Remote identity (optional)</Label>
-                            <Input
-                              id="repository-remote"
-                              value={remoteIdentity}
-                              onChange={(event) => setRemoteIdentity(event.target.value)}
-                              placeholder="https://... or git@..."
-                              autoComplete="off"
-                            />
-                          </div>
-                          {connectError ? (
-                            <p className="merlin-status" data-kind="error" role="alert">
-                              {connectError}
-                            </p>
-                          ) : null}
-                        </>
-                      )}
-                    </Dialog>
-                  ) : null}
-
-                  {canConfigureDocs ? (
-                    <>
-                      {detection?.candidateRelativePath ? (
-                        <Dialog
-                          open={docsDialog === "confirm"}
-                          onOpenChange={(open) => {
-                            setDocsDialog(open ? "confirm" : null)
-                            if (!open) setDocsError(null)
-                          }}
-                          trigger={<Button type="button">Confirm docs folder</Button>}
-                          title="Use docs as the Docs root?"
-                          description={`Merlin will treat ${detection.candidateRelativePath}/ in the connected repository as the primary Docs root for this project.`}
-                          footer={
-                            <Button
-                              type="button"
-                              onClick={() =>
-                                void runDocsAction(
-                                  (projectId) => store.confirmDocsRoot(projectId, "docs"),
-                                  "Docs root confirmed.",
-                                  "Docs root could not be confirmed.",
-                                )
-                              }
-                              disabled={busy}
-                            >
-                              Confirm docs root
-                            </Button>
-                          }
-                        >
-                          <p className="merlin-reading">
-                            No files are moved, copied, or changed by this step.
-                          </p>
-                          {docsError ? (
-                            <p className="merlin-status" data-kind="error" role="alert">
-                              {docsError}
-                            </p>
-                          ) : null}
-                        </Dialog>
-                      ) : (
-                        <Dialog
-                          open={docsDialog === "create"}
-                          onOpenChange={(open) => {
-                            setDocsDialog(open ? "create" : null)
-                            if (!open) setDocsError(null)
-                          }}
-                          trigger={<Button type="button">Create docs folder</Button>}
-                          title="Create docs folder?"
-                          description="Merlin will create an empty docs/ folder inside the connected repository. Nothing else is written until you register documents."
-                          footer={
-                            <Button
-                              type="button"
-                              onClick={() =>
-                                void runDocsAction(
-                                  (projectId) => store.createDocsRoot(projectId),
-                                  "Docs folder created and registered.",
-                                  "Docs folder could not be created or registered.",
-                                )
-                              }
-                              disabled={busy}
-                            >
-                              Create docs folder
-                            </Button>
-                          }
-                        >
-                          <p className="merlin-reading">
-                            Creating this folder is explicit; Merlin never creates repository
-                            folders silently.
-                          </p>
-                          {docsError ? (
-                            <p className="merlin-status" data-kind="error" role="alert">
-                              {docsError}
-                            </p>
-                          ) : null}
-                        </Dialog>
-                      )}
-
-                      <Dialog
-                        open={docsDialog === "choose"}
-                        onOpenChange={(open) => {
-                          setDocsDialog(open ? "choose" : null)
-                          if (!open) {
-                            setChoosePath("")
-                            setDocsError(null)
-                          }
+                    ) : (
+                      <form
+                        className="merlin-project-edit"
+                        onSubmit={(event) => {
+                          event.preventDefault()
+                          void handleUpdateProject()
                         }}
-                        trigger={
-                          <Button type="button" variant="outline">
-                            Choose existing folder
-                          </Button>
-                        }
-                        title="Choose an existing Docs folder"
-                        description="Enter a folder path relative to the connected repository. The folder must already exist and stay inside the repository."
-                        footer={
-                          <Button type="button" onClick={handleChooseDocsRoot} disabled={busy}>
-                            Use this folder
-                          </Button>
-                        }
                       >
+                        <h3 className="merlin-label">Project details</h3>
                         <div>
-                          <Label htmlFor="docs-relative-path">Folder path</Label>
+                          <Label htmlFor="project-edit-name">Project name</Label>
                           <Input
-                            id="docs-relative-path"
-                            value={choosePath}
-                            onChange={(event) => setChoosePath(event.target.value)}
-                            placeholder="documentation"
+                            id="project-edit-name"
+                            value={editName}
+                            onChange={(event) => setEditName(event.target.value)}
                             autoComplete="off"
                           />
                         </div>
-                        {docsError ? (
+                        <div>
+                          <Label htmlFor="project-edit-description">Description</Label>
+                          <Textarea
+                            id="project-edit-description"
+                            rows={3}
+                            value={editDescription}
+                            onChange={(event) => setEditDescription(event.target.value)}
+                          />
+                        </div>
+                        <div>
+                          <Label htmlFor="project-edit-status">Status</Label>
+                          <select
+                            id="project-edit-status"
+                            className="merlin-select"
+                            value={editStatus}
+                            onChange={(event) =>
+                              setEditStatus(event.target.value as EditableProjectStatus)
+                            }
+                          >
+                            {EDITABLE_PROJECT_STATUSES.map((status) => (
+                              <option key={status} value={status}>
+                                {PROJECT_STATUS_LABELS[status]}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <Button type="submit" disabled={busy}>
+                            Save changes
+                          </Button>
+                        </div>
+                        {editError ? (
                           <p className="merlin-status" data-kind="error" role="alert">
-                            {docsError}
+                            {editError}
                           </p>
                         ) : null}
-                      </Dialog>
+                      </form>
+                    )}
 
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        onClick={() =>
-                          void runDocsAction(
-                            (projectId) => store.skipDocsRoot(projectId),
-                            "Docs root skipped for now.",
-                            "Docs root could not be skipped.",
-                          )
-                        }
-                        disabled={busy}
-                      >
-                        Skip for now
-                      </Button>
-                    </>
-                  ) : null}
-                </div>
-
-                {repository && !repository.available ? (
-                  <p className="merlin-status" data-kind="warning" role="status">
-                    Repository unavailable. Docs registration is paused until the folder is
-                    reachable again; Merlin does not treat absence as deletion.
-                  </p>
-                ) : null}
-                {docsRoot && docsRoot.status === "missing" ? (
-                  <p className="merlin-status" data-kind="warning" role="status">
-                    Docs root is missing at its registered location. Merlin does not treat absence
-                    as deletion and will not scan outside the confirmed root.
-                  </p>
-                ) : null}
-                {editingPath ? (
-                  <DocsEditor
-                    key={`${selected.id}:${editingPath}`}
-                    projectId={selected.id}
-                    relativePath={editingPath}
-                    store={docs}
-                    onClose={() => setEditingPath(null)}
-                  />
-                ) : (
-                  <>
-                    {docsRoot && docsRoot.status !== "skipped" ? (
-                      <DocsBackupPanel
-                        key={`${selected.id}-backup-${docsRevision}`}
-                        projectId={selected.id}
-                        store={docs}
-                      />
-                    ) : null}
-                    {docsRoot && docsRoot.status === "active" && docsRoot.available ? (
-                      <>
-                        <p className="merlin-reading">
-                          Select a document to preview it, then choose Edit. Merlin saves to the
-                          active copy and shows when the other copy is pending reconciliation.
-                        </p>
-                        <DocsBrowser
-                          key={selected.id}
-                          projectId={selected.id}
-                          store={docs}
-                          onEdit={setEditingPath}
-                          onSynced={() => setDocsRevision((revision) => revision + 1)}
+                    <form
+                      className="merlin-project-edit"
+                      onSubmit={(event) => {
+                        event.preventDefault()
+                        void handleSaveChatgptUrl()
+                      }}
+                    >
+                      <h3 className="merlin-label">ChatGPT project link</h3>
+                      <div>
+                        <Label htmlFor="project-chatgpt-url">ChatGPT project URL</Label>
+                        <Input
+                          id="project-chatgpt-url"
+                          value={urlValue}
+                          onChange={(event) => setUrlValue(event.target.value)}
+                          placeholder="https://chatgpt.com/g/..."
+                          autoComplete="off"
+                          aria-describedby="project-chatgpt-url-help"
                         />
-                      </>
+                        <p className="merlin-metadata" id="project-chatgpt-url-help">
+                          HTTPS only. Merlin stores this link; opening it is not part of this
+                          milestone. Leave the field empty and save to clear it.
+                        </p>
+                      </div>
+                      <div>
+                        <Button type="submit" disabled={busy}>
+                          Save URL
+                        </Button>
+                      </div>
+                      {urlError ? (
+                        <p className="merlin-status" data-kind="error" role="alert">
+                          {urlError}
+                        </p>
+                      ) : null}
+                    </form>
+
+                    <div className="merlin-project-actions">
+                      {selected.status !== "archived" ? (
+                        <Dialog
+                          open={archiveOpen}
+                          onOpenChange={(open) => {
+                            setArchiveOpen(open)
+                            if (!open) {
+                              setArchiveReason("")
+                              setArchiveError(null)
+                            }
+                          }}
+                          trigger={
+                            <Button type="button" variant="outline">
+                              Archive project
+                            </Button>
+                          }
+                          title="Archive project?"
+                          description="Archived projects are hidden from the default list but remain searchable and restorable. No project data is deleted."
+                          footer={
+                            <Button
+                              type="button"
+                              onClick={() => void handleArchiveProject()}
+                              disabled={busy}
+                            >
+                              Archive
+                            </Button>
+                          }
+                        >
+                          <div>
+                            <Label htmlFor="archive-reason">Archive reason (optional)</Label>
+                            <Textarea
+                              id="archive-reason"
+                              rows={3}
+                              value={archiveReason}
+                              onChange={(event) => setArchiveReason(event.target.value)}
+                            />
+                          </div>
+                          <p className="merlin-metadata">
+                            The reason is stored with the project and cleared when it is restored.
+                          </p>
+                          {archiveError ? (
+                            <p className="merlin-status" data-kind="error" role="alert">
+                              {archiveError}
+                            </p>
+                          ) : null}
+                        </Dialog>
+                      ) : null}
+
+                      {!repository ? (
+                        <Dialog
+                          open={connectOpen}
+                          onOpenChange={(open) => {
+                            setConnectOpen(open)
+                            if (!open) {
+                              setConnectError(null)
+                              setReconnect(null)
+                            }
+                          }}
+                          trigger={<Button type="button">Connect repository</Button>}
+                          title="Connect repository"
+                          description="Use an existing local folder as the repository for this project. Merlin stores the canonical path and optional remote identity."
+                          footer={
+                            reconnect ? (
+                              <Button type="button" onClick={handleOpenExistingProject}>
+                                Open {reconnect.name}
+                              </Button>
+                            ) : (
+                              <Button
+                                type="button"
+                                onClick={() => void handleConnectRepository()}
+                                disabled={busy}
+                              >
+                                Connect repository
+                              </Button>
+                            )
+                          }
+                        >
+                          {reconnect ? (
+                            <>
+                              <p className="merlin-reading" role="status">
+                                This repository is already registered to{" "}
+                                <strong>{reconnect.name}</strong>. Open that project instead of
+                                creating a duplicate. Merlin does not attach the same repository to
+                                a second project.
+                              </p>
+                              <dl className="merlin-project-facts">
+                                <div>
+                                  <dt>Repository path</dt>
+                                  <dd className="merlin-project-path">
+                                    {reconnect.comparison.localPath}
+                                  </dd>
+                                </div>
+                                <div>
+                                  <dt>Remote identity</dt>
+                                  <dd className="merlin-project-path">
+                                    {reconnect.comparison.remoteIdentity ?? "Not recorded"}
+                                  </dd>
+                                </div>
+                                <div>
+                                  <dt>Docs configuration</dt>
+                                  <dd>
+                                    {reconnect.comparison.docsRootKind === "project_store"
+                                      ? "Merlin Project Store"
+                                      : (reconnect.comparison.docsRootRelativePath ??
+                                        "Not configured")}
+                                    {" · "}
+                                    {reconnect.comparison.docsRootAvailable
+                                      ? "available"
+                                      : "unavailable"}
+                                  </dd>
+                                </div>
+                                <div>
+                                  <dt>Manifest entries</dt>
+                                  <dd>{reconnect.comparison.manifestFileCount}</dd>
+                                </div>
+                                <div>
+                                  <dt>Last observed context</dt>
+                                  <dd>
+                                    {reconnect.comparison.lastObservedBranch ??
+                                      "detached or unknown"}
+                                    {" at "}
+                                    {reconnect.comparison.lastObservedHead?.slice(0, 8) ??
+                                      "unknown"}
+                                  </dd>
+                                </div>
+                                <div>
+                                  <dt>Backup state</dt>
+                                  <dd>{reconnect.comparison.backupState ?? "Not enrolled"}</dd>
+                                </div>
+                              </dl>
+                            </>
+                          ) : (
+                            <>
+                              <div>
+                                <Label htmlFor="repository-path">Repository folder</Label>
+                                <Input
+                                  id="repository-path"
+                                  value={repositoryPath}
+                                  onChange={(event) => setRepositoryPath(event.target.value)}
+                                  placeholder="C:/dev/project"
+                                  autoComplete="off"
+                                />
+                              </div>
+                              <div>
+                                <Label htmlFor="repository-remote">
+                                  Remote identity (optional)
+                                </Label>
+                                <Input
+                                  id="repository-remote"
+                                  value={remoteIdentity}
+                                  onChange={(event) => setRemoteIdentity(event.target.value)}
+                                  placeholder="https://... or git@..."
+                                  autoComplete="off"
+                                />
+                              </div>
+                              {connectError ? (
+                                <p className="merlin-status" data-kind="error" role="alert">
+                                  {connectError}
+                                </p>
+                              ) : null}
+                            </>
+                          )}
+                        </Dialog>
+                      ) : null}
+
+                      {canConfigureDocs ? (
+                        <>
+                          {detection?.candidateRelativePath ? (
+                            <Dialog
+                              open={docsDialog === "confirm"}
+                              onOpenChange={(open) => {
+                                setDocsDialog(open ? "confirm" : null)
+                                if (!open) setDocsError(null)
+                              }}
+                              trigger={<Button type="button">Confirm docs folder</Button>}
+                              title="Use docs as the Docs root?"
+                              description={`Merlin will treat ${detection.candidateRelativePath}/ in the connected repository as the primary Docs root for this project.`}
+                              footer={
+                                <Button
+                                  type="button"
+                                  onClick={() =>
+                                    void runDocsAction(
+                                      (projectId) => store.confirmDocsRoot(projectId, "docs"),
+                                      "Docs root confirmed.",
+                                      "Docs root could not be confirmed.",
+                                    )
+                                  }
+                                  disabled={busy}
+                                >
+                                  Confirm docs root
+                                </Button>
+                              }
+                            >
+                              <p className="merlin-reading">
+                                No files are moved, copied, or changed by this step.
+                              </p>
+                              {docsError ? (
+                                <p className="merlin-status" data-kind="error" role="alert">
+                                  {docsError}
+                                </p>
+                              ) : null}
+                            </Dialog>
+                          ) : (
+                            <Dialog
+                              open={docsDialog === "create"}
+                              onOpenChange={(open) => {
+                                setDocsDialog(open ? "create" : null)
+                                if (!open) setDocsError(null)
+                              }}
+                              trigger={<Button type="button">Create docs folder</Button>}
+                              title="Create docs folder?"
+                              description="Merlin will create an empty docs/ folder inside the connected repository. Nothing else is written until you register documents."
+                              footer={
+                                <Button
+                                  type="button"
+                                  onClick={() =>
+                                    void runDocsAction(
+                                      (projectId) => store.createDocsRoot(projectId),
+                                      "Docs folder created and registered.",
+                                      "Docs folder could not be created or registered.",
+                                    )
+                                  }
+                                  disabled={busy}
+                                >
+                                  Create docs folder
+                                </Button>
+                              }
+                            >
+                              <p className="merlin-reading">
+                                Creating this folder is explicit; Merlin never creates repository
+                                folders silently.
+                              </p>
+                              {docsError ? (
+                                <p className="merlin-status" data-kind="error" role="alert">
+                                  {docsError}
+                                </p>
+                              ) : null}
+                            </Dialog>
+                          )}
+
+                          <Dialog
+                            open={docsDialog === "choose"}
+                            onOpenChange={(open) => {
+                              setDocsDialog(open ? "choose" : null)
+                              if (!open) {
+                                setChoosePath("")
+                                setDocsError(null)
+                              }
+                            }}
+                            trigger={
+                              <Button type="button" variant="outline">
+                                Choose existing folder
+                              </Button>
+                            }
+                            title="Choose an existing Docs folder"
+                            description="Enter a folder path relative to the connected repository. The folder must already exist and stay inside the repository."
+                            footer={
+                              <Button type="button" onClick={handleChooseDocsRoot} disabled={busy}>
+                                Use this folder
+                              </Button>
+                            }
+                          >
+                            <div>
+                              <Label htmlFor="docs-relative-path">Folder path</Label>
+                              <Input
+                                id="docs-relative-path"
+                                value={choosePath}
+                                onChange={(event) => setChoosePath(event.target.value)}
+                                placeholder="documentation"
+                                autoComplete="off"
+                              />
+                            </div>
+                            {docsError ? (
+                              <p className="merlin-status" data-kind="error" role="alert">
+                                {docsError}
+                              </p>
+                            ) : null}
+                          </Dialog>
+
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            onClick={() =>
+                              void runDocsAction(
+                                (projectId) => store.skipDocsRoot(projectId),
+                                "Docs root skipped for now.",
+                                "Docs root could not be skipped.",
+                              )
+                            }
+                            disabled={busy}
+                          >
+                            Skip for now
+                          </Button>
+                        </>
+                      ) : null}
+                    </div>
+
+                    {repository && !repository.available ? (
+                      <p className="merlin-status" data-kind="warning" role="status">
+                        Repository unavailable. Docs registration is paused until the folder is
+                        reachable again; Merlin does not treat absence as deletion.
+                      </p>
                     ) : null}
-                  </>
-                )}
+                    {docsRoot && docsRoot.status === "missing" ? (
+                      <p className="merlin-status" data-kind="warning" role="status">
+                        Docs root is missing at its registered location. Merlin does not treat
+                        absence as deletion and will not scan outside the confirmed root.
+                      </p>
+                    ) : null}
+                    {editingPath ? (
+                      <DocsEditor
+                        key={`${selected.id}:${editingPath}`}
+                        projectId={selected.id}
+                        relativePath={editingPath}
+                        store={docs}
+                        onClose={() => setEditingPath(null)}
+                      />
+                    ) : (
+                      <>
+                        {docsRoot && docsRoot.status !== "skipped" ? (
+                          <DocsBackupPanel
+                            key={`${selected.id}-backup-${docsRevision}`}
+                            projectId={selected.id}
+                            store={docs}
+                          />
+                        ) : null}
+                        {docsRoot && docsRoot.status === "active" && docsRoot.available ? (
+                          <>
+                            <p className="merlin-reading">
+                              Select a document to preview it, then choose Edit. Merlin saves to the
+                              active copy and shows when the other copy is pending reconciliation.
+                            </p>
+                            <DocsBrowser
+                              key={selected.id}
+                              projectId={selected.id}
+                              store={docs}
+                              onEdit={setEditingPath}
+                              onSynced={() => setDocsRevision((revision) => revision + 1)}
+                            />
+                          </>
+                        ) : null}
+                      </>
+                    )}
+                  </section>
+                ) : null}
               </>
             ) : (
-              <p className="merlin-reading">Select a project to view or update its registration.</p>
+              <section
+                className="merlin-surface merlin-project-detail"
+                aria-label="Project registration"
+              >
+                <p className="merlin-reading">
+                  Select a project to open its workbench or view its registration.
+                </p>
+              </section>
             )}
-          </section>
+          </div>
         </div>
       )}
     </div>

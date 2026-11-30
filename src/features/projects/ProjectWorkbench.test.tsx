@@ -1,0 +1,334 @@
+import { render, screen, waitFor, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+
+import {
+  DEFAULT_PANEL_LAYOUT,
+  fromUiSdkLayout,
+  LEGACY_PROOF_PANEL_LAYOUT,
+  type PanelLayout,
+} from "@/layout/model"
+import type { LayoutStore } from "@/layout/store"
+import type { ProjectSummary } from "@/projects/model"
+
+import { ProjectWorkbench } from "./ProjectWorkbench"
+
+function project(overrides: Partial<ProjectSummary> = {}): ProjectSummary {
+  const id = overrides.id ?? "11111111-1111-4111-8111-111111111111"
+  return {
+    id,
+    name: "Merlin",
+    description: "A project",
+    status: "planned",
+    createdAt: "2026-11-28T00:00:00Z",
+    updatedAt: "2026-11-28T00:00:00Z",
+    archivedAt: null,
+    archiveReason: null,
+    statusBeforeArchive: null,
+    chatgptProjectUrl: null,
+    repository: null,
+    docsRoot: {
+      kind: "repository",
+      relativePath: "docs",
+      path: "C:/dev/merlin/docs",
+      status: "active",
+      available: true,
+    },
+    projectStorePath: `C:/data/project-store/${id}`,
+    projectStoreReady: true,
+    ...overrides,
+  }
+}
+
+function fakeLayoutStore(initial: unknown = null) {
+  const load = vi.fn(async () => initial as PanelLayout | null)
+  const save = vi.fn(async () => {})
+  const store: LayoutStore = { kind: "sqlite", load, save }
+  return { store, load, save }
+}
+
+function workbench(
+  store: LayoutStore,
+  overrides: Partial<ProjectSummary> = {},
+  handlers: Partial<{
+    onToggleDetails: () => void
+    onOpenDetails: () => void
+    onRestore: () => void
+  }> = {},
+) {
+  return (
+    <ProjectWorkbench
+      project={project(overrides)}
+      layoutStore={store}
+      detailsOpen={false}
+      busy={false}
+      onToggleDetails={handlers.onToggleDetails ?? vi.fn()}
+      onOpenDetails={handlers.onOpenDetails ?? vi.fn()}
+      onRestore={handlers.onRestore ?? vi.fn()}
+    />
+  )
+}
+
+function panelSizes(group: HTMLElement) {
+  return within(group)
+    .getAllByRole("separator")
+    .map((handle) => Number(handle.getAttribute("aria-valuenow")))
+}
+
+describe("project workbench panels", () => {
+  beforeEach(() => {
+    window.localStorage.clear()
+  })
+
+  it("renders the four fixed panels in order with named handles and the new default", async () => {
+    const { store } = fakeLayoutStore()
+    render(workbench(store))
+    await screen.findByText("Panel layout is global across projects.")
+
+    const group = screen.getByRole("group", { name: "Merlin workbench panels" })
+    const panels = within(group).getAllByRole("region")
+    expect(panels.map((panel) => panel.getAttribute("aria-label"))).toEqual([
+      "Docs",
+      "Todos",
+      "Activity",
+      "Resources",
+    ])
+    for (const name of ["Docs", "Todos", "Activity", "Resources"]) {
+      expect(within(group).getByRole("heading", { name })).toBeInTheDocument()
+      expect(within(group).getByRole("button", { name: `Collapse ${name}` })).toBeInTheDocument()
+    }
+
+    const handles = within(group).getAllByRole("separator")
+    expect(handles.map((handle) => handle.getAttribute("aria-label"))).toEqual([
+      "Resize Docs and Todos",
+      "Resize Todos and Activity",
+      "Resize Activity and Resources",
+    ])
+    expect(panelSizes(group)).toEqual([35, 35, 15])
+    expect(within(group).queryAllByRole("button", { name: /move|reorder|drag/i })).toHaveLength(0)
+    expect(group.querySelectorAll("[draggable='true']")).toHaveLength(0)
+    expect(screen.getByRole("button", { name: "Reset panel layout to default" })).toBeEnabled()
+    expect(window.localStorage.length).toBe(0)
+  }, 30_000)
+
+  it("resizes by keyboard, collapses/restores with focus, and commits through the store", async () => {
+    const user = userEvent.setup()
+    const { store, save } = fakeLayoutStore()
+    render(workbench(store))
+    await screen.findByText("Panel layout is global across projects.")
+
+    const group = screen.getByRole("group", { name: "Merlin workbench panels" })
+    const handles = within(group).getAllByRole("separator")
+    handles[0]!.focus()
+    expect(handles[0]).toHaveFocus()
+    await user.keyboard("{ArrowRight}")
+    await waitFor(() => expect(save).toHaveBeenCalled())
+    await waitFor(() => expect(panelSizes(group)[0]).toBeGreaterThan(35))
+
+    const docsPanel = screen.getByTestId("workbench-panel-docs")
+    await user.click(within(docsPanel).getByRole("button", { name: "Collapse Docs" }))
+    await waitFor(() => expect(docsPanel).toHaveAttribute("data-collapsed"))
+    const restore = screen.getByRole("button", { name: "Restore Docs" })
+    await waitFor(() => expect(restore).toHaveFocus())
+    expect(panelSizes(group)[0]).toBe(0)
+
+    await user.click(restore)
+    await waitFor(() => expect(docsPanel).not.toHaveAttribute("data-collapsed"))
+    await waitFor(() =>
+      expect(within(docsPanel).getByRole("button", { name: "Collapse Docs" })).toHaveFocus(),
+    )
+    expect(panelSizes(group)[0]).toBeGreaterThan(35)
+    expect(save.mock.calls.length).toBeGreaterThanOrEqual(3)
+    expect(window.localStorage.length).toBe(0)
+  }, 30_000)
+
+  it("preserves a custom global layout and restores the workbench default on reset", async () => {
+    const user = userEvent.setup()
+    const custom = fromUiSdkLayout([50, 0, 35, 15], DEFAULT_PANEL_LAYOUT)
+    const { store, save } = fakeLayoutStore(custom)
+    render(workbench(store))
+    await screen.findByText("Panel layout is global across projects.")
+
+    const group = screen.getByRole("group", { name: "Merlin workbench panels" })
+    expect(panelSizes(group)).toEqual([50, 0, 35])
+    expect(screen.getByTestId("workbench-panel-todos")).toHaveAttribute("data-collapsed")
+
+    await user.click(screen.getByRole("button", { name: "Reset panel layout to default" }))
+    await waitFor(() => expect(panelSizes(group)).toEqual([35, 35, 15]))
+    expect(screen.getByTestId("workbench-panel-todos")).not.toHaveAttribute("data-collapsed")
+    expect(save).toHaveBeenCalledWith(DEFAULT_PANEL_LAYOUT)
+    expect(window.localStorage.length).toBe(0)
+  }, 30_000)
+
+  it("falls back safely from a malformed stored layout and lets reset repair it", async () => {
+    const user = userEvent.setup()
+    const { store, save } = fakeLayoutStore({ version: 1, panels: [] })
+    render(workbench(store))
+    await screen.findByText(
+      "The saved panel layout is invalid. Using the default layout for this session; the stored value was not overwritten. Use Reset to repair it.",
+    )
+    const group = screen.getByRole("group", { name: "Merlin workbench panels" })
+    expect(panelSizes(group)).toEqual([35, 35, 15])
+    expect(save).not.toHaveBeenCalled()
+
+    await user.click(screen.getByRole("button", { name: "Reset panel layout to default" }))
+    await screen.findByText("Panel layout saved. The malformed stored layout was replaced.")
+    expect(save).toHaveBeenCalledWith(DEFAULT_PANEL_LAYOUT)
+  }, 30_000)
+
+  it("falls back when the stored layout cannot be read and reset repairs it", async () => {
+    const user = userEvent.setup()
+    const { store, load, save } = fakeLayoutStore()
+    load.mockRejectedValueOnce(new Error("stored JSON is invalid"))
+    render(workbench(store))
+    await screen.findByText(
+      "Panel layout could not be loaded. Using the default layout for this session; the stored value was not changed.",
+    )
+    const group = screen.getByRole("group", { name: "Merlin workbench panels" })
+    expect(panelSizes(group)).toEqual([35, 35, 15])
+    expect(save).not.toHaveBeenCalled()
+
+    await user.click(screen.getByRole("button", { name: "Reset panel layout to default" }))
+    await screen.findByText("Panel layout saved. The unreadable stored layout was replaced.")
+    expect(save).toHaveBeenCalledWith(DEFAULT_PANEL_LAYOUT)
+  }, 30_000)
+
+  it("migrates exactly the old even proof snapshot once", async () => {
+    const { store, save } = fakeLayoutStore(LEGACY_PROOF_PANEL_LAYOUT)
+    render(workbench(store))
+    await screen.findByText(
+      "Panel layout upgraded to the workbench default with Docs and Todos emphasized.",
+    )
+    await waitFor(() => expect(save).toHaveBeenCalled())
+    expect(save).toHaveBeenCalledTimes(1)
+    expect(save).toHaveBeenCalledWith(DEFAULT_PANEL_LAYOUT)
+    const group = screen.getByRole("group", { name: "Merlin workbench panels" })
+    expect(panelSizes(group)).toEqual([35, 35, 15])
+  }, 30_000)
+
+  it("keeps the in-memory layout and surfaces a save failure", async () => {
+    const user = userEvent.setup()
+    const { store, save } = fakeLayoutStore()
+    save.mockRejectedValueOnce(new Error("disk unavailable"))
+    render(workbench(store))
+    await screen.findByText("Panel layout is global across projects.")
+
+    const group = screen.getByRole("group", { name: "Merlin workbench panels" })
+    const handles = within(group).getAllByRole("separator")
+    handles[0]!.focus()
+    await user.keyboard("{ArrowRight}")
+    await screen.findByText(
+      "Panel layout could not be saved. The current layout is kept for this session.",
+    )
+    expect(panelSizes(group)[0]).toBeGreaterThan(35)
+    expect(within(group).getByRole("region", { name: "Docs" })).toBeInTheDocument()
+  }, 30_000)
+
+  it("keeps the panel layout loaded once when switching projects", async () => {
+    const { store, load } = fakeLayoutStore()
+    const { rerender } = render(workbench(store))
+    await screen.findByText("Panel layout is global across projects.")
+    const group = screen.getByRole("group", { name: "Merlin workbench panels" })
+    const handles = within(group).getAllByRole("separator")
+    handles[0]!.focus()
+    await userEvent.setup().keyboard("{ArrowRight}")
+    await waitFor(() => expect(panelSizes(group)[0]).toBeGreaterThan(35))
+    const resized = panelSizes(group)[0]
+
+    rerender(
+      workbench(store, {
+        id: "22222222-2222-4222-8222-222222222222",
+        name: "Apollo",
+        repository: {
+          path: "C:/dev/apollo",
+          remoteIdentity: null,
+          defaultBranch: "main",
+          connectionStatus: "connected",
+          available: true,
+        },
+        docsRoot: {
+          kind: "project_store",
+          relativePath: "",
+          path: "C:/data/project-store/apollo/docs",
+          status: "active",
+          available: true,
+        },
+      }),
+    )
+
+    expect(await screen.findByRole("heading", { name: "Apollo" })).toBeInTheDocument()
+    expect(load).toHaveBeenCalledTimes(1)
+    expect(panelSizes(group)[0]).toBe(resized)
+    expect(screen.queryByRole("button", { name: "Restore Docs" })).toBeNull()
+  }, 30_000)
+
+  it("shows honest not-yet-available panel states and a reachable Docs surface", async () => {
+    const user = userEvent.setup()
+    const onOpenDetails = vi.fn()
+    const { store } = fakeLayoutStore()
+    render(
+      workbench(
+        store,
+        {
+          repository: {
+            path: "C:/dev/missing",
+            remoteIdentity: null,
+            defaultBranch: null,
+            connectionStatus: "unavailable",
+            available: false,
+          },
+        },
+        { onOpenDetails },
+      ),
+    )
+    await screen.findByText("Panel layout is global across projects.")
+
+    expect(screen.getByTestId("workbench-repository-state")).toHaveTextContent(
+      "Repository unavailable",
+    )
+    expect(screen.getByText(/not yet integrated \(P3-M7\)/)).toBeInTheDocument()
+    expect(screen.getByText(/Todos are not available in this milestone/)).toBeInTheDocument()
+    expect(
+      screen.getByText(/Project activity is not available in this milestone/),
+    ).toBeInTheDocument()
+    expect(screen.getByText(/Resources are not available until Phase 4/)).toBeInTheDocument()
+    expect(screen.queryByText(/\b0\b.*(todos?|resources?|accounts?|activity)/i)).toBeNull()
+    expect(screen.getByRole("region", { name: "Docs" })).toBeInTheDocument()
+
+    await user.click(screen.getByRole("button", { name: "Open Docs in project details" }))
+    expect(onOpenDetails).toHaveBeenCalledTimes(1)
+  }, 30_000)
+
+  it("offers details and restore actions in the project header", async () => {
+    const user = userEvent.setup()
+    const onToggleDetails = vi.fn()
+    const onRestore = vi.fn()
+    const { store } = fakeLayoutStore()
+    render(
+      workbench(
+        store,
+        {
+          status: "archived",
+          archivedAt: "2026-11-20T12:00:00Z",
+          archiveReason: "Paused",
+          statusBeforeArchive: "passive",
+        },
+        { onToggleDetails, onRestore },
+      ),
+    )
+    await screen.findByText("Panel layout is global across projects.")
+
+    const toggle = screen.getByRole("button", { name: "Project details" })
+    expect(toggle).toHaveAttribute("aria-expanded", "false")
+    await user.click(toggle)
+    expect(onToggleDetails).toHaveBeenCalledTimes(1)
+
+    await user.click(screen.getByRole("button", { name: "Restore project" }))
+    expect(onRestore).toHaveBeenCalledTimes(1)
+    expect(
+      screen.getByText(
+        "This project is archived and hidden from the default list. No data is deleted, and the workbench remains readable until it is restored.",
+      ),
+    ).toBeInTheDocument()
+  }, 30_000)
+})

@@ -147,7 +147,7 @@ test("pointer and keyboard panel behavior, semantic rendering, and accessibility
   await page.getByRole("button", { name: "Reset panel layout" }).click()
   await expect
     .poll(async () => (await layout(page)).panels.map((panel) => panel.size))
-    .toEqual([25, 25, 25, 25])
+    .toEqual([35, 35, 15, 15])
   expect(await page.evaluate(() => window.localStorage.length)).toBe(0)
   expect(
     await page
