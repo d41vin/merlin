@@ -35,6 +35,7 @@ pub enum AppErrorCode {
     UnsupportedPlatform,
     InvalidUrl,
     InvalidLaunch,
+    LaunchUnavailable,
     ProcessLaunch,
     Watcher,
 }

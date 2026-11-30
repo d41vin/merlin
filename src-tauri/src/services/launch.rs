@@ -5,7 +5,9 @@ use crate::error::{AppError, AppErrorCode};
 
 const HTTPS_PREFIX: &str = "https://";
 const MAX_URL_LENGTH: usize = 4_096;
-const DENIED_SHELL_EXECUTABLES: [&str; 8] = [
+const MAX_ARGUMENT_COUNT: usize = 64;
+const MAX_ARGUMENT_LENGTH: usize = 4_096;
+const DENIED_SHELL_EXECUTABLES: [&str; 13] = [
     "cmd.exe",
     "powershell.exe",
     "pwsh.exe",
@@ -14,7 +16,15 @@ const DENIED_SHELL_EXECUTABLES: [&str; 8] = [
     "mshta.exe",
     "rundll32.exe",
     "regsvr32.exe",
+    "wt.exe",
+    "wsl.exe",
+    "bash.exe",
+    "conhost.exe",
+    "openconsole.exe",
 ];
+
+#[cfg(windows)]
+const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
 
 /// A conservative ASCII HTTPS URL proof. Unicode hosts must use their ASCII/Punycode form.
 /// This validates a future system-browser action; it never opens a URL itself.
@@ -74,45 +84,9 @@ impl ValidatedLaunch {
         working_directory: &Path,
         arguments: Vec<String>,
     ) -> Result<Self, AppError> {
-        let executable = canonical_existing(executable, "executable")?;
-        if !executable.is_file() {
-            return Err(invalid_launch("executable must be an existing file"));
-        }
-        #[cfg(windows)]
-        if !executable
-            .extension()
-            .and_then(|value| value.to_str())
-            .is_some_and(|value| value.eq_ignore_ascii_case("exe"))
-        {
-            return Err(invalid_launch(
-                "Windows executable must have an .exe extension",
-            ));
-        }
-
-        if let Some(file_name) = executable.file_name().and_then(|value| value.to_str()) {
-            if DENIED_SHELL_EXECUTABLES
-                .iter()
-                .any(|denied| file_name.eq_ignore_ascii_case(denied))
-            {
-                return Err(invalid_launch(
-                    "shell, script-host, and indirect-launch executables are not allowed",
-                ));
-            }
-        }
-
-        let working_directory = canonical_existing(working_directory, "working directory")?;
-        if !working_directory.is_dir() {
-            return Err(invalid_launch(
-                "working directory must be an existing directory",
-            ));
-        }
-        if arguments.iter().any(|argument| {
-            argument.is_empty() || argument.len() > 32_000 || argument.chars().any(char::is_control)
-        }) {
-            return Err(invalid_launch(
-                "arguments must be nonempty bounded strings without NUL or control characters",
-            ));
-        }
+        let executable = canonical_executable(executable)?;
+        let working_directory = canonical_directory(working_directory, "working directory")?;
+        validate_argument_values(&arguments)?;
 
         Ok(Self {
             executable,
@@ -229,15 +203,208 @@ fn hex_digit(byte: u8) -> u8 {
     }
 }
 
-fn canonical_existing(path: &Path, role: &str) -> Result<PathBuf, AppError> {
-    std::fs::canonicalize(path)
-        .map_err(|_| invalid_launch(&format!("{role} must be an existing canonical path")))
+/// Canonicalizes an existing Windows executable and rejects unsafe launch hosts.
+pub fn canonical_executable(path: &Path) -> Result<PathBuf, AppError> {
+    let executable = std::fs::canonicalize(path)
+        .map_err(|_| invalid_launch("executable must be an existing canonical path"))?;
+    if !executable.is_file() {
+        return Err(invalid_launch("executable must be an existing file"));
+    }
+    if !executable
+        .extension()
+        .and_then(|value| value.to_str())
+        .is_some_and(|value| value.eq_ignore_ascii_case("exe"))
+    {
+        return Err(invalid_launch("executable must have an .exe extension"));
+    }
+    if let Some(file_name) = executable.file_name().and_then(|value| value.to_str()) {
+        if DENIED_SHELL_EXECUTABLES
+            .iter()
+            .any(|denied| file_name.eq_ignore_ascii_case(denied))
+        {
+            return Err(invalid_launch(
+                "shell, script-host, and indirect-launch executables are not allowed",
+            ));
+        }
+    }
+    Ok(executable)
+}
+
+/// Canonicalizes an existing directory used as a folder or working directory.
+pub fn canonical_directory(path: &Path, role: &'static str) -> Result<PathBuf, AppError> {
+    let directory = std::fs::canonicalize(path)
+        .map_err(|_| invalid_launch(format!("{role} must be an existing canonical path")))?;
+    if !directory.is_dir() {
+        return Err(invalid_launch(format!(
+            "{role} must be an existing directory"
+        )));
+    }
+    Ok(directory)
+}
+
+/// Validates already-resolved argument values. Literal secrets are rejected by the
+/// launch-action validator before this point; this function never echoes a value.
+pub fn validate_argument_values(arguments: &[String]) -> Result<(), AppError> {
+    if arguments.len() > MAX_ARGUMENT_COUNT {
+        return Err(invalid_launch("too many arguments"));
+    }
+    if arguments.iter().any(|argument| {
+        argument.is_empty()
+            || argument.len() > MAX_ARGUMENT_LENGTH
+            || argument.chars().any(char::is_control)
+    }) {
+        return Err(invalid_launch(
+            "arguments must be nonempty bounded strings without NUL or control characters",
+        ));
+    }
+    Ok(())
+}
+
+/// Boundary for opening URLs and folders outside the application. Tests provide fakes so
+/// no browser, Explorer window, or terminal is opened during automated verification.
+pub trait SystemOpener {
+    fn open_url(&self, url: &str) -> Result<(), AppError>;
+    fn open_folder(&self, path: &Path) -> Result<(), AppError>;
+}
+
+/// Boundary for starting typed direct processes. It never accepts a shell command string.
+pub trait ProcessSpawner {
+    fn spawn_application(&self, launch: &ValidatedLaunch) -> Result<(), AppError>;
+    fn spawn_terminal(&self, launch: &ValidatedLaunch) -> Result<(), AppError>;
+}
+
+#[derive(Debug, Default, Clone, Copy)]
+pub struct SystemLaunchBackend;
+
+#[cfg(windows)]
+impl SystemOpener for SystemLaunchBackend {
+    fn open_url(&self, url: &str) -> Result<(), AppError> {
+        open_with_shell(url)
+    }
+
+    fn open_folder(&self, path: &Path) -> Result<(), AppError> {
+        let target = path.to_str().ok_or_else(|| {
+            AppError::new(
+                AppErrorCode::PathUnavailable,
+                "folder path is not valid Unicode",
+            )
+        })?;
+        open_with_shell(target)
+    }
+}
+
+#[cfg(not(windows))]
+impl SystemOpener for SystemLaunchBackend {
+    fn open_url(&self, _url: &str) -> Result<(), AppError> {
+        Err(unsupported_platform())
+    }
+
+    fn open_folder(&self, _path: &Path) -> Result<(), AppError> {
+        Err(unsupported_platform())
+    }
+}
+
+#[cfg(windows)]
+impl ProcessSpawner for SystemLaunchBackend {
+    fn spawn_application(&self, launch: &ValidatedLaunch) -> Result<(), AppError> {
+        let mut command = direct_command(launch, true);
+        command
+            .spawn()
+            .map(|_| ())
+            .map_err(|_| process_launch_error())
+    }
+
+    fn spawn_terminal(&self, launch: &ValidatedLaunch) -> Result<(), AppError> {
+        use std::os::windows::process::CommandExt;
+
+        // The new console owns the child's standard handles, so terminal output stays visible
+        // there and is never redirected into Merlin or a log.
+        let mut command = direct_command(launch, false);
+        command.creation_flags(CREATE_NEW_CONSOLE);
+        command
+            .spawn()
+            .map(|_| ())
+            .map_err(|_| process_launch_error())
+    }
+}
+
+#[cfg(not(windows))]
+impl ProcessSpawner for SystemLaunchBackend {
+    fn spawn_application(&self, _launch: &ValidatedLaunch) -> Result<(), AppError> {
+        Err(unsupported_platform())
+    }
+
+    fn spawn_terminal(&self, _launch: &ValidatedLaunch) -> Result<(), AppError> {
+        Err(unsupported_platform())
+    }
+}
+
+#[cfg(windows)]
+fn direct_command(launch: &ValidatedLaunch, redirect_stdio: bool) -> Command {
+    let mut command = Command::new(launch.executable());
+    command
+        .args(launch.arguments())
+        .current_dir(launch.working_directory());
+    if redirect_stdio {
+        command
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+    }
+    command
+}
+
+#[cfg(windows)]
+fn open_with_shell(target: &str) -> Result<(), AppError> {
+    use windows::core::PCWSTR;
+    use windows::Win32::UI::Shell::ShellExecuteW;
+    use windows::Win32::UI::WindowsAndMessaging::SHOW_WINDOW_CMD;
+
+    if target.is_empty() || target.contains('\0') {
+        return Err(invalid_launch("system opener target is invalid"));
+    }
+    let operation: Vec<u16> = "open\0".encode_utf16().collect();
+    let target: Vec<u16> = target.encode_utf16().chain(std::iter::once(0)).collect();
+    // SAFETY: both UTF-16 buffers are NUL-terminated and live for the duration of the call.
+    // The open verb and SW_SHOWNORMAL show command do not grant any additional capability.
+    let result = unsafe {
+        ShellExecuteW(
+            None,
+            PCWSTR(operation.as_ptr()),
+            PCWSTR(target.as_ptr()),
+            PCWSTR::null(),
+            PCWSTR::null(),
+            SHOW_WINDOW_CMD(1),
+        )
+    };
+    if (result.0 as usize) <= 32 {
+        return Err(AppError::new(
+            AppErrorCode::ProcessLaunch,
+            "the system opener could not open the target",
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn unsupported_platform() -> AppError {
+    AppError::new(
+        AppErrorCode::UnsupportedPlatform,
+        "launch actions are unsupported on this platform",
+    )
+}
+
+fn process_launch_error() -> AppError {
+    AppError::new(
+        AppErrorCode::ProcessLaunch,
+        "validated process could not be launched",
+    )
 }
 
 fn invalid_url(message: &str) -> AppError {
     AppError::new(AppErrorCode::InvalidUrl, message)
 }
 
-fn invalid_launch(message: &str) -> AppError {
+fn invalid_launch(message: impl Into<String>) -> AppError {
     AppError::new(AppErrorCode::InvalidLaunch, message)
 }

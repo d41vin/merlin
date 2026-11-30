@@ -1,5 +1,6 @@
 pub mod activity;
 pub mod docs;
+pub mod launch_actions;
 pub mod layout;
 pub mod milestones;
 pub mod projects;
@@ -12,6 +13,10 @@ pub use docs::{
     docs_conflicts_list, docs_document_read, docs_editor_open, docs_editor_save, docs_file_create,
     docs_folder_create, docs_manifest_get, docs_manifest_scan, docs_propagate, docs_reconcile,
     docs_sync_recover, docs_watch_start, docs_watch_stop, DocsWatcherState,
+};
+pub use launch_actions::{
+    launch_action_create, launch_action_delete, launch_action_execute, launch_action_update,
+    launch_actions_list, project_open_chatgpt_url,
 };
 pub use layout::{preflight_get_layout, preflight_save_layout};
 pub use milestones::{milestone_create, milestone_set_status, milestone_update, milestones_list};

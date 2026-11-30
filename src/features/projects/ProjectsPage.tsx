@@ -11,7 +11,9 @@ import { DocsBackupPanel } from "@/features/docs/DocsBackupPanel"
 import { DocsBrowser } from "@/features/docs/DocsBrowser"
 import { DocsEditor } from "@/features/docs/DocsEditor"
 import { MilestonesSection } from "@/features/milestones/MilestonesSection"
+import { LaunchActionsSection } from "@/features/launch-actions/LaunchActionsSection"
 import { createActivityStore, type ActivityStore } from "@/activity/store"
+import { createLaunchActionStore, type LaunchActionStore } from "@/launch-actions/store"
 import {
   docsRootLabel,
   EDITABLE_PROJECT_STATUSES,
@@ -47,6 +49,7 @@ export function ProjectsPage({
   todoStore,
   milestoneStore,
   activityStore,
+  launchStore,
 }: {
   store?: ProjectStore
   docsStore?: DocsStore
@@ -54,6 +57,7 @@ export function ProjectsPage({
   todoStore?: TodoStore
   milestoneStore?: MilestoneStore
   activityStore?: ActivityStore
+  launchStore?: LaunchActionStore
 } = {}) {
   const [projectStore] = useState(() => store ?? createProjectStore())
   if (projectStore.kind === "browser-unavailable") {
@@ -72,6 +76,7 @@ export function ProjectsPage({
       todoStore={todoStore}
       milestoneStore={milestoneStore}
       activityStore={activityStore}
+      launchStore={launchStore}
     />
   )
 }
@@ -83,6 +88,7 @@ function NativeProjectsPage({
   todoStore: providedTodoStore,
   milestoneStore: providedMilestoneStore,
   activityStore: providedActivityStore,
+  launchStore: providedLaunchStore,
 }: {
   store: ProjectStore
   docsStore?: DocsStore
@@ -90,12 +96,14 @@ function NativeProjectsPage({
   todoStore?: TodoStore
   milestoneStore?: MilestoneStore
   activityStore?: ActivityStore
+  launchStore?: LaunchActionStore
 }) {
   const [docs] = useState(() => docsStore ?? createDocsStore())
   const [layoutStore] = useState(() => providedLayoutStore ?? createLayoutStore())
   const [todosStore] = useState(() => providedTodoStore ?? createTodoStore())
   const [milestonesStore] = useState(() => providedMilestoneStore ?? createMilestoneStore())
   const [activityStore] = useState(() => providedActivityStore ?? createActivityStore())
+  const [launchStore] = useState(() => providedLaunchStore ?? createLaunchActionStore())
   const [projects, setProjects] = useState<ProjectSummary[] | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [query, setQuery] = useState("")
@@ -342,6 +350,24 @@ function NativeProjectsPage({
       )
     } catch {
       setUrlError("ChatGPT project URL must be a valid HTTPS URL.")
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleOpenChatgptProject() {
+    if (!selected) return
+    setBusy(true)
+    setUrlError(null)
+    setErrorMessage(null)
+    setStatusMessage(null)
+    try {
+      await launchStore.openChatgptProject(selected.id)
+      setStatusMessage("ChatGPT project opened in the system browser.")
+    } catch {
+      setUrlError(
+        "The ChatGPT project URL could not be opened. Merlin did not expose the stored value.",
+      )
     } finally {
       setBusy(false)
     }
@@ -892,17 +918,29 @@ function NativeProjectsPage({
                           onChange={(event) => setUrlValue(event.target.value)}
                           placeholder="https://chatgpt.com/g/..."
                           autoComplete="off"
+                          disabled={selected.status === "archived" || busy}
                           aria-describedby="project-chatgpt-url-help"
                         />
                         <p className="merlin-metadata" id="project-chatgpt-url-help">
-                          HTTPS only. Merlin stores this link; opening it is not part of this
-                          milestone. Leave the field empty and save to clear it.
+                          {selected.status === "archived"
+                            ? "This project is archived. Restore it to change or open the ChatGPT project URL."
+                            : "HTTPS only. Merlin opens this link in the system browser, never an embedded WebView. Leave the field empty and save to clear it."}
                         </p>
                       </div>
                       <div>
-                        <Button type="submit" disabled={busy}>
+                        <Button type="submit" disabled={selected.status === "archived" || busy}>
                           Save URL
                         </Button>
+                        {selected.chatgptProjectUrl ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            onClick={() => void handleOpenChatgptProject()}
+                            disabled={selected.status === "archived" || busy}
+                          >
+                            Open ChatGPT project
+                          </Button>
+                        ) : null}
                       </div>
                       {urlError ? (
                         <p className="merlin-status" data-kind="error" role="alert">
@@ -910,6 +948,13 @@ function NativeProjectsPage({
                         </p>
                       ) : null}
                     </form>
+
+                    <LaunchActionsSection
+                      store={launchStore}
+                      projectId={selected.id}
+                      repositoryAvailable={selected.repository?.available === true}
+                      readOnly={selected.status === "archived"}
+                    />
 
                     <MilestonesSection
                       store={milestonesStore}

@@ -8,6 +8,7 @@ import type { PanelLayout } from "@/layout/model"
 import type { LayoutStore } from "@/layout/store"
 import type { MilestoneSummary } from "@/milestones/model"
 import type { MilestoneStore } from "@/milestones/store"
+import type { LaunchActionStore } from "@/launch-actions/store"
 import { PROJECTS_UNAVAILABLE_DESCRIPTION } from "@/projects/copy"
 import type { ProjectSummary } from "@/projects/model"
 import type { ProjectStore } from "@/projects/store"
@@ -268,6 +269,18 @@ function fakeTodoStore(initial: TodoDetail[]) {
     unlinkDoc: vi.fn(),
   }
   return store
+}
+
+function fakeLaunchActionStore(): LaunchActionStore {
+  return {
+    kind: "native",
+    list: vi.fn(async () => []),
+    create: vi.fn(),
+    update: vi.fn(),
+    delete: vi.fn(),
+    execute: vi.fn(),
+    openChatgptProject: vi.fn(async () => {}),
+  }
 }
 
 function editorDocument(projectId: string, relativePath: string): DocsEditorDocument {
@@ -767,6 +780,55 @@ describe("projects page", () => {
     await user.click(within(detail).getByRole("button", { name: "Save URL" }))
     expect(
       await within(detail).findByText("ChatGPT project URL must be a valid HTTPS URL."),
+    ).toBeInTheDocument()
+  }, 30_000)
+
+  it("opens the stored ChatGPT project URL externally", async () => {
+    const user = userEvent.setup()
+    const existing = project({
+      name: "Apollo",
+      chatgptProjectUrl: "https://chatgpt.com/g/apollo",
+    })
+    const { store } = createFakeStore([existing])
+    const launchStore = fakeLaunchActionStore()
+    render(<ProjectsPage store={store} launchStore={launchStore} />)
+
+    const detail = await screen.findByRole("region", { name: "Project registration" })
+    await user.click(within(detail).getByRole("button", { name: "Open ChatGPT project" }))
+    await waitFor(() => expect(launchStore.openChatgptProject).toHaveBeenCalledWith(existing.id))
+    expect(
+      await screen.findByText("ChatGPT project opened in the system browser."),
+    ).toBeInTheDocument()
+    expect(store.setChatgptUrl).not.toHaveBeenCalled()
+  })
+
+  it("keeps the ChatGPT URL form and open action read-only for archived projects", async () => {
+    const archived = project({
+      name: "Old Apollo",
+      status: "archived",
+      archivedAt: "2026-11-20T12:00:00Z",
+      archiveReason: "Paused",
+      statusBeforeArchive: "passive",
+      chatgptProjectUrl: "https://chatgpt.com/g/old-apollo",
+    })
+    const { store } = createFakeStore([archived])
+    const launchStore = fakeLaunchActionStore()
+    render(<ProjectsPage store={store} launchStore={launchStore} />)
+
+    await screen.findByRole("combobox", { name: "Filter by status" })
+    await userEvent.selectOptions(
+      screen.getByRole("combobox", { name: "Filter by status" }),
+      "archived",
+    )
+    await userEvent.click(await screen.findByRole("row", { name: /Old Apollo/ }))
+    const detail = screen.getByRole("region", { name: "Project registration" })
+    expect(within(detail).getByRole("textbox", { name: "ChatGPT project URL" })).toBeDisabled()
+    expect(within(detail).getByRole("button", { name: "Save URL" })).toBeDisabled()
+    expect(within(detail).getByRole("button", { name: "Open ChatGPT project" })).toBeDisabled()
+    expect(
+      within(detail).getByText(
+        "This project is archived. Restore it to change or open the ChatGPT project URL.",
+      ),
     ).toBeInTheDocument()
   })
 

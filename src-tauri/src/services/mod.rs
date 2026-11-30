@@ -13,6 +13,7 @@ pub mod docs_watch;
 pub mod git_context;
 pub mod git_process;
 pub mod launch;
+pub mod launch_actions;
 pub mod layout;
 pub mod milestones;
 pub mod project_lifecycle;

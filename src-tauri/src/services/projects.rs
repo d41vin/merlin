@@ -12,7 +12,7 @@ use crate::db::{utc_timestamp, AppDatabase};
 use crate::error::{AppError, AppErrorCode};
 use crate::filesystem::path::RegisteredRoot;
 use crate::services::activity::{record_merlin_event_best_effort, ActivityEventType};
-use crate::services::launch::ValidatedHttpsUrl;
+use crate::services::launch::{SystemLaunchBackend, SystemOpener, ValidatedHttpsUrl};
 use crate::services::project_lifecycle;
 
 pub const PROJECT_STORE_DIRECTORY: &str = "project-store";
@@ -356,6 +356,7 @@ impl<'a> ProjectService<'a> {
             .repository
             .get(project_id)?
             .ok_or_else(|| invalid_project("project does not exist"))?;
+        self.ensure_project_mutable(&project)?;
         let url = normalize_chatgpt_project_url(url)?;
         let timestamp = utc_timestamp()?;
         if !self
@@ -365,6 +366,31 @@ impl<'a> ProjectService<'a> {
             return Err(invalid_project("project could not be updated"));
         }
         self.get_project(&project.id)
+    }
+
+    pub fn open_chatgpt_url(&self, project_id: &str) -> Result<(), AppError> {
+        let backend = SystemLaunchBackend;
+        self.open_chatgpt_url_with_opener(project_id, &backend)
+    }
+
+    /// Testable external-open path. The opener is injected so automated tests never start a
+    /// browser while still exercising the same validation and archive rules.
+    pub fn open_chatgpt_url_with_opener(
+        &self,
+        project_id: &str,
+        opener: &dyn SystemOpener,
+    ) -> Result<(), AppError> {
+        let project = self
+            .repository
+            .get(project_id)?
+            .ok_or_else(|| invalid_project("project does not exist"))?;
+        self.ensure_project_mutable(&project)?;
+        let url = project
+            .chatgpt_project_url
+            .as_deref()
+            .ok_or_else(|| invalid_project("no ChatGPT project URL is configured"))?;
+        let url = ValidatedHttpsUrl::parse(url)?;
+        opener.open_url(url.as_str())
     }
 
     pub fn create_project(
@@ -626,6 +652,16 @@ impl<'a> ProjectService<'a> {
         };
         self.repository.upsert_docs_root(&docs_root)?;
         self.get_project(&project.id)
+    }
+
+    fn ensure_project_mutable(&self, project: &ProjectRecord) -> Result<(), AppError> {
+        match ProjectStatus::parse(&project.status) {
+            Some(ProjectStatus::Archived) => Err(invalid_project(
+                "archived projects are read-only until they are restored",
+            )),
+            Some(_) => Ok(()),
+            None => Err(AppError::database()),
+        }
     }
 
     fn summary(&self, project: &ProjectRecord) -> Result<ProjectSummary, AppError> {

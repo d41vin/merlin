@@ -1800,3 +1800,142 @@
   margin-top: 3px;
   accent-color: var(--accent);
 }
+
+.merlin-launch-actions {
+  display: grid;
+  gap: var(--panel-padding);
+  padding-top: var(--panel-padding);
+  border-top: var(--border-width) solid var(--border-hairline);
+}
+
+.merlin-launch-actions-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--panel-padding);
+}
+
+.merlin-launch-actions-header > div {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.merlin-launch-actions-header .merlin-label,
+.merlin-launch-actions-header p {
+  margin: 0;
+}
+
+.merlin-launch-action-list {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.merlin-launch-action-row {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding: var(--panel-padding);
+  border: var(--border-width) solid var(--border-hairline);
+  border-left: var(--active-indicator-width) solid var(--text-link);
+  border-radius: var(--radius-control);
+  background: var(--bg-surface-2);
+}
+
+.merlin-launch-action-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.merlin-launch-action-name {
+  font-weight: 600;
+}
+
+.merlin-launch-action-kind {
+  color: var(--text-tertiary);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: var(--tracking-metadata);
+  text-transform: uppercase;
+}
+
+.merlin-launch-action-config {
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.merlin-launch-action-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.merlin-launch-argument-editor {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: var(--panel-padding);
+  border: var(--border-width) solid var(--border-hairline);
+  border-radius: var(--radius-control);
+}
+
+.merlin-launch-argument-row {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding: var(--panel-padding);
+  border: var(--border-width) solid var(--border-hairline);
+  border-radius: var(--radius-control);
+  background: var(--bg-canvas);
+}
+
+.merlin-launch-argument-token {
+  display: inline-block;
+  padding: 1px 6px;
+  border: var(--border-width) solid var(--border-hairline);
+  border-radius: var(--radius-control);
+  color: var(--text-tertiary);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: var(--tracking-metadata);
+  text-transform: uppercase;
+}
+
+.merlin-launch-confirm-facts {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
+
+.merlin-launch-confirm-facts > div {
+  display: grid;
+  grid-template-columns: minmax(96px, 140px) minmax(0, 1fr);
+  gap: 8px;
+}
+
+.merlin-launch-confirm-facts dt {
+  color: var(--text-tertiary);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: var(--tracking-metadata);
+  text-transform: uppercase;
+}
+
+.merlin-launch-confirm-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.merlin-launch-confirm-facts ul {
+  margin: 0;
+  padding-left: 18px;
+}

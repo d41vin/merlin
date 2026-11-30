@@ -118,3 +118,36 @@ fn shell_interpreters_are_rejected() {
     .expect_err("shell interpreter accepted");
     assert_eq!(error.code, AppErrorCode::InvalidLaunch);
 }
+
+#[test]
+fn indirect_shell_hosts_are_denied_but_language_runtimes_remain_allowed() {
+    let directory = tempfile::tempdir().expect("temporary directory");
+    for denied in [
+        "wt.exe",
+        "wsl.exe",
+        "bash.exe",
+        "conhost.exe",
+        "openconsole.exe",
+        "pwsh.exe",
+        "wscript.exe",
+        "cscript.exe",
+        "mshta.exe",
+        "rundll32.exe",
+        "regsvr32.exe",
+    ] {
+        let path = directory.path().join(denied);
+        fs::write(&path, b"fixture").expect("host fixture");
+        let error = ValidatedLaunch::new(&path, directory.path(), Vec::new())
+            .expect_err("indirect shell host accepted");
+        assert_eq!(error.code, AppErrorCode::InvalidLaunch, "{denied}");
+    }
+
+    for allowed in ["node.exe", "python.exe", "tool.exe"] {
+        let path = directory.path().join(allowed);
+        fs::write(&path, b"fixture").expect("runtime fixture");
+        assert!(
+            ValidatedLaunch::new(&path, directory.path(), Vec::new()).is_ok(),
+            "{allowed} should remain a typed executable"
+        );
+    }
+}

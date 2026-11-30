@@ -4,6 +4,7 @@ pub mod backups;
 pub mod conflicts;
 pub mod docs;
 pub mod edits;
+pub mod launch_actions;
 pub mod milestones;
 pub mod path;
 pub mod projects;
