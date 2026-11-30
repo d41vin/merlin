@@ -3,6 +3,7 @@ pub mod backups;
 pub mod conflicts;
 pub mod docs;
 pub mod edits;
+pub mod milestones;
 pub mod path;
 pub mod projects;
 pub mod propagation;

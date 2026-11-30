@@ -34,6 +34,7 @@ function project(overrides: Partial<ProjectSummary> = {}): ProjectSummary {
       status: "active",
       available: true,
     },
+    nextMilestone: null,
     projectStorePath: `C:/data/project-store/${id}`,
     projectStoreReady: true,
     ...overrides,

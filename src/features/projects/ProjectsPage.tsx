@@ -10,6 +10,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { DocsBackupPanel } from "@/features/docs/DocsBackupPanel"
 import { DocsBrowser } from "@/features/docs/DocsBrowser"
 import { DocsEditor } from "@/features/docs/DocsEditor"
+import { MilestonesSection } from "@/features/milestones/MilestonesSection"
 import {
   docsRootLabel,
   EDITABLE_PROJECT_STATUSES,
@@ -22,6 +23,7 @@ import {
 import { PROJECTS_UNAVAILABLE_DESCRIPTION } from "@/projects/copy"
 import {
   filterProjects,
+  nextMilestoneLabel,
   PROJECT_LIST_FILTERS,
   PROJECT_LIST_FILTER_LABELS,
   repositoryStateLabel,
@@ -30,6 +32,7 @@ import {
 import { createProjectStore, type ProjectStore } from "@/projects/store"
 import { createDocsStore, type DocsStore } from "@/docs/store"
 import { createLayoutStore, type LayoutStore } from "@/layout/store"
+import { createMilestoneStore, type MilestoneStore } from "@/milestones/store"
 import { ProjectWorkbench } from "@/features/projects/ProjectWorkbench"
 import { TodosPanel } from "@/features/todos/TodosPanel"
 import { createTodoStore, type TodoStore } from "@/todos/store"
@@ -41,11 +44,13 @@ export function ProjectsPage({
   docsStore,
   layoutStore,
   todoStore,
+  milestoneStore,
 }: {
   store?: ProjectStore
   docsStore?: DocsStore
   layoutStore?: LayoutStore
   todoStore?: TodoStore
+  milestoneStore?: MilestoneStore
 } = {}) {
   const [projectStore] = useState(() => store ?? createProjectStore())
   if (projectStore.kind === "browser-unavailable") {
@@ -62,6 +67,7 @@ export function ProjectsPage({
       docsStore={docsStore}
       layoutStore={layoutStore}
       todoStore={todoStore}
+      milestoneStore={milestoneStore}
     />
   )
 }
@@ -71,15 +77,18 @@ function NativeProjectsPage({
   docsStore,
   layoutStore: providedLayoutStore,
   todoStore: providedTodoStore,
+  milestoneStore: providedMilestoneStore,
 }: {
   store: ProjectStore
   docsStore?: DocsStore
   layoutStore?: LayoutStore
   todoStore?: TodoStore
+  milestoneStore?: MilestoneStore
 }) {
   const [docs] = useState(() => docsStore ?? createDocsStore())
   const [layoutStore] = useState(() => providedLayoutStore ?? createLayoutStore())
   const [todosStore] = useState(() => providedTodoStore ?? createTodoStore())
+  const [milestonesStore] = useState(() => providedMilestoneStore ?? createMilestoneStore())
   const [projects, setProjects] = useState<ProjectSummary[] | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [query, setQuery] = useState("")
@@ -626,6 +635,7 @@ function NativeProjectsPage({
                       <tr>
                         <th scope="col">Project</th>
                         <th scope="col">Status</th>
+                        <th scope="col">Next milestone</th>
                         <th scope="col">Repository state</th>
                         <th scope="col">Docs state</th>
                       </tr>
@@ -646,6 +656,7 @@ function NativeProjectsPage({
                         >
                           <th scope="row">{project.name}</th>
                           <td>{PROJECT_STATUS_LABELS[project.status]}</td>
+                          <td>{nextMilestoneLabel(project)}</td>
                           <td>{repositoryStateLabel(project)}</td>
                           <td>{docsRootLabel(project)}</td>
                         </tr>
@@ -891,6 +902,19 @@ function NativeProjectsPage({
                         </p>
                       ) : null}
                     </form>
+
+                    <MilestonesSection
+                      store={milestonesStore}
+                      projectId={selected.id}
+                      readOnly={selected.status === "archived"}
+                      onChanged={() => {
+                        void reloadProjects(selected.id).catch(() =>
+                          setErrorMessage(
+                            "The project list could not be refreshed after the milestone change.",
+                          ),
+                        )
+                      }}
+                    />
 
                     <div className="merlin-project-actions">
                       {selected.status !== "archived" ? (

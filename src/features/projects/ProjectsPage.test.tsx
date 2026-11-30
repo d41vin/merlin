@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vitest"
 
@@ -6,6 +6,8 @@ import type { DocsEditorDocument, DocsManifest } from "@/docs/model"
 import type { DocsStore } from "@/docs/store"
 import type { PanelLayout } from "@/layout/model"
 import type { LayoutStore } from "@/layout/store"
+import type { MilestoneSummary } from "@/milestones/model"
+import type { MilestoneStore } from "@/milestones/store"
 import { PROJECTS_UNAVAILABLE_DESCRIPTION } from "@/projects/copy"
 import type { ProjectSummary } from "@/projects/model"
 import type { ProjectStore } from "@/projects/store"
@@ -35,6 +37,7 @@ function project(overrides: Partial<ProjectSummary> = {}): ProjectSummary {
       status: "active",
       available: true,
     },
+    nextMilestone: null,
     projectStorePath: `C:/data/project-store/${id}`,
     projectStoreReady: true,
     ...overrides,
@@ -170,6 +173,46 @@ function fakeLayoutStore(initial: PanelLayout | null = null) {
   const save = vi.fn(async () => {})
   const store: LayoutStore = { kind: "sqlite", load, save }
   return { store, load, save }
+}
+
+function fakeMilestoneStore(initial: MilestoneSummary[] = []) {
+  let milestones = [...initial]
+  let sequence = initial.length
+  const find = (milestoneId: string) => {
+    const value = milestones.find((candidate) => candidate.id === milestoneId)
+    if (!value) throw new Error("missing milestone")
+    return value
+  }
+  const store: MilestoneStore = {
+    kind: "native",
+    list: vi.fn(async () => [...milestones]),
+    create: vi.fn(async (projectId, title, description, targetDate) => {
+      sequence += 1
+      const created: MilestoneSummary = {
+        id: `cccccccc-cccc-4ccc-8ccc-${String(sequence).padStart(12, "0")}`,
+        projectId,
+        title,
+        description,
+        targetDate,
+        status: "upcoming",
+        createdAt: "2026-11-30T00:00:00Z",
+        updatedAt: "2026-11-30T00:00:00Z",
+      }
+      milestones = [...milestones, created]
+      return created
+    }),
+    update: vi.fn(async (milestoneId, title, description, targetDate) => {
+      const updated = { ...find(milestoneId), title, description, targetDate }
+      milestones = milestones.map((entry) => (entry.id === milestoneId ? updated : entry))
+      return updated
+    }),
+    setStatus: vi.fn(async (milestoneId, status) => {
+      const updated = { ...find(milestoneId), status }
+      milestones = milestones.map((entry) => (entry.id === milestoneId ? updated : entry))
+      return updated
+    }),
+  }
+  return { store, milestones: () => milestones }
 }
 
 function summaryOf(todo: TodoDetail): TodoSummary {
@@ -314,9 +357,83 @@ describe("projects page", () => {
     expect(screen.getByRole("combobox", { name: "Filter by status" })).toBeInTheDocument()
     expect(screen.getByRole("columnheader", { name: "Project" })).toBeInTheDocument()
     expect(screen.getByRole("columnheader", { name: "Status" })).toBeInTheDocument()
+    expect(screen.getByRole("columnheader", { name: "Next milestone" })).toBeInTheDocument()
     expect(screen.getByRole("columnheader", { name: "Repository state" })).toBeInTheDocument()
     expect(screen.getByRole("columnheader", { name: "Docs state" })).toBeInTheDocument()
     expect(screen.getByRole("rowheader", { name: "Apollo" })).toBeInTheDocument()
+  })
+
+  it("shows the derived next milestone or an honest empty state for every row", async () => {
+    const { store } = createFakeStore([
+      project({
+        name: "Dated project",
+        nextMilestone: {
+          id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+          title: "Launch",
+          targetDate: "2026-12-15",
+        },
+      }),
+      project({
+        id: "22222222-2222-4222-8222-222222222222",
+        name: "Untitled project",
+        nextMilestone: {
+          id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+          title: "",
+          targetDate: null,
+        },
+      }),
+      project({
+        id: "33333333-3333-4333-8333-333333333333",
+        name: "Quiet project",
+        nextMilestone: null,
+      }),
+    ])
+    render(<ProjectsPage store={store} />)
+
+    const dated = await screen.findByRole("row", { name: /Dated project/ })
+    expect(within(dated).getByText("Launch · 2026-12-15")).toBeInTheDocument()
+    expect(
+      within(screen.getByRole("row", { name: /Untitled project/ })).getByText("Untitled milestone"),
+    ).toBeInTheDocument()
+    expect(
+      within(screen.getByRole("row", { name: /Quiet project/ })).getByText("None upcoming"),
+    ).toBeInTheDocument()
+  })
+
+  it("refreshes the project list after a milestone change", async () => {
+    const user = userEvent.setup()
+    const existing = project({ name: "Apollo" })
+    const projectStore = createFakeStore([existing])
+    const milestoneStore = fakeMilestoneStore([])
+    vi.mocked(projectStore.store.list).mockImplementation(async () => {
+      const next = milestoneStore.milestones().find((milestone) => milestone.status === "upcoming")
+      return projectStore.projects.map((candidate) => ({
+        ...candidate,
+        nextMilestone: next
+          ? { id: next.id, title: next.title, targetDate: next.targetDate }
+          : null,
+      }))
+    })
+    render(<ProjectsPage store={projectStore.store} milestoneStore={milestoneStore.store} />)
+
+    const row = await screen.findByRole("row", { name: /Apollo/ })
+    expect(within(row).getByText("None upcoming")).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "New milestone" }))
+    const dialog = screen.getByRole("dialog", { name: "New milestone" })
+    await user.type(within(dialog).getByRole("textbox", { name: "Title (optional)" }), "Launch")
+    fireEvent.change(within(dialog).getByLabelText("Target date (optional)"), {
+      target: { value: "2026-12-15" },
+    })
+    await user.click(within(dialog).getByRole("button", { name: "Save milestone" }))
+
+    await waitFor(() => expect(within(row).getByText("Launch · 2026-12-15")).toBeInTheDocument())
+    expect(milestoneStore.store.create).toHaveBeenCalledWith(
+      existing.id,
+      "Launch",
+      "",
+      "2026-12-15",
+    )
+    expect(projectStore.store.list).toHaveBeenCalledTimes(2)
   })
 
   it("keeps a repository-unavailable project accessible", async () => {

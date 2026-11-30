@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest"
 
-import { filterProjects, matchesProjectQuery, repositoryStateLabel } from "@/projects/list"
+import {
+  filterProjects,
+  matchesProjectQuery,
+  nextMilestoneLabel,
+  repositoryStateLabel,
+} from "@/projects/list"
 import type { ProjectSummary } from "@/projects/model"
 
 function project(overrides: Partial<ProjectSummary> = {}): ProjectSummary {
@@ -18,6 +23,7 @@ function project(overrides: Partial<ProjectSummary> = {}): ProjectSummary {
     chatgptProjectUrl: null,
     repository: null,
     docsRoot: null,
+    nextMilestone: null,
     projectStorePath: `C:/data/project-store/${id}`,
     projectStoreReady: true,
     ...overrides,
@@ -115,5 +121,31 @@ describe("project list predicates", () => {
         }),
       ),
     ).toBe("Unavailable")
+  })
+
+  it("shows only the derived next milestone or an honest empty label", () => {
+    expect(nextMilestoneLabel(project())).toBe("None upcoming")
+    expect(
+      nextMilestoneLabel(
+        project({
+          nextMilestone: {
+            id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+            title: "Launch",
+            targetDate: "2026-12-15",
+          },
+        }),
+      ),
+    ).toBe("Launch · 2026-12-15")
+    expect(
+      nextMilestoneLabel(
+        project({
+          nextMilestone: {
+            id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+            title: "   ",
+            targetDate: null,
+          },
+        }),
+      ),
+    ).toBe("Untitled milestone")
   })
 })

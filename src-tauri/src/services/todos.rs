@@ -1,8 +1,6 @@
 use std::path::{Component, Path};
 
 use serde::Serialize;
-use time::macros::format_description;
-use time::Date;
 use uuid::Uuid;
 
 use crate::db::docs::{DocsFileRecord, DocsFilesRepository};
@@ -10,6 +8,7 @@ use crate::db::projects::{ProjectRecord, ProjectsRepository};
 use crate::db::todos::{TodoDocumentRecord, TodoRecord, TodosRepository};
 use crate::db::{utc_timestamp, AppDatabase};
 use crate::error::{AppError, AppErrorCode};
+use crate::services::date::normalize_date_only;
 use crate::services::projects::ProjectStatus;
 
 const MAX_TODO_TITLE_LENGTH: usize = 200;
@@ -387,23 +386,7 @@ fn link_target_present(record: &DocsFileRecord) -> bool {
 }
 
 pub(crate) fn normalize_due_date(value: Option<&str>) -> Result<Option<String>, AppError> {
-    let Some(value) = value else {
-        return Ok(None);
-    };
-    let trimmed = value.trim();
-    if trimmed.is_empty() {
-        return Ok(None);
-    }
-    let format = format_description!("[year]-[month]-[day]");
-    if trimmed.len() != 10 {
-        return Err(invalid_due_date());
-    }
-    let date = Date::parse(trimmed, format).map_err(|_| invalid_due_date())?;
-    let canonical = date.format(format).map_err(|_| invalid_due_date())?;
-    if canonical != trimmed {
-        return Err(invalid_due_date());
-    }
-    Ok(Some(canonical))
+    normalize_date_only(value).map_err(|_| invalid_due_date())
 }
 
 pub(crate) fn normalize_relative_path(value: &str) -> Result<String, AppError> {

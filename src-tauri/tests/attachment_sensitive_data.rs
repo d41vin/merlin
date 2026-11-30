@@ -171,7 +171,7 @@ fn v11_database_upgrades_to_v12_with_sensitive_data_metadata() {
             row.get(0)
         })
         .expect("count migrations");
-    assert_eq!(migration_count, 14);
+    assert_eq!(migration_count, 15);
     let table: i64 = connection
         .query_row(
             "SELECT count(*) FROM sqlite_master WHERE type = 'table' \

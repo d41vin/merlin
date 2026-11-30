@@ -703,6 +703,158 @@
   gap: 4px;
 }
 
+.merlin-milestones {
+  display: grid;
+  gap: var(--panel-padding);
+  padding-top: var(--panel-padding);
+  border-top: var(--border-width) solid var(--border-hairline);
+}
+
+.merlin-milestones-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--panel-padding);
+}
+
+.merlin-milestones-header > div {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.merlin-milestones-header .merlin-label {
+  margin: 0;
+}
+
+.merlin-milestones-header p {
+  margin: 0;
+}
+
+.merlin-milestone-groups {
+  display: grid;
+  gap: var(--panel-padding);
+}
+
+.merlin-milestone-group-title {
+  display: flex;
+  align-items: baseline;
+  gap: 2px;
+  margin: 0 0 4px;
+  color: var(--text-tertiary);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: var(--tracking-metadata);
+  text-transform: uppercase;
+}
+
+.merlin-milestone-count {
+  color: var(--text-tertiary);
+  font-weight: 400;
+}
+
+.merlin-milestone-list {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.merlin-milestone-row {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding: var(--panel-padding);
+  border: var(--border-width) solid var(--border-hairline);
+  border-left: var(--active-indicator-width) solid var(--border-hairline);
+  border-radius: var(--radius-control);
+  background: var(--bg-surface-2);
+}
+
+.merlin-milestone-row[data-status="upcoming"] {
+  border-left-color: var(--text-link);
+}
+
+.merlin-milestone-row[data-status="completed"] {
+  border-left-color: var(--success);
+}
+
+.merlin-milestone-row[data-status="cancelled"] {
+  border-left-color: var(--text-tertiary);
+}
+
+.merlin-milestone-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  min-width: 0;
+}
+
+.merlin-milestone-title {
+  color: var(--text-primary);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.merlin-milestone-target,
+.merlin-milestone-created {
+  color: var(--text-tertiary);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: var(--tracking-metadata);
+}
+
+.merlin-milestone-status {
+  display: inline-block;
+  padding: 1px 6px;
+  border: var(--border-width) solid var(--border-hairline);
+  border-radius: var(--radius-control);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: var(--tracking-metadata);
+  text-transform: uppercase;
+}
+
+.merlin-milestone-status[data-status="upcoming"] {
+  border-color: var(--text-link);
+  color: var(--text-link);
+}
+
+.merlin-milestone-status[data-status="completed"] {
+  border-color: var(--success);
+  color: var(--success);
+}
+
+.merlin-milestone-status[data-status="cancelled"] {
+  border-color: var(--text-tertiary);
+  color: var(--text-tertiary);
+}
+
+.merlin-milestone-description {
+  margin: 0;
+  color: var(--text-secondary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.merlin-milestone-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.merlin-milestone-status-select {
+  min-height: var(--row-height);
+  padding: 2px 6px;
+  font-size: 11px;
+}
+
 @media (max-width: 900px) {
   .merlin-projects-layout {
     grid-template-columns: minmax(0, 1fr);

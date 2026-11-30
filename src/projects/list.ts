@@ -50,3 +50,12 @@ export function repositoryStateLabel(project: ProjectSummary): string {
   }
   return project.repository.available ? "Available" : "Unavailable"
 }
+
+export function nextMilestoneLabel(project: ProjectSummary): string {
+  const milestone = project.nextMilestone
+  if (!milestone) {
+    return "None upcoming"
+  }
+  const title = milestone.title.trim() || "Untitled milestone"
+  return milestone.targetDate ? `${title} · ${milestone.targetDate}` : title
+}

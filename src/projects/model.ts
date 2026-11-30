@@ -22,6 +22,12 @@ export interface DocsRootSummary {
   available: boolean
 }
 
+export interface NextMilestone {
+  id: string
+  title: string
+  targetDate: string | null
+}
+
 export interface ProjectSummary {
   id: string
   name: string
@@ -35,6 +41,7 @@ export interface ProjectSummary {
   chatgptProjectUrl: string | null
   repository: RepositorySummary | null
   docsRoot: DocsRootSummary | null
+  nextMilestone: NextMilestone | null
   projectStorePath: string
   projectStoreReady: boolean
 }

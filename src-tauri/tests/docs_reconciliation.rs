@@ -125,7 +125,7 @@ fn v6_database_upgrades_to_v7_and_creates_reconciliation_tables() {
             row.get(0)
         })
         .expect("count migrations");
-    assert_eq!(migration_count, 14);
+    assert_eq!(migration_count, 15);
     for table in ["docs_reconciliation_state", "docs_reconciliation_items"] {
         let count: i64 = connection
             .query_row(

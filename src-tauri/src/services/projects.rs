@@ -5,6 +5,7 @@ use uuid::Uuid;
 
 use crate::db::backups::DocsBackupRepository;
 use crate::db::docs::DocsFilesRepository;
+use crate::db::milestones::{next_upcoming_milestone, MilestonesRepository};
 use crate::db::projects::{DocsRootRecord, ProjectRecord, ProjectsRepository, RepositoryRecord};
 use crate::db::{utc_timestamp, AppDatabase};
 use crate::error::{AppError, AppErrorCode};
@@ -157,6 +158,14 @@ pub struct DocsRootSummary {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct NextMilestoneSummary {
+    pub id: String,
+    pub title: String,
+    pub target_date: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ProjectSummary {
     pub id: String,
     pub name: String,
@@ -170,6 +179,7 @@ pub struct ProjectSummary {
     pub chatgpt_project_url: Option<String>,
     pub repository: Option<RepositorySummary>,
     pub docs_root: Option<DocsRootSummary>,
+    pub next_milestone: Option<NextMilestoneSummary>,
     pub project_store_path: String,
     pub project_store_ready: bool,
 }
@@ -216,6 +226,7 @@ pub struct ProjectService<'a> {
     repository: ProjectsRepository<'a>,
     files: DocsFilesRepository<'a>,
     backups: DocsBackupRepository<'a>,
+    milestones: MilestonesRepository<'a>,
 }
 
 impl<'a> ProjectService<'a> {
@@ -225,6 +236,7 @@ impl<'a> ProjectService<'a> {
             repository: ProjectsRepository::new(database),
             files: DocsFilesRepository::new(database),
             backups: DocsBackupRepository::new(database),
+            milestones: MilestonesRepository::new(database),
         }
     }
 
@@ -605,6 +617,7 @@ impl<'a> ProjectService<'a> {
             .transpose()?;
         let project_store_path = self.project_store_path(&project.id)?;
         let project_store_ready = self.project_store_ready(&project_store_path);
+        let next_milestone = self.next_milestone(&project.id)?;
 
         Ok(ProjectSummary {
             id: project.id.clone(),
@@ -622,9 +635,21 @@ impl<'a> ProjectService<'a> {
             chatgpt_project_url: project.chatgpt_project_url.clone(),
             repository,
             docs_root,
+            next_milestone,
             project_store_path: path_string(&project_store_path)?,
             project_store_ready,
         })
+    }
+
+    fn next_milestone(&self, project_id: &str) -> Result<Option<NextMilestoneSummary>, AppError> {
+        let upcoming = self.milestones.list_upcoming(project_id)?;
+        Ok(
+            next_upcoming_milestone(&upcoming).map(|milestone| NextMilestoneSummary {
+                id: milestone.id.clone(),
+                title: milestone.title.clone(),
+                target_date: milestone.target_date.clone(),
+            }),
+        )
     }
 
     fn repository_summary(
