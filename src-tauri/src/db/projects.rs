@@ -12,6 +12,10 @@ pub(crate) struct ProjectRecord {
     pub(crate) status: String,
     pub(crate) created_at: String,
     pub(crate) updated_at: String,
+    pub(crate) archived_at: Option<String>,
+    pub(crate) archive_reason: Option<String>,
+    pub(crate) chatgpt_project_url: Option<String>,
+    pub(crate) status_before_archive: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -51,10 +55,9 @@ impl<'a> ProjectsRepository<'a> {
 
     pub(crate) fn list(&self) -> Result<Vec<ProjectRecord>, AppError> {
         let connection = self.database.lock()?;
-        let mut statement = connection.prepare(
-            "SELECT id, name, description, status, created_at, updated_at \
-             FROM projects ORDER BY name COLLATE NOCASE, id",
-        )?;
+        let mut statement = connection.prepare(&format!(
+            "SELECT {PROJECT_COLUMNS} FROM projects ORDER BY name COLLATE NOCASE, id"
+        ))?;
         let rows = statement.query_map([], project_from_row)?;
         let mut projects = Vec::new();
         for project in rows {
@@ -68,8 +71,7 @@ impl<'a> ProjectsRepository<'a> {
         let connection = self.database.lock()?;
         Ok(connection
             .query_row(
-                "SELECT id, name, description, status, created_at, updated_at \
-                 FROM projects WHERE id = ?1",
+                &format!("SELECT {PROJECT_COLUMNS} FROM projects WHERE id = ?1"),
                 params![project_id],
                 project_from_row,
             )
@@ -85,15 +87,21 @@ impl<'a> ProjectsRepository<'a> {
         let mut connection = self.database.lock()?;
         let transaction = connection.transaction()?;
         transaction.execute(
-            "INSERT INTO projects (id, name, description, status, created_at, updated_at) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            "INSERT INTO projects (\
+                id, name, description, status, created_at, updated_at, \
+                archived_at, archive_reason, chatgpt_project_url, status_before_archive\
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
             params![
                 project.id,
                 project.name,
                 project.description,
                 project.status,
                 project.created_at,
-                project.updated_at
+                project.updated_at,
+                project.archived_at,
+                project.archive_reason,
+                project.chatgpt_project_url,
+                project.status_before_archive
             ],
         )?;
         insert_or_replace_docs_root(&transaction, docs_root)?;
@@ -128,14 +136,15 @@ impl<'a> ProjectsRepository<'a> {
             .query_row(
                 &format!(
                     "SELECT p.id, p.name, p.description, p.status, p.created_at, p.updated_at, \
-                     {REPOSITORY_COLUMNS} \
+                     p.archived_at, p.archive_reason, p.chatgpt_project_url, \
+                     p.status_before_archive, {REPOSITORY_COLUMNS} \
                      FROM repository_connections r JOIN projects p ON p.id = r.project_id \
                      WHERE r.canonical_local_path = ?1 COLLATE NOCASE \
                         OR (?2 IS NOT NULL AND r.remote_identity = ?2 COLLATE NOCASE) \
                      LIMIT 1"
                 ),
                 params![canonical_local_path, remote_identity],
-                |row| Ok((project_from_row(row)?, repository_from_row_at(row, 6)?)),
+                |row| Ok((project_from_row(row)?, repository_from_row_at(row, 10)?)),
             )
             .optional()?)
     }
@@ -240,7 +249,77 @@ impl<'a> ProjectsRepository<'a> {
         )?;
         Ok(())
     }
+    pub(crate) fn update_details(
+        &self,
+        project_id: &str,
+        name: &str,
+        description: &str,
+        status: &str,
+        timestamp: &str,
+    ) -> Result<bool, AppError> {
+        validate_project_id(project_id)?;
+        let connection = self.database.lock()?;
+        let affected = connection.execute(
+            "UPDATE projects SET name = ?2, description = ?3, status = ?4, updated_at = ?5 \
+             WHERE id = ?1 AND status <> 'archived'",
+            params![project_id, name, description, status, timestamp],
+        )?;
+        Ok(affected == 1)
+    }
+
+    pub(crate) fn archive(
+        &self,
+        project_id: &str,
+        status_before_archive: &str,
+        archive_reason: Option<&str>,
+        timestamp: &str,
+    ) -> Result<bool, AppError> {
+        validate_project_id(project_id)?;
+        let connection = self.database.lock()?;
+        let affected = connection.execute(
+            "UPDATE projects SET status = 'archived', archived_at = ?2, archive_reason = ?3, \
+                status_before_archive = ?4, updated_at = ?2 \
+             WHERE id = ?1 AND status <> 'archived'",
+            params![project_id, timestamp, archive_reason, status_before_archive],
+        )?;
+        Ok(affected == 1)
+    }
+
+    pub(crate) fn restore(
+        &self,
+        project_id: &str,
+        status: &str,
+        timestamp: &str,
+    ) -> Result<bool, AppError> {
+        validate_project_id(project_id)?;
+        let connection = self.database.lock()?;
+        let affected = connection.execute(
+            "UPDATE projects SET status = ?2, archived_at = NULL, archive_reason = NULL, \
+                status_before_archive = NULL, updated_at = ?3 \
+             WHERE id = ?1 AND status = 'archived'",
+            params![project_id, status, timestamp],
+        )?;
+        Ok(affected == 1)
+    }
+
+    pub(crate) fn set_chatgpt_project_url(
+        &self,
+        project_id: &str,
+        url: Option<&str>,
+        timestamp: &str,
+    ) -> Result<bool, AppError> {
+        validate_project_id(project_id)?;
+        let connection = self.database.lock()?;
+        let affected = connection.execute(
+            "UPDATE projects SET chatgpt_project_url = ?2, updated_at = ?3 WHERE id = ?1",
+            params![project_id, url, timestamp],
+        )?;
+        Ok(affected == 1)
+    }
 }
+
+const PROJECT_COLUMNS: &str = "id, name, description, status, created_at, updated_at, \
+    archived_at, archive_reason, chatgpt_project_url, status_before_archive";
 
 const REPOSITORY_COLUMNS: &str = "r.id, r.project_id, r.canonical_local_path, r.remote_identity, \
     r.default_branch, r.last_observed_head, r.last_observed_branch, r.connection_status, \
@@ -279,6 +358,10 @@ fn project_from_row(row: &Row<'_>) -> rusqlite::Result<ProjectRecord> {
         status: row.get(3)?,
         created_at: row.get(4)?,
         updated_at: row.get(5)?,
+        archived_at: row.get(6)?,
+        archive_reason: row.get(7)?,
+        chatgpt_project_url: row.get(8)?,
+        status_before_archive: row.get(9)?,
     })
 }
 
@@ -301,7 +384,6 @@ fn repository_from_row_at(row: &Row<'_>, offset: usize) -> rusqlite::Result<Repo
         updated_at: row.get(offset + 10)?,
     })
 }
-
 fn docs_root_from_row(row: &Row<'_>) -> rusqlite::Result<DocsRootRecord> {
     Ok(DocsRootRecord {
         id: row.get(0)?,

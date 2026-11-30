@@ -29,6 +29,10 @@ export interface ProjectSummary {
   status: ProjectStatus
   createdAt: string
   updatedAt: string
+  archivedAt: string | null
+  archiveReason: string | null
+  statusBeforeArchive: ProjectStatus | null
+  chatgptProjectUrl: string | null
   repository: RepositorySummary | null
   docsRoot: DocsRootSummary | null
   projectStorePath: string
@@ -70,6 +74,10 @@ export const PROJECT_STATUS_LABELS: Record<ProjectStatus, string> = {
   passive: "Passive",
   archived: "Archived",
 }
+
+export type EditableProjectStatus = Exclude<ProjectStatus, "archived">
+
+export const EDITABLE_PROJECT_STATUSES: EditableProjectStatus[] = ["planned", "active", "passive"]
 
 export function docsRootLabel(project: ProjectSummary): string {
   const root = project.docsRoot

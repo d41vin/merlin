@@ -23,6 +23,39 @@ pub fn create_project(
     ProjectService::new(database).create_project(name, description)
 }
 
+pub fn update_project(
+    database: &AppDatabase,
+    project_id: &str,
+    name: &str,
+    description: &str,
+    status: &str,
+) -> Result<ProjectSummary, AppError> {
+    ProjectService::new(database).update_project(project_id, name, description, status)
+}
+
+pub fn archive_project(
+    database: &AppDatabase,
+    project_id: &str,
+    reason: Option<&str>,
+) -> Result<ProjectSummary, AppError> {
+    ProjectService::new(database).archive_project(project_id, reason)
+}
+
+pub fn restore_project(
+    database: &AppDatabase,
+    project_id: &str,
+) -> Result<ProjectSummary, AppError> {
+    ProjectService::new(database).restore_project(project_id)
+}
+
+pub fn set_chatgpt_project_url(
+    database: &AppDatabase,
+    project_id: &str,
+    url: Option<&str>,
+) -> Result<ProjectSummary, AppError> {
+    ProjectService::new(database).set_chatgpt_project_url(project_id, url)
+}
+
 pub fn connect_repository(
     database: &AppDatabase,
     project_id: &str,
@@ -81,6 +114,57 @@ pub fn project_create(
     database: State<'_, AppDatabase>,
 ) -> Result<ProjectSummary, AppError> {
     create_project(database.inner(), &name.0, &description.0)
+}
+
+#[tauri::command]
+pub fn project_update(
+    project_id: ContentFreeString,
+    name: ContentFreeString,
+    description: ContentFreeString,
+    status: ContentFreeString,
+    database: State<'_, AppDatabase>,
+) -> Result<ProjectSummary, AppError> {
+    update_project(
+        database.inner(),
+        &project_id.0,
+        &name.0,
+        &description.0,
+        &status.0,
+    )
+}
+
+#[tauri::command]
+pub fn project_archive(
+    project_id: ContentFreeString,
+    reason: Option<ContentFreeString>,
+    database: State<'_, AppDatabase>,
+) -> Result<ProjectSummary, AppError> {
+    archive_project(
+        database.inner(),
+        &project_id.0,
+        reason.as_ref().map(|value| value.0.as_str()),
+    )
+}
+
+#[tauri::command]
+pub fn project_restore(
+    project_id: ContentFreeString,
+    database: State<'_, AppDatabase>,
+) -> Result<ProjectSummary, AppError> {
+    restore_project(database.inner(), &project_id.0)
+}
+
+#[tauri::command]
+pub fn project_set_chatgpt_url(
+    project_id: ContentFreeString,
+    url: Option<ContentFreeString>,
+    database: State<'_, AppDatabase>,
+) -> Result<ProjectSummary, AppError> {
+    set_chatgpt_project_url(
+        database.inner(),
+        &project_id.0,
+        url.as_ref().map(|value| value.0.as_str()),
+    )
 }
 
 #[tauri::command]

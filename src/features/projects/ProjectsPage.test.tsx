@@ -17,6 +17,10 @@ function project(overrides: Partial<ProjectSummary> = {}): ProjectSummary {
     status: "planned",
     createdAt: "2026-11-28T00:00:00Z",
     updatedAt: "2026-11-28T00:00:00Z",
+    archivedAt: null,
+    archiveReason: null,
+    statusBeforeArchive: null,
+    chatgptProjectUrl: null,
     repository: null,
     docsRoot: {
       kind: "project_store",
@@ -31,6 +35,14 @@ function project(overrides: Partial<ProjectSummary> = {}): ProjectSummary {
   }
 }
 
+function replaceProject(projects: ProjectSummary[], updated: ProjectSummary) {
+  projects.splice(
+    projects.findIndex((candidate) => candidate.id === updated.id),
+    1,
+    updated,
+  )
+}
+
 function createFakeStore(initial: ProjectSummary[]) {
   const projects = [...initial]
   const find = (id: string) => {
@@ -40,7 +52,7 @@ function createFakeStore(initial: ProjectSummary[]) {
   }
   const store: ProjectStore = {
     kind: "native",
-    list: vi.fn(async () => projects),
+    list: vi.fn(async () => [...projects]),
     create: vi.fn(async (name, description) => {
       const created = project({
         id: "22222222-2222-4222-8222-222222222222",
@@ -49,6 +61,55 @@ function createFakeStore(initial: ProjectSummary[]) {
       })
       projects.push(created)
       return created
+    }),
+    update: vi.fn(async (projectId, name, description, status) => {
+      const updated = {
+        ...find(projectId),
+        name,
+        description,
+        status,
+        updatedAt: "2026-12-01T00:00:00Z",
+      }
+      replaceProject(projects, updated)
+      return updated
+    }),
+    archive: vi.fn(async (projectId, reason) => {
+      const current = find(projectId)
+      const updated: ProjectSummary = {
+        ...current,
+        status: "archived",
+        archivedAt: "2026-12-01T00:00:00Z",
+        archiveReason: reason,
+        statusBeforeArchive: current.status,
+        updatedAt: "2026-12-01T00:00:00Z",
+      }
+      replaceProject(projects, updated)
+      return updated
+    }),
+    restore: vi.fn(async (projectId) => {
+      const current = find(projectId)
+      const updated: ProjectSummary = {
+        ...current,
+        status:
+          current.statusBeforeArchive && current.statusBeforeArchive !== "archived"
+            ? current.statusBeforeArchive
+            : "planned",
+        archivedAt: null,
+        archiveReason: null,
+        statusBeforeArchive: null,
+        updatedAt: "2026-12-01T00:00:00Z",
+      }
+      replaceProject(projects, updated)
+      return updated
+    }),
+    setChatgptUrl: vi.fn(async (projectId, url) => {
+      const updated = {
+        ...find(projectId),
+        chatgptProjectUrl: url,
+        updatedAt: "2026-12-01T00:00:00Z",
+      }
+      replaceProject(projects, updated)
+      return updated
     }),
     connectRepository: vi.fn(async (projectId, path) => {
       const current = find(projectId)
@@ -69,11 +130,7 @@ function createFakeStore(initial: ProjectSummary[]) {
           available: true,
         },
       }
-      projects.splice(
-        projects.findIndex((candidate) => candidate.id === projectId),
-        1,
-        updated,
-      )
+      replaceProject(projects, updated)
       return { status: "connected" as const, project: updated }
     }),
     detectDocsRoot: vi.fn(async (projectId) => ({
@@ -83,9 +140,8 @@ function createFakeStore(initial: ProjectSummary[]) {
       configured: find(projectId).docsRoot,
     })),
     confirmDocsRoot: vi.fn(async (projectId, relativePath) => {
-      const current = find(projectId)
       const updated = {
-        ...current,
+        ...find(projectId),
         docsRoot: {
           kind: "repository" as const,
           relativePath,
@@ -94,11 +150,7 @@ function createFakeStore(initial: ProjectSummary[]) {
           available: true,
         },
       }
-      projects.splice(
-        projects.findIndex((candidate) => candidate.id === projectId),
-        1,
-        updated,
-      )
+      replaceProject(projects, updated)
       return updated
     }),
     createDocsRoot: vi.fn(async (projectId) => find(projectId)),
@@ -113,6 +165,10 @@ describe("projects page", () => {
       kind: "browser-unavailable",
       list: vi.fn(),
       create: vi.fn(),
+      update: vi.fn(),
+      archive: vi.fn(),
+      restore: vi.fn(),
+      setChatgptUrl: vi.fn(),
       connectRepository: vi.fn(),
       detectDocsRoot: vi.fn(),
       confirmDocsRoot: vi.fn(),
@@ -123,6 +179,45 @@ describe("projects page", () => {
 
     expect(screen.getByText(PROJECTS_UNAVAILABLE_DESCRIPTION, { exact: true })).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "New project" })).toBeNull()
+  })
+
+  it("exposes named search, status filters, and table columns", async () => {
+    const { store } = createFakeStore([project({ name: "Apollo" })])
+    render(<ProjectsPage store={store} />)
+
+    expect(await screen.findByRole("table", { name: "Projects" })).toBeInTheDocument()
+    expect(screen.getByRole("searchbox", { name: "Search projects" })).toBeInTheDocument()
+    expect(screen.getByRole("combobox", { name: "Filter by status" })).toBeInTheDocument()
+    expect(screen.getByRole("columnheader", { name: "Project" })).toBeInTheDocument()
+    expect(screen.getByRole("columnheader", { name: "Status" })).toBeInTheDocument()
+    expect(screen.getByRole("columnheader", { name: "Repository state" })).toBeInTheDocument()
+    expect(screen.getByRole("columnheader", { name: "Docs state" })).toBeInTheDocument()
+    expect(screen.getByRole("rowheader", { name: "Apollo" })).toBeInTheDocument()
+  })
+
+  it("keeps a repository-unavailable project accessible", async () => {
+    const user = userEvent.setup()
+    const { store } = createFakeStore([
+      project({
+        name: "Offline project",
+        repository: {
+          path: "C:/dev/missing",
+          remoteIdentity: null,
+          defaultBranch: null,
+          connectionStatus: "unavailable",
+          available: false,
+        },
+        docsRoot: null,
+      }),
+    ])
+    render(<ProjectsPage store={store} />)
+
+    const row = await screen.findByRole("row", { name: /Offline project/ })
+    expect(within(row).getByText("Unavailable")).toBeInTheDocument()
+    await user.click(row)
+    const detail = screen.getByRole("region", { name: "Project registration" })
+    expect(within(detail).getByText("C:/dev/missing")).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Connect repository" })).toBeNull()
   })
 
   it("creates and selects a project without a repository", async () => {
@@ -138,7 +233,7 @@ describe("projects page", () => {
     await user.click(within(dialog).getByRole("button", { name: "Create project" }))
 
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
-    expect(await screen.findByRole("button", { name: /Apollo/ })).toBeInTheDocument()
+    expect(await screen.findByRole("rowheader", { name: "Apollo" })).toBeInTheDocument()
     expect(screen.getByText("Project created.")).toBeInTheDocument()
     const detail = screen.getByRole("region", { name: "Project registration" })
     expect(within(detail).getByText(/Merlin Project Store/)).toBeInTheDocument()
@@ -152,7 +247,7 @@ describe("projects page", () => {
     const { store } = createFakeStore([existing])
     render(<ProjectsPage store={store} />)
 
-    await screen.findByRole("button", { name: /Merlin/ })
+    await screen.findByRole("table", { name: "Projects" })
     await user.click(screen.getByRole("button", { name: "Connect repository" }))
     let dialog = screen.getByRole("dialog", { name: "Connect repository" })
     await user.type(
@@ -245,5 +340,192 @@ describe("projects page", () => {
     await user.click(within(dialog).getByRole("button", { name: "Open Existing" }))
     expect(await screen.findByText("Opened Existing.")).toBeInTheDocument()
     expect(store.connectRepository).toHaveBeenCalledTimes(1)
+  })
+
+  it("excludes archived projects by default and finds and restores them through the archived filter", async () => {
+    const user = userEvent.setup()
+    const current = project({ name: "Current project" })
+    const archived = project({
+      id: "33333333-3333-4333-8333-333333333333",
+      name: "Old Apollo",
+      status: "archived",
+      archivedAt: "2026-11-20T12:00:00Z",
+      archiveReason: "Paused",
+      statusBeforeArchive: "passive",
+    })
+    const { store } = createFakeStore([current, archived])
+    render(<ProjectsPage store={store} />)
+
+    expect(await screen.findByRole("rowheader", { name: "Current project" })).toBeInTheDocument()
+    expect(screen.queryByRole("rowheader", { name: "Old Apollo" })).toBeNull()
+
+    await user.selectOptions(screen.getByRole("combobox", { name: "Filter by status" }), "archived")
+    expect(await screen.findByRole("rowheader", { name: "Old Apollo" })).toBeInTheDocument()
+    await user.type(screen.getByRole("searchbox", { name: "Search projects" }), "apollo")
+    expect(screen.getByRole("rowheader", { name: "Old Apollo" })).toBeInTheDocument()
+
+    await user.click(screen.getByRole("row", { name: /Old Apollo/ }))
+    const detail = screen.getByRole("region", { name: "Project registration" })
+    expect(within(detail).getByText("Archived", { selector: "dd" })).toBeInTheDocument()
+    expect(within(detail).getByText("Paused")).toBeInTheDocument()
+    expect(within(detail).getByText("2026-11-20T12:00:00Z")).toBeInTheDocument()
+
+    await user.click(within(detail).getByRole("button", { name: "Restore project" }))
+    expect(await screen.findByText("Project restored to Passive.")).toBeInTheDocument()
+    expect(store.restore).toHaveBeenCalledWith(archived.id)
+    await waitFor(() => expect(screen.queryByRole("rowheader", { name: "Old Apollo" })).toBeNull())
+    expect(within(detail).getByRole("textbox", { name: "Project name" })).toHaveValue("Old Apollo")
+  })
+
+  it("shows loading, empty-search, and load-error states honestly", async () => {
+    let resolveList!: (value: ProjectSummary[]) => void
+    const listPromise = new Promise<ProjectSummary[]>((resolve) => {
+      resolveList = resolve
+    })
+    const pending = createFakeStore([])
+    vi.mocked(pending.store.list).mockImplementationOnce(() => listPromise)
+    const { unmount } = render(<ProjectsPage store={pending.store} />)
+    expect(screen.getByText("Loading projects")).toBeInTheDocument()
+    resolveList([project({ name: "Loaded later" })])
+    expect(await screen.findByRole("table", { name: "Projects" })).toBeInTheDocument()
+    unmount()
+
+    const { store } = createFakeStore([project({ name: "No match" })])
+    render(<ProjectsPage store={store} />)
+    await screen.findByRole("table", { name: "Projects" })
+    await userEvent.type(screen.getByRole("searchbox", { name: "Search projects" }), "unfindable")
+    expect(
+      await screen.findByText("No projects match the current search and status filter."),
+    ).toBeInTheDocument()
+
+    const failing = createFakeStore([])
+    vi.mocked(failing.store.list).mockRejectedValueOnce(new Error("load failed"))
+    render(<ProjectsPage store={failing.store} />)
+    expect(await screen.findByText("Projects could not be loaded.")).toBeInTheDocument()
+  })
+
+  it("supports roving row focus and Enter/Space selection", async () => {
+    const user = userEvent.setup()
+    const { store } = createFakeStore([
+      project({ id: "11111111-1111-4111-8111-111111111111", name: "Alpha" }),
+      project({ id: "22222222-2222-4222-8222-222222222222", name: "Beta" }),
+    ])
+    render(<ProjectsPage store={store} />)
+
+    const alpha = await screen.findByRole("row", { name: /Alpha/ })
+    const beta = screen.getByRole("row", { name: /Beta/ })
+    expect(alpha).toHaveAttribute("tabindex", "0")
+    expect(beta).toHaveAttribute("tabindex", "-1")
+
+    alpha.focus()
+    await user.keyboard("{ArrowDown}")
+    expect(beta).toHaveFocus()
+    expect(beta).toHaveAttribute("tabindex", "0")
+
+    await user.keyboard("{Enter}")
+    expect(beta).toHaveAttribute("aria-current", "true")
+    expect(alpha).not.toHaveAttribute("aria-current")
+
+    alpha.focus()
+    await user.keyboard(" ")
+    expect(alpha).toHaveAttribute("aria-current", "true")
+    expect(beta).not.toHaveAttribute("aria-current")
+  })
+
+  it("saves project details and reports validation failures", async () => {
+    const user = userEvent.setup()
+    const existing = project({ name: "Apollo", description: "Original" })
+    const { store } = createFakeStore([existing])
+    render(<ProjectsPage store={store} />)
+
+    const detail = await screen.findByRole("region", { name: "Project registration" })
+    const name = within(detail).getByRole("textbox", { name: "Project name" })
+    await user.click(name)
+    await user.keyboard("{Control>}a{/Control}{Backspace}")
+    await user.type(name, "Apollo II")
+    await user.selectOptions(within(detail).getByRole("combobox", { name: "Status" }), "active")
+    await user.click(within(detail).getByRole("button", { name: "Save changes" }))
+
+    await waitFor(() =>
+      expect(store.update).toHaveBeenCalledWith(existing.id, "Apollo II", "Original", "active"),
+    )
+    expect(await screen.findByText("Project updated.")).toBeInTheDocument()
+    expect(await screen.findByRole("rowheader", { name: "Apollo II" })).toBeInTheDocument()
+
+    await user.click(name)
+    await user.keyboard("{Control>}a{/Control}{Backspace}")
+    await user.click(within(detail).getByRole("button", { name: "Save changes" }))
+    expect(await within(detail).findByText("Enter a project name.")).toBeInTheDocument()
+    expect(store.update).toHaveBeenCalledTimes(1)
+
+    vi.mocked(store.update).mockRejectedValueOnce(new Error("update failed"))
+    await user.type(name, "Rejected")
+    await user.click(within(detail).getByRole("button", { name: "Save changes" }))
+    expect(
+      await within(detail).findByText(
+        "Project could not be updated. Check the name, status, and try again.",
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it("archives with an optional reason and removes the project from the default view", async () => {
+    const user = userEvent.setup()
+    const existing = project({ name: "Apollo" })
+    const { store } = createFakeStore([existing])
+    render(<ProjectsPage store={store} />)
+
+    await screen.findByRole("table", { name: "Projects" })
+    await user.click(screen.getByRole("button", { name: "Archive project" }))
+    const dialog = screen.getByRole("dialog", { name: "Archive project?" })
+    await user.type(
+      within(dialog).getByRole("textbox", { name: "Archive reason (optional)" }),
+      "Waiting for review",
+    )
+    await user.click(within(dialog).getByRole("button", { name: "Archive" }))
+
+    await waitFor(() =>
+      expect(store.archive).toHaveBeenCalledWith(existing.id, "Waiting for review"),
+    )
+    expect(await screen.findByText("Project archived.")).toBeInTheDocument()
+    expect(screen.queryByRole("rowheader", { name: "Apollo" })).toBeNull()
+    const detail = screen.getByRole("region", { name: "Project registration" })
+    expect(within(detail).getByRole("button", { name: "Restore project" })).toBeInTheDocument()
+
+    await user.selectOptions(screen.getByRole("combobox", { name: "Filter by status" }), "archived")
+    expect(await screen.findByRole("rowheader", { name: "Apollo" })).toBeInTheDocument()
+  })
+
+  it("validates and clears the ChatGPT project URL", async () => {
+    const user = userEvent.setup()
+    const existing = project({ name: "Apollo" })
+    const { store } = createFakeStore([existing])
+    render(<ProjectsPage store={store} />)
+
+    const detail = await screen.findByRole("region", { name: "Project registration" })
+    const url = within(detail).getByRole("textbox", { name: "ChatGPT project URL" })
+    await user.type(url, "http://example.com")
+    await user.click(within(detail).getByRole("button", { name: "Save URL" }))
+    expect(await within(detail).findByText("Enter an HTTPS URL.")).toBeInTheDocument()
+    expect(store.setChatgptUrl).not.toHaveBeenCalled()
+
+    await user.clear(url)
+    await user.type(url, "https://chatgpt.com/g/apollo")
+    await user.click(within(detail).getByRole("button", { name: "Save URL" }))
+    await waitFor(() =>
+      expect(store.setChatgptUrl).toHaveBeenCalledWith(existing.id, "https://chatgpt.com/g/apollo"),
+    )
+    expect(await screen.findByText("ChatGPT project URL saved.")).toBeInTheDocument()
+
+    await user.clear(url)
+    await user.click(within(detail).getByRole("button", { name: "Save URL" }))
+    await waitFor(() => expect(store.setChatgptUrl).toHaveBeenLastCalledWith(existing.id, null))
+    expect(await screen.findByText("ChatGPT project URL cleared.")).toBeInTheDocument()
+
+    vi.mocked(store.setChatgptUrl).mockRejectedValueOnce(new Error("rejected"))
+    await user.type(url, "https://example.com/rejected")
+    await user.click(within(detail).getByRole("button", { name: "Save URL" }))
+    expect(
+      await within(detail).findByText("ChatGPT project URL must be a valid HTTPS URL."),
+    ).toBeInTheDocument()
   })
 })

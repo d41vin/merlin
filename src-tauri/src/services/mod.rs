@@ -11,5 +11,6 @@ pub mod docs_watch;
 pub mod git_context;
 pub mod launch;
 pub mod layout;
+pub mod project_lifecycle;
 pub mod projects;
 pub mod settings;

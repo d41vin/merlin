@@ -236,58 +236,129 @@
 
 .merlin-projects-layout {
   display: grid;
-  grid-template-columns: minmax(180px, 240px) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   align-items: start;
   gap: var(--section-padding);
 }
 
-.merlin-project-list {
+.merlin-project-filters {
   display: grid;
-  gap: 2px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
+  grid-template-columns: minmax(0, 1fr) minmax(180px, 240px);
+  align-items: end;
+  gap: var(--panel-padding);
+  margin-bottom: var(--panel-padding);
 }
 
-.merlin-project-row {
+.merlin-project-filters > div,
+.merlin-project-edit > div {
   display: grid;
-  gap: 2px;
+  gap: 4px;
+}
+
+.merlin-projects-table {
   width: 100%;
-  padding: 6px var(--panel-padding);
-  border: 0;
-  border-left: var(--active-indicator-width) solid transparent;
-  border-radius: var(--radius-control);
-  background: transparent;
-  color: var(--text-primary);
-  text-align: left;
-  cursor: pointer;
-}
-
-.merlin-project-row:hover {
-  background: var(--bg-hover);
-}
-
-.merlin-project-row[aria-current="true"] {
-  border-left-color: var(--accent);
-  background: var(--bg-selected);
-}
-
-.merlin-project-row-name {
+  border-collapse: collapse;
   font-size: 13px;
 }
 
-.merlin-project-row-meta {
-  overflow-wrap: anywhere;
+.merlin-projects-table caption {
+  text-align: left;
+}
+
+.merlin-projects-table thead th {
+  height: var(--table-header-height);
+  padding: 4px var(--panel-padding);
+  border-bottom: var(--border-width) solid var(--border-hairline);
   color: var(--text-tertiary);
   font-family: var(--font-mono);
   font-size: 11px;
+  font-weight: 500;
   letter-spacing: var(--tracking-metadata);
+  text-align: left;
+}
+
+.merlin-projects-table tbody tr {
+  height: var(--row-height);
+  cursor: pointer;
+}
+
+.merlin-projects-table tbody th,
+.merlin-projects-table tbody td {
+  padding: 4px var(--panel-padding);
+  border-bottom: var(--border-width) solid var(--border-hairline);
+  overflow-wrap: anywhere;
+  color: var(--text-secondary);
+  text-align: left;
+}
+
+.merlin-projects-table tbody th {
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
+.merlin-projects-table tbody tr:hover {
+  background: var(--bg-hover);
+}
+
+.merlin-projects-table tbody tr[aria-current="true"] {
+  background: var(--bg-selected);
+}
+
+.merlin-projects-table tbody tr[aria-current="true"] th {
+  box-shadow: inset var(--active-indicator-width) 0 0 var(--accent);
+}
+
+.merlin-projects-table tbody tr:focus-visible {
+  outline-offset: -2px;
+}
+
+.merlin-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.merlin-select {
+  min-height: var(--row-height);
+  padding: 6px 8px;
+  border: var(--border-width) solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: var(--bg-surface-2);
+  color: var(--text-primary);
+  letter-spacing: var(--tracking-control);
 }
 
 .merlin-project-detail {
   display: grid;
   gap: var(--section-padding);
   padding: var(--section-padding);
+}
+
+.merlin-project-edit,
+.merlin-project-archive {
+  display: grid;
+  gap: var(--panel-padding);
+  padding-top: var(--panel-padding);
+  border-top: var(--border-width) solid var(--border-hairline);
+}
+
+.merlin-project-edit h3,
+.merlin-project-archive h3 {
+  margin: 0;
+}
+
+.merlin-project-edit textarea {
+  min-height: 84px;
+}
+
+.merlin-project-detail > .merlin-project-edit:last-of-type {
+  padding-bottom: var(--panel-padding);
 }
 
 .merlin-project-facts {

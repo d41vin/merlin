@@ -1,6 +1,9 @@
 use std::fs;
 use std::path::Path;
 
+use merlin::commands::projects::{
+    archive_project, restore_project, set_chatgpt_project_url, update_project,
+};
 use merlin::db::AppDatabase;
 use merlin::error::AppErrorCode;
 use merlin::services::projects::{
@@ -68,7 +71,7 @@ fn v2_database_upgrades_to_v3_and_preserves_settings_and_history() {
             row.get(0)
         })
         .expect("count migrations");
-    assert_eq!(migration_count, 12);
+    assert_eq!(migration_count, 13);
     let preserved: String = connection
         .query_row(
             "SELECT value_json FROM settings WHERE key = 'custom.setting'",
@@ -380,6 +383,281 @@ fn project_store_creation_is_idempotent_and_isolated() {
     assert!(Path::new(&reopened.project_store_path)
         .join("docs")
         .is_dir());
+}
+
+#[test]
+fn v12_database_upgrades_to_v13_and_preserves_existing_project_data() {
+    const LEGACY_PROJECT_ID: &str = "11111111-1111-4111-8111-111111111111";
+    let directory = tempfile::tempdir().expect("temporary data directory");
+    let database_path = directory.path().join("merlin.sqlite3");
+    {
+        let mut connection = Connection::open(&database_path).expect("open V12 fixture");
+        embedded::migrations::runner()
+            .set_target(Target::Version(12))
+            .run(&mut connection)
+            .expect("apply V1 through V12 through Refinery");
+        connection
+            .execute(
+                "INSERT INTO projects (id, name, description, status, created_at, updated_at) \
+                 VALUES (?1, ?2, ?3, 'archived', ?4, ?4)",
+                params![
+                    LEGACY_PROJECT_ID,
+                    "Legacy archived project",
+                    "Existing V3 project data",
+                    "2026-01-02T03:04:05Z"
+                ],
+            )
+            .expect("insert V3 project");
+    }
+
+    let database = AppDatabase::open_in_data_dir(directory.path()).expect("apply V13");
+    let project = project_service(&database)
+        .get_project(LEGACY_PROJECT_ID)
+        .expect("read upgraded project");
+    assert_eq!(project.name, "Legacy archived project");
+    assert_eq!(project.description, "Existing V3 project data");
+    assert_eq!(project.status, ProjectStatus::Archived);
+    assert_eq!(project.archived_at, None);
+    assert_eq!(project.archive_reason, None);
+    assert_eq!(project.status_before_archive, None);
+    assert_eq!(project.chatgpt_project_url, None);
+    drop(database);
+
+    let connection = Connection::open(&database_path).expect("inspect upgraded database");
+    let migration_count: i64 = connection
+        .query_row("SELECT count(*) FROM refinery_schema_history", [], |row| {
+            row.get(0)
+        })
+        .expect("count migrations");
+    assert_eq!(migration_count, 13);
+    let columns: i64 = connection
+        .query_row(
+            "SELECT count(*) FROM pragma_table_info('projects') \
+             WHERE name IN ('archived_at', 'archive_reason', 'chatgpt_project_url', \
+                'status_before_archive')",
+            [],
+            |row| row.get(0),
+        )
+        .expect("count lifecycle columns");
+    assert_eq!(columns, 4);
+    drop(connection);
+
+    let database = AppDatabase::open_in_data_dir(directory.path()).expect("reopen V13 database");
+    let restored = project_service(&database)
+        .restore_project(LEGACY_PROJECT_ID)
+        .expect("restore legacy archived project");
+    assert_eq!(restored.status, ProjectStatus::Planned);
+    assert_eq!(restored.archived_at, None);
+    assert_eq!(restored.archive_reason, None);
+    assert_eq!(restored.status_before_archive, None);
+}
+
+#[test]
+fn project_lifecycle_round_trips_through_reopen() {
+    let directory = tempfile::tempdir().expect("temporary data directory");
+    let database = AppDatabase::open_in_data_dir(directory.path()).expect("open database");
+    let created = create_project(&database, "Lifecycle project");
+
+    let updated = project_service(&database)
+        .update_project(
+            &created.id,
+            "  Renamed project  ",
+            "  Edited without a repository  ",
+            "active",
+        )
+        .expect("update project");
+    assert_eq!(updated.name, "Renamed project");
+    assert_eq!(updated.description, "Edited without a repository");
+    assert_eq!(updated.status, ProjectStatus::Active);
+    assert!(updated.repository.is_none());
+    assert!(updated.updated_at >= created.updated_at);
+
+    let archived = project_service(&database)
+        .archive_project(&created.id, Some("  waiting for client review  "))
+        .expect("archive project");
+    assert_eq!(archived.status, ProjectStatus::Archived);
+    assert!(archived.archived_at.is_some());
+    assert_eq!(
+        archived.archive_reason.as_deref(),
+        Some("waiting for client review")
+    );
+    assert_eq!(archived.status_before_archive, Some(ProjectStatus::Active));
+    drop(database);
+
+    let database = AppDatabase::open_in_data_dir(directory.path()).expect("reopen database");
+    let reopened = project_service(&database)
+        .get_project(&created.id)
+        .expect("reload archived project");
+    assert_eq!(reopened.status, ProjectStatus::Archived);
+    assert_eq!(reopened.archive_reason, archived.archive_reason);
+    assert_eq!(reopened.archived_at, archived.archived_at);
+    assert_eq!(reopened.status_before_archive, Some(ProjectStatus::Active));
+    assert_eq!(reopened.name, "Renamed project");
+
+    let restored = project_service(&database)
+        .restore_project(&created.id)
+        .expect("restore project");
+    assert_eq!(restored.status, ProjectStatus::Active);
+    assert_eq!(restored.archived_at, None);
+    assert_eq!(restored.archive_reason, None);
+    assert_eq!(restored.status_before_archive, None);
+    drop(database);
+
+    let database = AppDatabase::open_in_data_dir(directory.path()).expect("reopen database again");
+    let reopened = project_service(&database)
+        .get_project(&created.id)
+        .expect("reload restored project");
+    assert_eq!(reopened.status, ProjectStatus::Active);
+    assert_eq!(reopened.archived_at, None);
+}
+
+#[test]
+fn chatgpt_project_url_round_trips_and_invalid_values_never_replace_the_stored_url() {
+    let directory = tempfile::tempdir().expect("temporary data directory");
+    let database = AppDatabase::open_in_data_dir(directory.path()).expect("open database");
+    let project = create_project(&database, "URL project");
+
+    let saved = project_service(&database)
+        .set_chatgpt_project_url(&project.id, Some("https://chatgpt.com/g/example-project"))
+        .expect("save ChatGPT project URL");
+    assert_eq!(
+        saved.chatgpt_project_url.as_deref(),
+        Some("https://chatgpt.com/g/example-project")
+    );
+
+    let rejected = project_service(&database)
+        .set_chatgpt_project_url(&project.id, Some("http://chatgpt.com/g/insecure"))
+        .expect_err("non-HTTPS URL must be rejected");
+    assert_eq!(rejected.code, AppErrorCode::InvalidUrl);
+    let unchanged = project_service(&database)
+        .get_project(&project.id)
+        .expect("reload project");
+    assert_eq!(
+        unchanged.chatgpt_project_url.as_deref(),
+        Some("https://chatgpt.com/g/example-project")
+    );
+
+    let rejected = project_service(&database)
+        .set_chatgpt_project_url(&project.id, Some("https://example.com/has space"))
+        .expect_err("whitespace URL must be rejected");
+    assert_eq!(rejected.code, AppErrorCode::InvalidUrl);
+    let rejected = project_service(&database)
+        .set_chatgpt_project_url(&project.id, Some("https://example.com\\path"))
+        .expect_err("backslash URL must be rejected");
+    assert_eq!(rejected.code, AppErrorCode::InvalidUrl);
+
+    let cleared = project_service(&database)
+        .set_chatgpt_project_url(&project.id, Some("   "))
+        .expect("clear URL");
+    assert_eq!(cleared.chatgpt_project_url, None);
+    drop(database);
+
+    let database = AppDatabase::open_in_data_dir(directory.path()).expect("reopen database");
+    let reopened = project_service(&database)
+        .get_project(&project.id)
+        .expect("reload project after reopen");
+    assert_eq!(reopened.chatgpt_project_url, None);
+}
+
+#[test]
+fn list_and_detail_reads_survive_an_unavailable_repository() {
+    let data = tempfile::tempdir().expect("temporary data directory");
+    let repository = tempfile::tempdir().expect("temporary repository");
+    let repository_path = repository.path().to_path_buf();
+    let database = AppDatabase::open_in_data_dir(data.path()).expect("open database");
+    let project = create_project(&database, "Repository project");
+    project_service(&database)
+        .connect_repository(
+            &project.id,
+            repository_path.to_str().expect("repository path"),
+            None,
+        )
+        .expect("connect repository");
+    fs::remove_dir_all(&repository_path).expect("remove repository directory");
+
+    let listed = project_service(&database)
+        .list_projects()
+        .expect("list projects while the repository is unavailable");
+    let listed_project = listed
+        .iter()
+        .find(|candidate| candidate.id == project.id)
+        .expect("listed project");
+    let repository_summary = listed_project
+        .repository
+        .as_ref()
+        .expect("repository summary");
+    assert!(!repository_summary.available);
+    assert_eq!(listed_project.status, ProjectStatus::Planned);
+
+    let detail = project_service(&database)
+        .get_project(&project.id)
+        .expect("read missing project repository");
+    assert!(!detail.repository.expect("repository summary").available);
+}
+
+#[test]
+fn lifecycle_commands_validate_ids_statuses_reasons_and_urls() {
+    let directory = tempfile::tempdir().expect("temporary data directory");
+    let database = AppDatabase::open_in_data_dir(directory.path()).expect("open database");
+    let project = create_project(&database, "Command validation");
+
+    let invalid_id = update_project(&database, "not-a-project-id", "Name", "", "active")
+        .expect_err("invalid project ID");
+    assert_eq!(invalid_id.code, AppErrorCode::InvalidProject);
+
+    let invalid_status =
+        update_project(&database, &project.id, "Name", "", "bogus").expect_err("invalid status");
+    assert_eq!(invalid_status.code, AppErrorCode::InvalidProject);
+
+    let archived_status = update_project(&database, &project.id, "Name", "", "archived")
+        .expect_err("archived status requires the archive action");
+    assert_eq!(archived_status.code, AppErrorCode::InvalidProject);
+
+    let empty_name =
+        update_project(&database, &project.id, "   ", "", "active").expect_err("empty name");
+    assert_eq!(empty_name.code, AppErrorCode::InvalidProject);
+
+    let missing = archive_project(&database, "22222222-2222-4222-8222-222222222222", None)
+        .expect_err("missing project");
+    assert_eq!(missing.code, AppErrorCode::InvalidProject);
+
+    let long_reason = "x".repeat(2_001);
+    let invalid_reason = archive_project(&database, &project.id, Some(&long_reason))
+        .expect_err("oversized archive reason");
+    assert_eq!(invalid_reason.code, AppErrorCode::InvalidProject);
+
+    let non_archived_restore =
+        restore_project(&database, &project.id).expect_err("restore of a non-archived project");
+    assert_eq!(non_archived_restore.code, AppErrorCode::InvalidProject);
+
+    let archived = archive_project(&database, &project.id, None).expect("archive project");
+    assert_eq!(archived.archive_reason, None);
+    let archived_update = update_project(&database, &project.id, "Blocked", "", "active")
+        .expect_err("archived projects cannot be edited directly");
+    assert_eq!(archived_update.code, AppErrorCode::InvalidProject);
+    let archived_archive = archive_project(&database, &project.id, None)
+        .expect_err("archived projects cannot be archived again");
+    assert_eq!(archived_archive.code, AppErrorCode::InvalidProject);
+
+    let restored = restore_project(&database, &project.id).expect("restore project");
+    assert_eq!(restored.status, ProjectStatus::Planned);
+    let second_restore = restore_project(&database, &project.id)
+        .expect_err("restored projects cannot be restored again");
+    assert_eq!(second_restore.code, AppErrorCode::InvalidProject);
+
+    let invalid_url = set_chatgpt_project_url(&database, &project.id, Some("ftp://example.com"))
+        .expect_err("non-HTTPS URL");
+    assert_eq!(invalid_url.code, AppErrorCode::InvalidUrl);
+    let saved = set_chatgpt_project_url(
+        &database,
+        &project.id,
+        Some("https://chatgpt.com/g/command-validation"),
+    )
+    .expect("save URL");
+    assert_eq!(
+        saved.chatgpt_project_url.as_deref(),
+        Some("https://chatgpt.com/g/command-validation")
+    );
 }
 
 #[cfg(windows)]

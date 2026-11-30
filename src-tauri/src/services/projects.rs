@@ -9,6 +9,8 @@ use crate::db::projects::{DocsRootRecord, ProjectRecord, ProjectsRepository, Rep
 use crate::db::{utc_timestamp, AppDatabase};
 use crate::error::{AppError, AppErrorCode};
 use crate::filesystem::path::RegisteredRoot;
+use crate::services::launch::ValidatedHttpsUrl;
+use crate::services::project_lifecycle;
 
 pub const PROJECT_STORE_DIRECTORY: &str = "project-store";
 pub const PROJECT_STORE_DIRECTORIES: [&str; 7] = [
@@ -35,7 +37,7 @@ pub enum ProjectStatus {
 }
 
 impl ProjectStatus {
-    fn parse(value: &str) -> Option<Self> {
+    pub(crate) fn parse(value: &str) -> Option<Self> {
         match value {
             "planned" => Some(Self::Planned),
             "active" => Some(Self::Active),
@@ -162,6 +164,10 @@ pub struct ProjectSummary {
     pub status: ProjectStatus,
     pub created_at: String,
     pub updated_at: String,
+    pub archived_at: Option<String>,
+    pub archive_reason: Option<String>,
+    pub status_before_archive: Option<ProjectStatus>,
+    pub chatgpt_project_url: Option<String>,
     pub repository: Option<RepositorySummary>,
     pub docs_root: Option<DocsRootSummary>,
     pub project_store_path: String,
@@ -238,6 +244,97 @@ impl<'a> ProjectService<'a> {
         self.summary(&project)
     }
 
+    pub fn update_project(
+        &self,
+        project_id: &str,
+        name: &str,
+        description: &str,
+        status: &str,
+    ) -> Result<ProjectSummary, AppError> {
+        let project = self
+            .repository
+            .get(project_id)?
+            .ok_or_else(|| invalid_project("project does not exist"))?;
+        let current = ProjectStatus::parse(&project.status).ok_or_else(AppError::database)?;
+        let requested = ProjectStatus::parse(status)
+            .ok_or_else(|| invalid_project("project status is invalid"))?;
+        project_lifecycle::direct_edit_status(current, requested)?;
+        let name = validate_text(name, MAX_NAME_LENGTH, "project name")?;
+        let description =
+            validate_optional_text(description, MAX_DESCRIPTION_LENGTH, "project description")?;
+        let timestamp = utc_timestamp()?;
+        if !self.repository.update_details(
+            &project.id,
+            &name,
+            &description,
+            requested.as_str(),
+            &timestamp,
+        )? {
+            return Err(invalid_project("project could not be updated"));
+        }
+        self.get_project(&project.id)
+    }
+
+    pub fn archive_project(
+        &self,
+        project_id: &str,
+        reason: Option<&str>,
+    ) -> Result<ProjectSummary, AppError> {
+        let project = self
+            .repository
+            .get(project_id)?
+            .ok_or_else(|| invalid_project("project does not exist"))?;
+        let current = ProjectStatus::parse(&project.status).ok_or_else(AppError::database)?;
+        let transition = project_lifecycle::archive(current, reason, utc_timestamp()?)?;
+        if !self.repository.archive(
+            &project.id,
+            transition.status_before_archive.as_str(),
+            transition.archive_reason.as_deref(),
+            &transition.archived_at,
+        )? {
+            return Err(invalid_project("project could not be archived"));
+        }
+        self.get_project(&project.id)
+    }
+
+    pub fn restore_project(&self, project_id: &str) -> Result<ProjectSummary, AppError> {
+        let project = self
+            .repository
+            .get(project_id)?
+            .ok_or_else(|| invalid_project("project does not exist"))?;
+        let current = ProjectStatus::parse(&project.status).ok_or_else(AppError::database)?;
+        let restored =
+            project_lifecycle::restore(current, project.status_before_archive.as_deref())?;
+        let timestamp = utc_timestamp()?;
+        if !self
+            .repository
+            .restore(&project.id, restored.as_str(), &timestamp)?
+        {
+            return Err(invalid_project("project could not be restored"));
+        }
+        self.get_project(&project.id)
+    }
+
+    pub fn set_chatgpt_project_url(
+        &self,
+        project_id: &str,
+        url: Option<&str>,
+    ) -> Result<ProjectSummary, AppError> {
+        let project = self
+            .repository
+            .get(project_id)?
+            .ok_or_else(|| invalid_project("project does not exist"))?;
+        let url = normalize_chatgpt_project_url(url)?;
+        let timestamp = utc_timestamp()?;
+        if !self
+            .repository
+            .set_chatgpt_project_url(&project.id, url.as_deref(), &timestamp)?
+        {
+            return Err(invalid_project("project could not be updated"));
+        }
+        self.get_project(&project.id)
+    }
+
     pub fn create_project(
         &self,
         name: &str,
@@ -256,6 +353,10 @@ impl<'a> ProjectService<'a> {
             status: ProjectStatus::Planned.as_str().to_owned(),
             created_at: timestamp.clone(),
             updated_at: timestamp.clone(),
+            archived_at: None,
+            archive_reason: None,
+            chatgpt_project_url: None,
+            status_before_archive: None,
         };
         let docs_root = DocsRootRecord {
             id: Uuid::new_v4().to_string(),
@@ -512,6 +613,13 @@ impl<'a> ProjectService<'a> {
             status: ProjectStatus::parse(&project.status).ok_or_else(AppError::database)?,
             created_at: project.created_at.clone(),
             updated_at: project.updated_at.clone(),
+            archived_at: project.archived_at.clone(),
+            archive_reason: project.archive_reason.clone(),
+            status_before_archive: project
+                .status_before_archive
+                .as_deref()
+                .and_then(ProjectStatus::parse),
+            chatgpt_project_url: project.chatgpt_project_url.clone(),
             repository,
             docs_root,
             project_store_path: path_string(&project_store_path)?,
@@ -811,6 +919,18 @@ fn normalize_relative_path(value: &str) -> Result<String, AppError> {
     Ok(components.join("/"))
 }
 
+fn normalize_chatgpt_project_url(value: Option<&str>) -> Result<Option<String>, AppError> {
+    let Some(value) = value else {
+        return Ok(None);
+    };
+    let value = value.trim();
+    if value.is_empty() {
+        return Ok(None);
+    }
+    let parsed = ValidatedHttpsUrl::parse(value)?;
+    Ok(Some(parsed.as_str().to_owned()))
+}
+
 fn path_string(path: &Path) -> Result<String, AppError> {
     path.to_str().map(str::to_owned).ok_or_else(|| {
         AppError::new(
@@ -842,4 +962,77 @@ fn invalid_docs_root(message: impl Into<String>) -> AppError {
 
 fn project_store_error(message: impl Into<String>) -> AppError {
     AppError::new(AppErrorCode::ProjectStore, message)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{normalize_chatgpt_project_url, validate_optional_text, validate_text};
+    use crate::error::AppErrorCode;
+
+    #[test]
+    fn project_name_validation_trims_and_rejects_empty_oversized_or_control_text() {
+        assert_eq!(
+            validate_text("  Apollo  ", 120, "project name").expect("trimmed name"),
+            "Apollo"
+        );
+        assert!(validate_text("   ", 120, "project name").is_err());
+        assert!(validate_text(&"x".repeat(121), 120, "project name").is_err());
+        assert!(validate_text("bad\nname", 120, "project name").is_err());
+    }
+
+    #[test]
+    fn description_validation_allows_empty_text_but_rejects_oversized_or_control_text() {
+        assert_eq!(
+            validate_optional_text("  ", 10_000, "project description").expect("empty description"),
+            ""
+        );
+        assert_eq!(
+            validate_optional_text("  Notes  ", 10_000, "project description")
+                .expect("trimmed description"),
+            "Notes"
+        );
+        assert!(validate_optional_text(&"x".repeat(10_001), 10_000, "description").is_err());
+        assert!(validate_optional_text("bad\u{7f}description", 10_000, "description").is_err());
+    }
+
+    #[test]
+    fn chatgpt_url_normalization_clears_empty_values_and_requires_https() {
+        assert_eq!(
+            normalize_chatgpt_project_url(None).expect("missing URL"),
+            None
+        );
+        assert_eq!(
+            normalize_chatgpt_project_url(Some("   ")).expect("blank URL"),
+            None
+        );
+        assert_eq!(
+            normalize_chatgpt_project_url(Some(" https://chatgpt.com/g/example "))
+                .expect("valid URL"),
+            Some("https://chatgpt.com/g/example".to_owned())
+        );
+        assert_eq!(
+            normalize_chatgpt_project_url(Some("http://chatgpt.com/g/example"))
+                .expect_err("non-HTTPS URL")
+                .code,
+            AppErrorCode::InvalidUrl
+        );
+        assert_eq!(
+            normalize_chatgpt_project_url(Some("https://example.com/a b"))
+                .expect_err("whitespace URL")
+                .code,
+            AppErrorCode::InvalidUrl
+        );
+        assert_eq!(
+            normalize_chatgpt_project_url(Some("https://example.com\\path"))
+                .expect_err("backslash URL")
+                .code,
+            AppErrorCode::InvalidUrl
+        );
+        assert_eq!(
+            normalize_chatgpt_project_url(Some("https://exämple.com"))
+                .expect_err("non-ASCII URL")
+                .code,
+            AppErrorCode::InvalidUrl
+        );
+    }
 }

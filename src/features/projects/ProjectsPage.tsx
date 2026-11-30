@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
 
 import { UnavailableState } from "@/components/common/UnavailableState"
 import { PageHeader } from "@/components/shell/PageHeader"
@@ -12,12 +12,21 @@ import { DocsBrowser } from "@/features/docs/DocsBrowser"
 import { DocsEditor } from "@/features/docs/DocsEditor"
 import {
   docsRootLabel,
+  EDITABLE_PROJECT_STATUSES,
   PROJECT_STATUS_LABELS,
   type DocsRootDetection,
+  type EditableProjectStatus,
   type ProjectSummary,
   type RepositoryReconnectComparison,
 } from "@/projects/model"
 import { PROJECTS_UNAVAILABLE_DESCRIPTION } from "@/projects/copy"
+import {
+  filterProjects,
+  PROJECT_LIST_FILTERS,
+  PROJECT_LIST_FILTER_LABELS,
+  repositoryStateLabel,
+  type ProjectListFilter,
+} from "@/projects/list"
 import { createProjectStore, type ProjectStore } from "@/projects/store"
 import { createDocsStore, type DocsStore } from "@/docs/store"
 
@@ -43,6 +52,10 @@ function NativeProjectsPage({ store, docsStore }: { store: ProjectStore; docsSto
   const [docs] = useState(() => docsStore ?? createDocsStore())
   const [projects, setProjects] = useState<ProjectSummary[] | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [query, setQuery] = useState("")
+  const [statusFilter, setStatusFilter] = useState<ProjectListFilter>("current")
+  const [focusedRowId, setFocusedRowId] = useState<string | null>(null)
+  const rowRefs = useRef(new Map<string, HTMLTableRowElement>())
   const [detection, setDetection] = useState<DocsRootDetection | null>(null)
   const [loadFailed, setLoadFailed] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -52,6 +65,16 @@ function NativeProjectsPage({ store, docsStore }: { store: ProjectStore; docsSto
   const [newName, setNewName] = useState("")
   const [newDescription, setNewDescription] = useState("")
   const [createError, setCreateError] = useState<string | null>(null)
+  const [editName, setEditName] = useState("")
+  const [editDescription, setEditDescription] = useState("")
+  const [editStatus, setEditStatus] = useState<EditableProjectStatus>("planned")
+  const [editError, setEditError] = useState<string | null>(null)
+  const [urlValue, setUrlValue] = useState("")
+  const [urlError, setUrlError] = useState<string | null>(null)
+  const [archiveOpen, setArchiveOpen] = useState(false)
+  const [archiveReason, setArchiveReason] = useState("")
+  const [archiveError, setArchiveError] = useState<string | null>(null)
+  const draftProjectId = useRef<string | null>(null)
   const [connectOpen, setConnectOpen] = useState(false)
   const [repositoryPath, setRepositoryPath] = useState("")
   const [remoteIdentity, setRemoteIdentity] = useState("")
@@ -68,9 +91,37 @@ function NativeProjectsPage({ store, docsStore }: { store: ProjectStore; docsSto
   const [docsRevision, setDocsRevision] = useState(0)
 
   const selected = projects?.find((project) => project.id === selectedId) ?? null
+  const visibleProjects = useMemo(
+    () => filterProjects(projects ?? [], query, statusFilter),
+    [projects, query, statusFilter],
+  )
+  const activeRowId = visibleProjects.some((project) => project.id === focusedRowId)
+    ? focusedRowId
+    : visibleProjects.some((project) => project.id === selectedId)
+      ? selectedId
+      : (visibleProjects[0]?.id ?? null)
   const selectedRepositoryPath = selected?.repository?.path ?? null
   const activeDocsRoot =
     selected?.docsRoot?.status === "active" && selected.docsRoot.available === true
+
+  useEffect(() => {
+    if (!selected) {
+      draftProjectId.current = null
+      return
+    }
+    if (draftProjectId.current === selected.id) {
+      return
+    }
+    draftProjectId.current = selected.id
+    setEditName(selected.name)
+    setEditDescription(selected.description)
+    setEditStatus(selected.status === "archived" ? "planned" : selected.status)
+    setEditError(null)
+    setUrlValue(selected.chatgptProjectUrl ?? "")
+    setUrlError(null)
+    setArchiveReason("")
+    setArchiveError(null)
+  }, [selected])
 
   useEffect(() => {
     setEditingPath(null)
@@ -94,7 +145,9 @@ function NativeProjectsPage({ store, docsStore }: { store: ProjectStore; docsSto
       .then((list) => {
         if (!active) return
         setProjects(list)
-        setSelectedId((current) => current ?? list[0]?.id ?? null)
+        setSelectedId(
+          (current) => current ?? list.find((project) => project.status !== "archived")?.id ?? null,
+        )
       })
       .catch(() => {
         if (active) setLoadFailed(true)
@@ -129,7 +182,6 @@ function NativeProjectsPage({ store, docsStore }: { store: ProjectStore; docsSto
     setSelectedId((current) => preferredId ?? current ?? list[0]?.id ?? null)
     return list
   }
-
   async function loadDetection(project: ProjectSummary) {
     if (!project.repository) {
       setDetection(null)
@@ -140,6 +192,124 @@ function NativeProjectsPage({ store, docsStore }: { store: ProjectStore; docsSto
     } catch {
       setDetection(null)
     }
+  }
+
+  function applyProjectToDrafts(project: ProjectSummary) {
+    setEditName(project.name)
+    setEditDescription(project.description)
+    setEditStatus(project.status === "archived" ? "planned" : project.status)
+    setUrlValue(project.chatgptProjectUrl ?? "")
+  }
+
+  async function handleUpdateProject() {
+    if (!selected) return
+    if (!editName.trim()) {
+      setEditError("Enter a project name.")
+      return
+    }
+    setBusy(true)
+    setEditError(null)
+    setStatusMessage(null)
+    setErrorMessage(null)
+    try {
+      const updated = await store.update(selected.id, editName, editDescription, editStatus)
+      const list = await reloadProjects(updated.id)
+      applyProjectToDrafts(list.find((project) => project.id === updated.id) ?? updated)
+      setStatusMessage("Project updated.")
+    } catch {
+      setEditError("Project could not be updated. Check the name, status, and try again.")
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleSaveChatgptUrl() {
+    if (!selected) return
+    const trimmed = urlValue.trim()
+    if (trimmed && !/^https:\/\//i.test(trimmed)) {
+      setUrlError("Enter an HTTPS URL.")
+      return
+    }
+    setBusy(true)
+    setUrlError(null)
+    setStatusMessage(null)
+    setErrorMessage(null)
+    try {
+      const updated = await store.setChatgptUrl(selected.id, trimmed || null)
+      const list = await reloadProjects(updated.id)
+      const refreshed = list.find((project) => project.id === updated.id) ?? updated
+      setUrlValue(refreshed.chatgptProjectUrl ?? "")
+      setStatusMessage(
+        refreshed.chatgptProjectUrl ? "ChatGPT project URL saved." : "ChatGPT project URL cleared.",
+      )
+    } catch {
+      setUrlError("ChatGPT project URL must be a valid HTTPS URL.")
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleArchiveProject() {
+    if (!selected) return
+    setBusy(true)
+    setArchiveError(null)
+    setErrorMessage(null)
+    setStatusMessage(null)
+    try {
+      const updated = await store.archive(selected.id, archiveReason.trim() || null)
+      const list = await reloadProjects(updated.id)
+      applyProjectToDrafts(list.find((project) => project.id === updated.id) ?? updated)
+      setArchiveOpen(false)
+      setArchiveReason("")
+      setStatusMessage("Project archived.")
+    } catch {
+      setArchiveError("Project could not be archived. Try again.")
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleRestoreProject() {
+    if (!selected) return
+    setBusy(true)
+    setEditError(null)
+    setErrorMessage(null)
+    setStatusMessage(null)
+    try {
+      const updated = await store.restore(selected.id)
+      const list = await reloadProjects(updated.id)
+      applyProjectToDrafts(list.find((project) => project.id === updated.id) ?? updated)
+      setStatusMessage(`Project restored to ${PROJECT_STATUS_LABELS[updated.status]}.`)
+    } catch {
+      setEditError("Project could not be restored. Try again.")
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function handleProjectRowKeyDown(event: KeyboardEvent<HTMLTableRowElement>, index: number) {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault()
+      setSelectedId(visibleProjects[index].id)
+      return
+    }
+
+    let nextIndex: number | null = null
+    if (event.key === "ArrowDown") {
+      nextIndex = Math.min(index + 1, visibleProjects.length - 1)
+    } else if (event.key === "ArrowUp") {
+      nextIndex = Math.max(index - 1, 0)
+    } else if (event.key === "Home") {
+      nextIndex = 0
+    } else if (event.key === "End") {
+      nextIndex = visibleProjects.length - 1
+    }
+    if (nextIndex === null) return
+    event.preventDefault()
+    const next = visibleProjects[nextIndex]
+    if (!next) return
+    setFocusedRowId(next.id)
+    rowRefs.current.get(next.id)?.focus()
   }
 
   async function handleCreateProject() {
@@ -261,7 +431,7 @@ function NativeProjectsPage({ store, docsStore }: { store: ProjectStore; docsSto
     <div className="merlin-shell-page merlin-projects-page">
       <PageHeader
         title="Projects"
-        description="Register projects and confirm the Docs root Merlin will use for each project."
+        description="Search and manage projects, their status, archive state, and the Docs root Merlin uses for each project."
       />
 
       <div className="merlin-projects-toolbar">
@@ -333,29 +503,75 @@ function NativeProjectsPage({ store, docsStore }: { store: ProjectStore; docsSto
                 No projects yet. Create a project to register its Docs root.
               </p>
             ) : (
-              <ul className="merlin-project-list">
-                {projects.map((project) => (
-                  <li key={project.id}>
-                    <button
-                      type="button"
-                      className="merlin-project-row"
-                      aria-current={project.id === selectedId ? "true" : undefined}
-                      onClick={() => setSelectedId(project.id)}
+              <>
+                <div className="merlin-project-filters">
+                  <div>
+                    <Label htmlFor="project-search">Search projects</Label>
+                    <Input
+                      id="project-search"
+                      type="search"
+                      value={query}
+                      onChange={(event) => setQuery(event.target.value)}
+                      placeholder="Search by name, description, or repository"
+                      autoComplete="off"
+                    />
+                  </div>
+                  <div>
+                    <Label htmlFor="project-status-filter">Filter by status</Label>
+                    <select
+                      id="project-status-filter"
+                      className="merlin-select"
+                      value={statusFilter}
+                      onChange={(event) => setStatusFilter(event.target.value as ProjectListFilter)}
                     >
-                      <span className="merlin-project-row-name">{project.name}</span>
-                      <span className="merlin-project-row-meta">
-                        {PROJECT_STATUS_LABELS[project.status]} ·{" "}
-                        {project.repository
-                          ? project.repository.available
-                            ? "Repository"
-                            : "Repository unavailable"
-                          : "No repository"}{" "}
-                        · {docsRootLabel(project)}
-                      </span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
+                      {PROJECT_LIST_FILTERS.map((filter) => (
+                        <option key={filter} value={filter}>
+                          {PROJECT_LIST_FILTER_LABELS[filter]}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {visibleProjects.length === 0 ? (
+                  <p className="merlin-reading">
+                    No projects match the current search and status filter.
+                  </p>
+                ) : (
+                  <table className="merlin-projects-table" aria-label="Projects">
+                    <caption className="merlin-visually-hidden">Projects</caption>
+                    <thead>
+                      <tr>
+                        <th scope="col">Project</th>
+                        <th scope="col">Status</th>
+                        <th scope="col">Repository state</th>
+                        <th scope="col">Docs state</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {visibleProjects.map((project, index) => (
+                        <tr
+                          key={project.id}
+                          tabIndex={project.id === activeRowId ? 0 : -1}
+                          aria-current={project.id === selectedId ? "true" : undefined}
+                          ref={(element) => {
+                            if (element) rowRefs.current.set(project.id, element)
+                            else rowRefs.current.delete(project.id)
+                          }}
+                          onClick={() => setSelectedId(project.id)}
+                          onFocus={() => setFocusedRowId(project.id)}
+                          onKeyDown={(event) => handleProjectRowKeyDown(event, index)}
+                        >
+                          <th scope="row">{project.name}</th>
+                          <td>{PROJECT_STATUS_LABELS[project.status]}</td>
+                          <td>{repositoryStateLabel(project)}</td>
+                          <td>{docsRootLabel(project)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </>
             )}
           </section>
 
@@ -379,6 +595,18 @@ function NativeProjectsPage({ store, docsStore }: { store: ProjectStore; docsSto
                     <dt>Status</dt>
                     <dd>{PROJECT_STATUS_LABELS[selected.status]}</dd>
                   </div>
+                  {selected.status === "archived" ? (
+                    <>
+                      <div>
+                        <dt>Archived</dt>
+                        <dd>{selected.archivedAt ?? "Not recorded"}</dd>
+                      </div>
+                      <div>
+                        <dt>Archive reason</dt>
+                        <dd>{selected.archiveReason ?? "No reason recorded"}</dd>
+                      </div>
+                    </>
+                  ) : null}
                   <div>
                     <dt>Repository</dt>
                     <dd>
@@ -432,7 +660,165 @@ function NativeProjectsPage({ store, docsStore }: { store: ProjectStore; docsSto
                   </div>
                 </dl>
 
+                {selected.status === "archived" ? (
+                  <div className="merlin-project-archive">
+                    <p className="merlin-status" data-kind="warning" role="status">
+                      This project is archived. It is hidden from the default list and no data is
+                      deleted. Restore it to edit its details.
+                    </p>
+                    <Button
+                      type="button"
+                      onClick={() => void handleRestoreProject()}
+                      disabled={busy}
+                    >
+                      Restore project
+                    </Button>
+                    {editError ? (
+                      <p className="merlin-status" data-kind="error" role="alert">
+                        {editError}
+                      </p>
+                    ) : null}
+                  </div>
+                ) : (
+                  <form
+                    className="merlin-project-edit"
+                    onSubmit={(event) => {
+                      event.preventDefault()
+                      void handleUpdateProject()
+                    }}
+                  >
+                    <h3 className="merlin-label">Project details</h3>
+                    <div>
+                      <Label htmlFor="project-edit-name">Project name</Label>
+                      <Input
+                        id="project-edit-name"
+                        value={editName}
+                        onChange={(event) => setEditName(event.target.value)}
+                        autoComplete="off"
+                      />
+                    </div>
+                    <div>
+                      <Label htmlFor="project-edit-description">Description</Label>
+                      <Textarea
+                        id="project-edit-description"
+                        rows={3}
+                        value={editDescription}
+                        onChange={(event) => setEditDescription(event.target.value)}
+                      />
+                    </div>
+                    <div>
+                      <Label htmlFor="project-edit-status">Status</Label>
+                      <select
+                        id="project-edit-status"
+                        className="merlin-select"
+                        value={editStatus}
+                        onChange={(event) =>
+                          setEditStatus(event.target.value as EditableProjectStatus)
+                        }
+                      >
+                        {EDITABLE_PROJECT_STATUSES.map((status) => (
+                          <option key={status} value={status}>
+                            {PROJECT_STATUS_LABELS[status]}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <Button type="submit" disabled={busy}>
+                        Save changes
+                      </Button>
+                    </div>
+                    {editError ? (
+                      <p className="merlin-status" data-kind="error" role="alert">
+                        {editError}
+                      </p>
+                    ) : null}
+                  </form>
+                )}
+
+                <form
+                  className="merlin-project-edit"
+                  onSubmit={(event) => {
+                    event.preventDefault()
+                    void handleSaveChatgptUrl()
+                  }}
+                >
+                  <h3 className="merlin-label">ChatGPT project link</h3>
+                  <div>
+                    <Label htmlFor="project-chatgpt-url">ChatGPT project URL</Label>
+                    <Input
+                      id="project-chatgpt-url"
+                      value={urlValue}
+                      onChange={(event) => setUrlValue(event.target.value)}
+                      placeholder="https://chatgpt.com/g/..."
+                      autoComplete="off"
+                      aria-describedby="project-chatgpt-url-help"
+                    />
+                    <p className="merlin-metadata" id="project-chatgpt-url-help">
+                      HTTPS only. Merlin stores this link; opening it is not part of this milestone.
+                      Leave the field empty and save to clear it.
+                    </p>
+                  </div>
+                  <div>
+                    <Button type="submit" disabled={busy}>
+                      Save URL
+                    </Button>
+                  </div>
+                  {urlError ? (
+                    <p className="merlin-status" data-kind="error" role="alert">
+                      {urlError}
+                    </p>
+                  ) : null}
+                </form>
+
                 <div className="merlin-project-actions">
+                  {selected.status !== "archived" ? (
+                    <Dialog
+                      open={archiveOpen}
+                      onOpenChange={(open) => {
+                        setArchiveOpen(open)
+                        if (!open) {
+                          setArchiveReason("")
+                          setArchiveError(null)
+                        }
+                      }}
+                      trigger={
+                        <Button type="button" variant="outline">
+                          Archive project
+                        </Button>
+                      }
+                      title="Archive project?"
+                      description="Archived projects are hidden from the default list but remain searchable and restorable. No project data is deleted."
+                      footer={
+                        <Button
+                          type="button"
+                          onClick={() => void handleArchiveProject()}
+                          disabled={busy}
+                        >
+                          Archive
+                        </Button>
+                      }
+                    >
+                      <div>
+                        <Label htmlFor="archive-reason">Archive reason (optional)</Label>
+                        <Textarea
+                          id="archive-reason"
+                          rows={3}
+                          value={archiveReason}
+                          onChange={(event) => setArchiveReason(event.target.value)}
+                        />
+                      </div>
+                      <p className="merlin-metadata">
+                        The reason is stored with the project and cleared when it is restored.
+                      </p>
+                      {archiveError ? (
+                        <p className="merlin-status" data-kind="error" role="alert">
+                          {archiveError}
+                        </p>
+                      ) : null}
+                    </Dialog>
+                  ) : null}
+
                   {!repository ? (
                     <Dialog
                       open={connectOpen}
