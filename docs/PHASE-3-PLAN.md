@@ -1,8 +1,10 @@
 # Phase 3 — Projects Milestone Plan
 
-Status: **Ready to execute.** Phase 2 automated acceptance is complete under D-085. Manual Windows 11
-acceptance and hosted CI remain pending and are recorded separately. This plan sequences Phase 3 work
-and may not weaken the authoritative product contract.
+Status: **Phase 3 automated acceptance is complete (2026-12-01, D-090).** P3-M1 through P3-M8 are
+implemented, verified, committed, and pushed to `origin/main`. All §7 automated gates pass and the
+Phase 2 Docs regression matrix still passes. Manual Windows 11 acceptance, hosted CI, real launch
+smoke checks, and packaged-application manual smoke checks remain pending and are never inferred. This
+plan sequences Phase 3 work and may not weaken the authoritative product contract.
 
 Date: 2026-11-30
 
@@ -380,3 +382,52 @@ Phase 3 is complete at the automated level when:
 
 Product-owner acceptance is recorded separately and is never inferred from code existing or from this
 plan being executed.
+
+## 9. Acceptance closure evidence (2026-12-01)
+
+P3-M8 closed Phase 3 at the automated level. Every acceptance statement below maps to a passing check
+or an explicit pending manual item. Exact commands, counts, and hashes are in `BUILD-STATUS.md` and
+D-090.
+
+### 9.1 Phase 3 acceptance (`docs/IMPLEMENTATION-PLAN.md`)
+
+| Acceptance statement | Automated evidence |
+| --- | --- |
+| Projects can exist without repositories | `projects_db`: `project_without_repository_creates_project_store_and_survives_reopen`, `list_and_detail_reads_survive_an_unavailable_repository`; `ProjectsPage.test.tsx`: `creates and selects a project without a repository` |
+| Panel layout persists | `layout_db`: `migration_restart_and_layout_round_trip_are_persistent_and_idempotent`; `settings_db`: layout isolation and repair tests; `ProjectWorkbench.test.tsx`: `keeps the global panel layout across project switches`; Chromium panel-behavior test |
+| Todos/milestones survive restart | `todos_db`: `project_and_standalone_todos_round_trip_across_restart`; `milestones_db`: `milestones_round_trip_optional_fields_and_all_statuses_across_restart` |
+| Activity is factual and source-labeled | `activity_db`: `todo_milestone_document_archive_and_restore_events_are_factual_and_minimal`, `project_creation_open_and_refresh_never_fabricate_merlin_activity`, `git_refresh_imports_bounded_commits_dedupes_and_stores_no_repository_content`; unit `event_sources_and_types_classify_git_and_merlin_events`; `ActivityPanel.test.tsx` |
+| Launch actions are constrained and validated | `launch_validation`: HTTPS, executable, working-directory, argument, and shell-host denial tests; `launch_actions_db`: per-kind CRUD/exclusivity, content-free failures, and zero activity events after application, terminal, URL, and folder launches |
+
+### 9.2 P3-M1 through P3-M8 acceptance statements
+
+| Milestone | Automated evidence |
+| --- | --- |
+| P3-M1 lifecycle | `projects_db`: lifecycle/archive/restore through reopen, no-repository create/edit, unavailable-repository reads, V13; `ProjectsPage.test.tsx`: archived filter and restore, repository-unavailable access, editing; `activity_db`: creation and open never fabricate activity |
+| P3-M2 workbench | `layout_db`: persistence and malformed fallback; `settings_db`: malformed layout never blocks unrelated settings; `ProjectWorkbench.test.tsx`: fixed order, keyboard resize/collapse/restore/reset, focus, proof-layout migration; Chromium panel test; WebView2 layout-restart test |
+| P3-M3 todos | `todos_db`: restart, standalone/project scopes, join integrity, missing-link behavior, document-byte immutability, V14; todo unit transitions and link normalization; `TodosPanel.test.tsx`; `ProjectsPage.test.tsx`: standalone section and linked-Doc editor navigation |
+| P3-M4 milestones | `milestones_db`: restart, all statuses, next-milestone derivation, Merlin-only events, V15; milestone unit transitions/ordering/optional fields; `MilestonesSection.test.tsx`: visibly distinct states and keyboard controls |
+| P3-M5 activity | `activity_db`: V16, ordering, dedupe, bounded Git import without repository content, missing Git/unavailable repository preserve prior events, shallow history honest; unit classification and metadata minimization; `ActivityPanel.test.tsx`: source-labeled list and no polling |
+| P3-M6 launch actions | `launch_validation` and `launch_actions_db`: every kind validates, unsafe configuration rejected, shell interpreters denied, terminal is a typed process with an argument array, URL/folder work without a repository while repository-dependent actions report honest unavailability, failures content-free, V17; `LaunchActionsSection.test.tsx`; real launch smoke checks remain manual/pending |
+| P3-M7 workbench Docs | Phase 2 Docs regression matrix (74 tests); `ProjectsPage.test.tsx`: Docs workspace, editor open/return/focus, keyboard save, expected-hash editor path, project switch, archived read-only, no duplicated Docs surface in details, Resources honestly empty; real WebView2 registration/Docs/restart test |
+| P3-M8 closure | The complete §7 matrix above passes; `verify:build-isolation` proves the production build excludes harness/proof surfaces; the Phase 2 Docs matrix passes with no recovery change; activity, secret, and Resources-honesty tests confirm no fabricated or leaked data was introduced |
+
+### 9.3 Phase 2 Docs regression and production boundary
+
+- The Phase 2 Docs regression command passed: 74 tests across `docs_edit`, `docs_conflicts`,
+  `docs_backup`, `docs_trash`, `docs_reconciliation`, `docs_manifest`, and `docs_propagation`.
+- No Phase 2 recovery behavior changed. The Phase 2 WebView2 project-registration test was updated
+  only to follow the accepted P3-M1 project table rowheader and P3-M7 Docs workspace navigation; its
+  Phase 2 protocol assertions are unchanged.
+- P3-M8 changed only that test and documentation. No product source, schema, migration, secret
+  handling, document-content handling, activity, or resource-state behavior changed.
+- `verify:build-isolation` passed 7 checks; the production build excludes harness and proof surfaces.
+  `verify:production-boundary` passed 8 gates for the current executable and installer.
+
+### 9.4 Explicitly pending
+
+- Manual Windows 11 acceptance, including a packaged-installer smoke pass, is pending.
+- Real application, terminal, folder, and URL launch smoke checks were not performed; automated tests
+  use injected fakes and no windows were opened.
+- Hosted CI for the pushed tip is unverified because GitHub CLI is unavailable.
+- Product-owner acceptance is not claimed.

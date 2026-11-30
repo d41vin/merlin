@@ -555,7 +555,7 @@ test("project registration and docs-root confirmation persist through a native r
       .fill("Project registration proof")
     await createDialog.getByRole("button", { name: "Create project" }).click()
     await expect(createDialog).toBeHidden()
-    await expect(session.page.getByRole("button", { name: /WebView2 project/ })).toBeVisible()
+    await expect(session.page.getByRole("rowheader", { name: "WebView2 project" })).toBeVisible()
     const detail = session.page.getByRole("region", { name: "Project registration" })
     await expect(detail.getByText("Merlin Project Store · Available")).toBeVisible()
     const projectsAccessibility = await new AxeBuilder({ page: session.page })
@@ -583,6 +583,9 @@ test("project registration and docs-root confirmation persist through a native r
     await expect(session.page.getByText("Docs root confirmed.")).toBeVisible()
     await expect(detail.getByText(/docs · Available/)).toBeVisible()
 
+    await detail.getByRole("button", { name: "Open Docs workspace" }).click()
+    const docsWorkspace = session.page.getByRole("region", { name: "Docs workspace" })
+    await expect(docsWorkspace).toBeVisible()
     const backupPanel = session.page.getByRole("region", { name: "Docs backup" })
     await expect(backupPanel.getByText("No backup yet")).toBeVisible()
     await backupPanel.getByRole("button", { name: "Create backup" }).click()
@@ -740,7 +743,7 @@ test("project registration and docs-root confirmation persist through a native r
     await expect
       .poll(() => readFileSync(path.join(docsDirectory, "guide.md"), "utf8"))
       .toContain("CtrlS.")
-    await editor.getByRole("button", { name: "Close editor" }).click()
+    await editor.getByRole("button", { name: "Back to workbench" }).click()
     await expect(editor).toBeHidden()
     await expect(backupPanel.getByText("Backup needs review")).toBeVisible()
 
@@ -765,7 +768,7 @@ test("project registration and docs-root confirmation persist through a native r
     })
     await expect(createdEditor).toBeVisible()
     await expect(createdEditor.locator("[contenteditable='true']")).toBeVisible()
-    await createdEditor.getByRole("button", { name: "Close editor" }).click()
+    await createdEditor.getByRole("button", { name: "Back to workbench" }).click()
     await expect(createdEditor).toBeHidden()
     expect(readFileSync(path.join(docsDirectory, "created.md"), "utf8")).toBe(
       "# Created\n\nInitial.\n",
@@ -875,10 +878,12 @@ test("project registration and docs-root confirmation persist through a native r
     await expectShellReady(session.page)
     await session.page.getByRole("button", { name: "Projects", exact: true }).click()
     await expect(session.page.getByRole("heading", { level: 1, name: "Projects" })).toBeVisible()
-    await expect(session.page.getByRole("button", { name: /WebView2 project/ })).toBeVisible()
+    await expect(session.page.getByRole("rowheader", { name: "WebView2 project" })).toBeVisible()
     const restartedDetail = session.page.getByRole("region", { name: "Project registration" })
     await expect(restartedDetail.getByText(repositoryDirectory)).toBeVisible()
     await expect(restartedDetail.getByText(/docs · Available/)).toBeVisible()
+    await restartedDetail.getByRole("button", { name: "Open Docs workspace" }).click()
+    await expect(session.page.getByRole("region", { name: "Docs workspace" })).toBeVisible()
     const restartedBackup = session.page.getByRole("region", { name: "Docs backup" })
     await expect(restartedBackup.getByText("Backup current")).toBeVisible()
     expect(existsSync(backupGuide)).toBe(true)
