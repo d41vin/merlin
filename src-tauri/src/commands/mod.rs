@@ -2,6 +2,7 @@ pub mod docs;
 pub mod layout;
 pub mod projects;
 pub mod settings;
+pub mod todos;
 
 pub use docs::{
     docs_backup_defer, docs_backup_enroll, docs_backup_refresh, docs_backup_status,
@@ -16,4 +17,7 @@ pub use projects::{
 };
 pub use settings::{
     settings_get, settings_set_density, settings_set_reduce_motion, settings_set_theme,
+};
+pub use todos::{
+    todo_create, todo_get, todo_link_doc, todo_set_status, todo_unlink_doc, todo_update, todos_list,
 };

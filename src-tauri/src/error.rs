@@ -8,6 +8,7 @@ pub enum AppErrorCode {
     InvalidLayout,
     InvalidSettings,
     InvalidProject,
+    InvalidTodo,
     InvalidRepository,
     InvalidDocsRoot,
     InvalidDocsFile,

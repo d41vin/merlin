@@ -4,7 +4,7 @@ import type { ReactElement, ReactNode } from "react"
 import { Button } from "@/components/ui/button"
 
 interface DialogProps {
-  trigger: ReactElement
+  trigger?: ReactElement
   title: string
   description?: string
   children?: ReactNode
@@ -30,7 +30,7 @@ function Dialog({
       open={open}
       onOpenChange={(nextOpen) => onOpenChange?.(nextOpen)}
     >
-      <DialogPrimitive.Trigger render={trigger} />
+      {trigger ? <DialogPrimitive.Trigger render={trigger} /> : null}
       <DialogPrimitive.Portal>
         <DialogPrimitive.Backdrop className="merlin-dialog-backdrop" />
         <DialogPrimitive.Popup className="merlin-dialog-popup">

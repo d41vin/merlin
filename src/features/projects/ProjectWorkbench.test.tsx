@@ -9,7 +9,10 @@ import {
   type PanelLayout,
 } from "@/layout/model"
 import type { LayoutStore } from "@/layout/store"
+import { createDocsStore } from "@/docs/store"
 import type { ProjectSummary } from "@/projects/model"
+import type { TodoDetail, TodoSummary } from "@/todos/model"
+import type { TodoStore } from "@/todos/store"
 
 import { ProjectWorkbench } from "./ProjectWorkbench"
 
@@ -47,6 +50,23 @@ function fakeLayoutStore(initial: unknown = null) {
   return { store, load, save }
 }
 
+function fakeTodoStore(todos: TodoSummary[] = []): TodoStore {
+  return {
+    kind: "native",
+    list: vi.fn(async () => todos),
+    get: vi.fn(async (todoId) => {
+      const summary = todos.find((todo) => todo.id === todoId)
+      if (!summary) throw new Error("missing todo")
+      return { ...summary, description: "", links: [] }
+    }),
+    create: vi.fn(),
+    update: vi.fn(),
+    setStatus: vi.fn(),
+    linkDoc: vi.fn(),
+    unlinkDoc: vi.fn(),
+  }
+}
+
 function workbench(
   store: LayoutStore,
   overrides: Partial<ProjectSummary> = {},
@@ -54,17 +74,24 @@ function workbench(
     onToggleDetails: () => void
     onOpenDetails: () => void
     onRestore: () => void
+    onOpenDoc: (projectId: string, relativePath: string) => void
   }> = {},
+  todoStore: TodoStore = fakeTodoStore(),
 ) {
+  const summary = project(overrides)
   return (
     <ProjectWorkbench
-      project={project(overrides)}
+      project={summary}
       layoutStore={store}
+      todoStore={todoStore}
+      docsStore={createDocsStore()}
+      projects={[summary]}
       detailsOpen={false}
       busy={false}
       onToggleDetails={handlers.onToggleDetails ?? vi.fn()}
       onOpenDetails={handlers.onOpenDetails ?? vi.fn()}
       onRestore={handlers.onRestore ?? vi.fn()}
+      onOpenDoc={handlers.onOpenDoc ?? vi.fn()}
     />
   )
 }
@@ -287,7 +314,7 @@ describe("project workbench panels", () => {
       "Repository unavailable",
     )
     expect(screen.getByText(/not yet integrated \(P3-M7\)/)).toBeInTheDocument()
-    expect(screen.getByText(/Todos are not available in this milestone/)).toBeInTheDocument()
+    expect(await screen.findByText("No todos yet.")).toBeInTheDocument()
     expect(
       screen.getByText(/Project activity is not available in this milestone/),
     ).toBeInTheDocument()
@@ -297,6 +324,109 @@ describe("project workbench panels", () => {
 
     await user.click(screen.getByRole("button", { name: "Open Docs in project details" }))
     expect(onOpenDetails).toHaveBeenCalledTimes(1)
+  }, 30_000)
+
+  it("creates, edits, completes, and reopens a project todo in the workbench", async () => {
+    const user = userEvent.setup()
+    const { store } = fakeLayoutStore()
+    let todos: TodoDetail[] = []
+    const todoStore: TodoStore = {
+      kind: "native",
+      list: vi.fn(async () => todos),
+      get: vi.fn(async (todoId) => {
+        const todo = todos.find((candidate) => candidate.id === todoId)
+        if (!todo) throw new Error("missing todo")
+        return todo
+      }),
+      create: vi.fn(async (projectId, title, description, dueAt) => {
+        const created: TodoDetail = {
+          id: "33333333-3333-4333-8333-333333333333",
+          projectId,
+          title,
+          description,
+          status: "todo",
+          dueAt,
+          createdAt: "2026-11-30T10:00:00Z",
+          updatedAt: "2026-11-30T10:00:00Z",
+          completedAt: null,
+          links: [],
+        }
+        todos = [created]
+        return created
+      }),
+      update: vi.fn(async (todoId, title, description, dueAt) => {
+        const current = todos.find((candidate) => candidate.id === todoId)
+        if (!current) throw new Error("missing todo")
+        const updated = { ...current, title, description, dueAt }
+        todos = [updated]
+        return updated
+      }),
+      setStatus: vi.fn(async (todoId, status) => {
+        const current = todos.find((candidate) => candidate.id === todoId)
+        if (!current) throw new Error("missing todo")
+        const updated: TodoDetail = {
+          ...current,
+          status,
+          completedAt: status === "done" ? (current.completedAt ?? "2026-11-30T11:00:00Z") : null,
+        }
+        todos = [updated]
+        return updated
+      }),
+      linkDoc: vi.fn(),
+      unlinkDoc: vi.fn(),
+    }
+    render(workbench(store, {}, {}, todoStore))
+    await screen.findByText("No todos yet.")
+
+    await user.click(screen.getByRole("button", { name: "New todo" }))
+    let dialog = screen.getByRole("dialog", { name: "New todo" })
+    await user.type(within(dialog).getByRole("textbox", { name: "Title" }), "Ship the slice")
+    await user.type(
+      within(dialog).getByRole("textbox", { name: "Scratchpad" }),
+      "Remember the linked Docs.",
+    )
+    await user.click(within(dialog).getByRole("button", { name: "Save todo" }))
+    dialog = await screen.findByRole("dialog", { name: "Todo details" })
+    expect(within(dialog).getByText("Remember the linked Docs.")).toBeInTheDocument()
+    await user.click(within(dialog).getByRole("button", { name: "Close" }))
+
+    expect(await screen.findByRole("button", { name: "Ship the slice" })).toBeInTheDocument()
+    expect(screen.getByRole("heading", { name: /To do/ })).toBeInTheDocument()
+
+    await user.click(screen.getByRole("button", { name: "Complete Ship the slice" }))
+    expect(await screen.findByRole("button", { name: "Reopen Ship the slice" })).toBeInTheDocument()
+    expect(screen.getByRole("heading", { name: /Done/ })).toBeInTheDocument()
+    expect(screen.getByText("Completed 2026-11-30")).toBeInTheDocument()
+
+    await user.click(screen.getByRole("button", { name: "Reopen Ship the slice" }))
+    expect(
+      await screen.findByRole("button", { name: "Complete Ship the slice" }),
+    ).toBeInTheDocument()
+
+    await user.click(screen.getByRole("button", { name: "Edit Ship the slice" }))
+    dialog = screen.getByRole("dialog", { name: "Edit todo" })
+    const title = within(dialog).getByRole("textbox", { name: "Title" })
+    await user.clear(title)
+    await user.type(title, "Ship the final slice")
+    await user.click(within(dialog).getByRole("button", { name: "Save todo" }))
+    dialog = await screen.findByRole("dialog", { name: "Todo details" })
+    expect(
+      within(dialog).getByRole("heading", { name: "Ship the final slice" }),
+    ).toBeInTheDocument()
+    await user.click(within(dialog).getByRole("button", { name: "Close" }))
+    expect(await screen.findByRole("button", { name: "Ship the final slice" })).toBeInTheDocument()
+    expect(todoStore.create).toHaveBeenCalledWith(
+      "11111111-1111-4111-8111-111111111111",
+      "Ship the slice",
+      "Remember the linked Docs.",
+      null,
+    )
+    expect(todoStore.update).toHaveBeenCalledWith(
+      "33333333-3333-4333-8333-333333333333",
+      "Ship the final slice",
+      "Remember the linked Docs.",
+      null,
+    )
   }, 30_000)
 
   it("offers details and restore actions in the project header", async () => {
@@ -317,6 +447,13 @@ describe("project workbench panels", () => {
       ),
     )
     await screen.findByText("Panel layout is global across projects.")
+
+    expect(
+      screen.getByText(
+        "This project is archived. Todos are read-only until the project is restored; nothing is deleted.",
+      ),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "New todo" })).toBeNull()
 
     const toggle = screen.getByRole("button", { name: "Project details" })
     expect(toggle).toHaveAttribute("aria-expanded", "false")

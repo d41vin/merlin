@@ -31,6 +31,8 @@ import { createProjectStore, type ProjectStore } from "@/projects/store"
 import { createDocsStore, type DocsStore } from "@/docs/store"
 import { createLayoutStore, type LayoutStore } from "@/layout/store"
 import { ProjectWorkbench } from "@/features/projects/ProjectWorkbench"
+import { TodosPanel } from "@/features/todos/TodosPanel"
+import { createTodoStore, type TodoStore } from "@/todos/store"
 
 type DocsDialog = "confirm" | "create" | "choose" | null
 
@@ -38,7 +40,13 @@ export function ProjectsPage({
   store,
   docsStore,
   layoutStore,
-}: { store?: ProjectStore; docsStore?: DocsStore; layoutStore?: LayoutStore } = {}) {
+  todoStore,
+}: {
+  store?: ProjectStore
+  docsStore?: DocsStore
+  layoutStore?: LayoutStore
+  todoStore?: TodoStore
+} = {}) {
   const [projectStore] = useState(() => store ?? createProjectStore())
   if (projectStore.kind === "browser-unavailable") {
     return (
@@ -48,20 +56,30 @@ export function ProjectsPage({
       </div>
     )
   }
-  return <NativeProjectsPage store={projectStore} docsStore={docsStore} layoutStore={layoutStore} />
+  return (
+    <NativeProjectsPage
+      store={projectStore}
+      docsStore={docsStore}
+      layoutStore={layoutStore}
+      todoStore={todoStore}
+    />
+  )
 }
 
 function NativeProjectsPage({
   store,
   docsStore,
   layoutStore: providedLayoutStore,
+  todoStore: providedTodoStore,
 }: {
   store: ProjectStore
   docsStore?: DocsStore
   layoutStore?: LayoutStore
+  todoStore?: TodoStore
 }) {
   const [docs] = useState(() => docsStore ?? createDocsStore())
   const [layoutStore] = useState(() => providedLayoutStore ?? createLayoutStore())
+  const [todosStore] = useState(() => providedTodoStore ?? createTodoStore())
   const [projects, setProjects] = useState<ProjectSummary[] | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [query, setQuery] = useState("")
@@ -87,6 +105,7 @@ function NativeProjectsPage({
   const [archiveReason, setArchiveReason] = useState("")
   const [archiveError, setArchiveError] = useState<string | null>(null)
   const draftProjectId = useRef<string | null>(null)
+  const pendingDocOpen = useRef<{ projectId: string; relativePath: string } | null>(null)
   const [connectOpen, setConnectOpen] = useState(false)
   const [repositoryPath, setRepositoryPath] = useState("")
   const [remoteIdentity, setRemoteIdentity] = useState("")
@@ -132,6 +151,36 @@ function NativeProjectsPage({
     })
   }
 
+  function openLinkedDoc(projectId: string, relativePath: string) {
+    const target = projects?.find((project) => project.id === projectId)
+    setStatusMessage(null)
+    setErrorMessage(null)
+    if (!target) {
+      setErrorMessage("The linked project is no longer available.")
+      return
+    }
+    if (target.status === "archived") {
+      setStatusMessage("Restore the archived project to open its linked Docs.")
+      return
+    }
+    const root = target.docsRoot
+    if (!root || root.status !== "active" || !root.available) {
+      setErrorMessage(
+        "The linked Doc's Docs root is unavailable. Merlin did not open or change anything.",
+      )
+      return
+    }
+    setDetailsOpen(true)
+    setEditingPath(relativePath)
+    if (selectedId !== projectId) {
+      pendingDocOpen.current = { projectId, relativePath }
+      setSelectedId(projectId)
+    }
+    window.requestAnimationFrame(() => {
+      detailsRef.current?.scrollIntoView({ block: "start" })
+    })
+  }
+
   useEffect(() => {
     if (!selected) {
       draftProjectId.current = null
@@ -152,6 +201,11 @@ function NativeProjectsPage({
   }, [selected])
 
   useEffect(() => {
+    const pending = pendingDocOpen.current
+    if (pending && pending.projectId === selectedId) {
+      pendingDocOpen.current = null
+      return
+    }
     setEditingPath(null)
   }, [selectedId])
 
@@ -603,17 +657,42 @@ function NativeProjectsPage({
             )}
           </section>
 
+          <section
+            className="merlin-surface merlin-standalone-todos"
+            aria-labelledby="standalone-todos-title"
+          >
+            <h2 className="merlin-section-title" id="standalone-todos-title">
+              Standalone todos
+            </h2>
+            <p className="merlin-metadata">
+              Standalone todos are not attached to any project. Linked Docs keep an explicit project
+              reference.
+            </p>
+            <TodosPanel
+              store={todosStore}
+              projectId={null}
+              projects={projects ?? []}
+              docsStore={docs}
+              readOnly={false}
+              onOpenDoc={openLinkedDoc}
+            />
+          </section>
+
           <div className="merlin-project-workspace-stack">
             {selected ? (
               <>
                 <ProjectWorkbench
                   project={selected}
                   layoutStore={layoutStore}
+                  todoStore={todosStore}
+                  docsStore={docs}
+                  projects={projects ?? []}
                   detailsOpen={detailsOpen}
                   busy={busy}
                   onToggleDetails={toggleDetails}
                   onOpenDetails={openDetails}
                   onRestore={handleRestoreProject}
+                  onOpenDoc={openLinkedDoc}
                 />
                 {detailsOpen ? (
                   <section

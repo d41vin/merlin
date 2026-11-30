@@ -2,19 +2,26 @@ import { Resizable, ResizableHandle, ResizablePanel } from "@ui-sdk/react/resiza
 import { Fragment, useRef } from "react"
 
 import { Button } from "@/components/ui/button"
+import type { DocsStore } from "@/docs/store"
 import { ORDERED_PANEL_IDS, PANEL_LABELS, toUiSdkLayout, type PanelId } from "@/layout/model"
 import type { LayoutStore } from "@/layout/store"
 import { usePanelLayout, type PanelLayoutState } from "@/layout/usePanelLayout"
 import { PROJECT_STATUS_LABELS, type ProjectSummary } from "@/projects/model"
+import { TodosPanel } from "@/features/todos/TodosPanel"
+import type { TodoStore } from "@/todos/store"
 
 interface ProjectWorkbenchProps {
   project: ProjectSummary
   layoutStore: LayoutStore
+  todoStore: TodoStore
+  docsStore: DocsStore
+  projects: ProjectSummary[]
   detailsOpen: boolean
   busy: boolean
   onToggleDetails(): void
   onOpenDetails(): void
   onRestore(): void
+  onOpenDoc(projectId: string, relativePath: string): void
 }
 
 function repositoryState(project: ProjectSummary) {
@@ -97,11 +104,15 @@ function workbenchLayoutStatus(layout: PanelLayoutState) {
 export function ProjectWorkbench({
   project,
   layoutStore,
+  todoStore,
+  docsStore,
+  projects,
   detailsOpen,
   busy,
   onToggleDetails,
   onOpenDetails,
   onRestore,
+  onOpenDoc,
 }: ProjectWorkbenchProps) {
   const layout = usePanelLayout(layoutStore)
   const collapseRefs = useRef(new Map<PanelId, HTMLButtonElement>())
@@ -268,10 +279,16 @@ export function ProjectWorkbench({
                         </div>
                       </>
                     ) : id === "todos" ? (
-                      <p>
-                        Todos are not available in this milestone. They arrive in P3-M3; no
-                        placeholder todos are shown.
-                      </p>
+                      <TodosPanel
+                        key={project.id}
+                        store={todoStore}
+                        projectId={project.id}
+                        projects={projects}
+                        docsStore={docsStore}
+                        readOnly={project.status === "archived"}
+                        readOnlyMessage="This project is archived. Todos are read-only until the project is restored; nothing is deleted."
+                        onOpenDoc={onOpenDoc}
+                      />
                     ) : id === "activity" ? (
                       <p>
                         Project activity is not available in this milestone. Factual, source-labeled

@@ -523,6 +523,186 @@
   gap: var(--panel-padding);
 }
 
+.merlin-standalone-todos {
+  display: grid;
+  gap: var(--panel-padding);
+  padding: var(--section-padding);
+}
+
+.merlin-todos {
+  display: grid;
+  gap: var(--panel-padding);
+  min-width: 0;
+}
+
+.merlin-todos-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--panel-padding);
+}
+
+.merlin-todos-toolbar p {
+  margin: 0;
+}
+
+.merlin-todo-groups {
+  display: grid;
+  gap: var(--panel-padding);
+}
+
+.merlin-todo-group-title {
+  display: flex;
+  align-items: baseline;
+  gap: 2px;
+  margin: 0 0 4px;
+  color: var(--text-tertiary);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: var(--tracking-metadata);
+  text-transform: uppercase;
+}
+
+.merlin-todo-count {
+  color: var(--text-tertiary);
+  font-weight: 400;
+}
+
+.merlin-todo-list {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.merlin-todo-row {
+  display: grid;
+  gap: 2px;
+  padding: 6px 0;
+  border-bottom: var(--border-width) solid var(--border-hairline);
+}
+
+.merlin-todo-title {
+  justify-content: flex-start;
+  height: auto;
+  padding: 0;
+  text-align: left;
+}
+
+.merlin-todo-due,
+.merlin-todo-completed {
+  color: var(--text-tertiary);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: var(--tracking-metadata);
+}
+
+.merlin-todo-row[data-status="done"] .merlin-todo-title {
+  color: var(--text-tertiary);
+  text-decoration: line-through;
+}
+
+.merlin-todo-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.merlin-todo-status {
+  min-height: var(--row-height);
+  padding: 2px 6px;
+  font-size: 11px;
+}
+
+.merlin-todo-facts,
+.merlin-todo-facts > div {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+}
+
+.merlin-todo-facts > div {
+  grid-template-columns: 100px minmax(0, 1fr);
+  gap: 12px;
+}
+
+.merlin-todo-facts dt {
+  color: var(--text-tertiary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: var(--tracking-metadata);
+}
+
+.merlin-todo-facts dd {
+  margin: 0;
+  color: var(--text-secondary);
+}
+
+.merlin-todo-scratchpad {
+  margin: 0 0 var(--panel-padding);
+  color: var(--text-secondary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.merlin-todo-links {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 var(--panel-padding);
+  padding: 0;
+  list-style: none;
+}
+
+.merlin-todo-link {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--panel-padding);
+  padding: var(--panel-padding);
+  border: var(--border-width) solid var(--border-hairline);
+  border-radius: var(--radius-control);
+  background: var(--bg-surface-2);
+}
+
+.merlin-todo-link[data-state="unavailable"] {
+  border-color: var(--warning);
+}
+
+.merlin-todo-link-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.merlin-todo-link-project {
+  color: var(--text-tertiary);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: var(--tracking-metadata);
+}
+
+.merlin-todo-link-path {
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.merlin-todo-link-add {
+  display: grid;
+  gap: 6px;
+  padding-top: var(--panel-padding);
+  border-top: var(--border-width) solid var(--border-hairline);
+}
+
+.merlin-todo-link-add > div {
+  display: grid;
+  gap: 4px;
+}
+
 @media (max-width: 900px) {
   .merlin-projects-layout {
     grid-template-columns: minmax(0, 1fr);

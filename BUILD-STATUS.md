@@ -4,16 +4,16 @@ Last updated: 2026-11-30
 
 ## Now
 
-- P3-M2 promotes the Phase 0 panel proof into the project workbench: fixed Docs/Todos/Activity/Resources panels use the existing UI SDK resizable primitive and the unchanged `preflight.panel_layout.v1` SQLite key.
-- The shared `usePanelLayout` hook now owns validation, load, migration, reset, save ordering, and safe fallback for both the harness proof and the workbench. The default is 35/35/15/15 with matching restore sizes; the exact old 25/25/25/25 proof snapshot migrates once.
-- Selecting a project opens a workbench header (name, status, repository state, project-details and restore actions) above the panels. Docs/Todos/Activity/Resources show honest states; the existing Phase 2 Docs browser, editor, backup, conflict, recovery, trash, attachment, and watcher flows remain reachable in project details.
-- P3-M1 list, search/filter, edit, archive/restore, URL configuration, repository connection, and Docs-root configuration remain reachable and tested. No new settings key, schema, browser storage, or migration was added.
-- HEAD is the P3-M2 slice commit containing this file; it is pushed to `origin/main` with a normal fast-forward.
+- P3-M3 adds append-only V14 `todos` and `todo_docs`. Todos are project-scoped or standalone, have one scratchpad, an optional date-only due date, `todo` / `in_progress` / `done` status, and `completed_at` only while done.
+- Rust commands `todos_list`, `todo_get`, `todo_create`, `todo_update`, `todo_set_status`, `todo_link_doc`, and `todo_unlink_doc` use `ContentFreeString` and content-free errors. Project todos link only their own project Docs; standalone todos use an explicit project reference. Links store project and relative-path metadata only and are validated against the current Docs manifest without reading document bytes.
+- The workbench Todos panel is grouped To do / In progress / Done with due-date-then-creation ordering, create/edit/status/complete/reopen actions, and a detail dialog for the scratchpad and linked Docs. Missing links stay visible and removable. Opening an available link reuses the existing project-details `DocsEditor`, switching projects when needed.
+- Standalone todos appear in a compact section below the Projects table and never inherit a project. Archived projects show project todos read-only until restore; standalone todos remain editable.
+- No activity events, milestones, resources, document content, browser storage, or new dependencies were added.
+- HEAD is the P3-M3 slice commit containing this file and is pushed to `origin/main` by normal fast-forward.
 - Manual Windows 11 acceptance, hosted CI, WebView2 e2e, and packaged Windows build smoke checks remain pending and are not inferred.
 
 ## Next
 
-- **P3-M3 — Todos, scratchpads, and linked Docs** (`docs/PHASE-3-PLAN.md` §5).
 - **P3-M4 — Milestones** (`docs/PHASE-3-PLAN.md` §5).
 - **P3-M5 — Factual Git and Merlin activity** (`docs/PHASE-3-PLAN.md` §5).
 
@@ -25,14 +25,13 @@ Last updated: 2026-11-30
 
 ## Last verified
 
-- 2026-11-30 — P3-M2 implementation slice.
+- 2026-11-30 — P3-M3 implementation slice.
 - `powershell -NoProfile -File scripts/native.ps1 pnpm format:check` exit 0: Prettier clean, `cargo fmt --check` clean.
 - `powershell -NoProfile -File scripts/native.ps1 pnpm typecheck` exit 0.
 - `powershell -NoProfile -File scripts/native.ps1 pnpm lint` exit 0: frontend ESLint, Rust Clippy, and harness Clippy with `-D warnings`.
-- `powershell -NoProfile -File scripts/native.ps1 pnpm test:frontend` exit 0: 32 files, 224 tests.
-- `powershell -NoProfile -File scripts/native.ps1 pnpm test:rust` exit 0: 162 tests, including malformed-layout isolation and layout-key repair coverage.
-- `powershell -NoProfile -File scripts/native.ps1 pnpm test:rust:harness` exit 0: 165 tests.
-- `powershell -NoProfile -File scripts/native.ps1 pnpm test:themes` exit 0: 74 contrast pairings, 1 theme, 51 production source files.
-- `powershell -NoProfile -File scripts/native.ps1 pnpm test:e2e` exit 0: 8 Chromium tests.
-- `git diff --check` exit 0 (CRLF normalization warning only).
-- WebView2 e2e, production packaging, and manual acceptance were not rerun and remain pending for P3-M8 or manual acceptance.
+- `powershell -NoProfile -File scripts/native.ps1 pnpm test:frontend` exit 0: 35 files, 240 tests.
+- `powershell -NoProfile -File scripts/native.ps1 pnpm test:rust` exit 0: 177 tests, including 8 todo unit tests and 7 todo integration tests.
+- `powershell -NoProfile -File scripts/native.ps1 pnpm test:rust:harness` exit 0: 180 tests.
+- `powershell -NoProfile -File scripts/native.ps1 pnpm test:themes` exit 0: 74 contrast pairings, 1 theme, 54 production source files.
+- `git diff --check` exit 0.
+- WebView2 e2e, production packaging, hosted CI, and manual Windows 11 acceptance were not run for this slice and remain pending.

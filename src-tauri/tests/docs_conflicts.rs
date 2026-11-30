@@ -200,7 +200,7 @@ fn v8_database_upgrades_to_v9_with_conflict_resolution_columns() {
             row.get(0)
         })
         .expect("count migrations");
-    assert_eq!(migration_count, 13);
+    assert_eq!(migration_count, 14);
     let (status, action): (String, Option<String>) = connection
         .query_row(
             "SELECT status, resolution_action FROM sync_conflicts WHERE id = 'conflict-1'",

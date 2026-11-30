@@ -9,6 +9,7 @@ pub mod propagation;
 pub mod reconciliation;
 pub mod settings;
 pub mod sync;
+pub mod todos;
 pub mod trash;
 
 pub use path::DATABASE_FILE_NAME;

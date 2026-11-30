@@ -2,11 +2,15 @@ import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vitest"
 
+import type { DocsEditorDocument, DocsManifest } from "@/docs/model"
+import type { DocsStore } from "@/docs/store"
 import type { PanelLayout } from "@/layout/model"
 import type { LayoutStore } from "@/layout/store"
 import { PROJECTS_UNAVAILABLE_DESCRIPTION } from "@/projects/copy"
 import type { ProjectSummary } from "@/projects/model"
 import type { ProjectStore } from "@/projects/store"
+import type { TodoDetail, TodoSummary } from "@/todos/model"
+import type { TodoStore } from "@/todos/store"
 
 import { ProjectsPage } from "./ProjectsPage"
 
@@ -166,6 +170,117 @@ function fakeLayoutStore(initial: PanelLayout | null = null) {
   const save = vi.fn(async () => {})
   const store: LayoutStore = { kind: "sqlite", load, save }
   return { store, load, save }
+}
+
+function summaryOf(todo: TodoDetail): TodoSummary {
+  return {
+    id: todo.id,
+    projectId: todo.projectId,
+    title: todo.title,
+    status: todo.status,
+    dueAt: todo.dueAt,
+    createdAt: todo.createdAt,
+    updatedAt: todo.updatedAt,
+    completedAt: todo.completedAt,
+  }
+}
+
+function todoDetail(overrides: Partial<TodoDetail> = {}): TodoDetail {
+  return {
+    id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    projectId: null,
+    title: "Standalone task",
+    description: "",
+    status: "todo",
+    dueAt: null,
+    createdAt: "2026-11-28T08:00:00Z",
+    updatedAt: "2026-11-28T08:00:00Z",
+    completedAt: null,
+    links: [],
+    ...overrides,
+  }
+}
+
+function fakeTodoStore(initial: TodoDetail[]) {
+  const store: TodoStore = {
+    kind: "native",
+    list: vi.fn(async (projectId) =>
+      initial.filter((todo) => todo.projectId === projectId).map(summaryOf),
+    ),
+    get: vi.fn(async (todoId) => {
+      const todo = initial.find((candidate) => candidate.id === todoId)
+      if (!todo) throw new Error("missing todo")
+      return todo
+    }),
+    create: vi.fn(async (projectId, title, description, dueAt) =>
+      todoDetail({ projectId, title, description, dueAt }),
+    ),
+    update: vi.fn(async (todoId, title, description, dueAt) => {
+      const current = initial.find((candidate) => candidate.id === todoId)
+      if (!current) throw new Error("missing todo")
+      return { ...current, title, description, dueAt }
+    }),
+    setStatus: vi.fn(),
+    linkDoc: vi.fn(),
+    unlinkDoc: vi.fn(),
+  }
+  return store
+}
+
+function editorDocument(projectId: string, relativePath: string): DocsEditorDocument {
+  const source = `# ${relativePath}\n`
+  return {
+    projectId,
+    relativePath,
+    activeSide: "project_store",
+    source,
+    contentHash: "a".repeat(64),
+    sizeBytes: source.length,
+    encoding: "utf-8",
+    features: [],
+    baselineHash: "a".repeat(64),
+    backupPending: false,
+    blockedSaveCount: 0,
+    lastSavedAt: null,
+  }
+}
+
+function fakeDocsStoreForOpen(manifests: Record<string, DocsManifest>): DocsStore {
+  return {
+    kind: "native",
+    getManifest: vi.fn(async (projectId: string) => {
+      const manifest = manifests[projectId]
+      if (!manifest) throw new Error("no manifest")
+      return manifest
+    }),
+    openDocument: vi.fn(async (projectId: string, relativePath: string) =>
+      editorDocument(projectId, relativePath),
+    ),
+    startWatcher: vi.fn(async () => {}),
+    stopWatcher: vi.fn(async () => {}),
+  } as unknown as DocsStore
+}
+
+function docsManifest(projectId: string, relativePaths: string[]): DocsManifest {
+  return {
+    projectId,
+    docsRootKind: "project_store",
+    docsRootRelativePath: "",
+    files: relativePaths.map((relativePath) => ({
+      relativePath,
+      kind: "markdown" as const,
+      sizeBytes: 10,
+      modifiedAt: null,
+      fileIdentity: null,
+      contentHash: null,
+      encoding: "utf-8" as const,
+      features: [],
+      status: "present" as const,
+      lastSeenAt: "2026-11-28T00:00:00Z",
+    })),
+    folders: [],
+    scannedAt: "2026-11-28T00:00:00Z",
+  }
 }
 
 describe("projects page", () => {
@@ -619,5 +734,89 @@ describe("projects page", () => {
         "Select a document to preview it, then choose Edit. Merlin saves to the active copy and shows when the other copy is pending reconciliation.",
       ),
     ).toBeInTheDocument()
+  }, 30_000)
+
+  it("lists only standalone todos in its own section without fabricating a project", async () => {
+    const user = userEvent.setup()
+    const { store } = createFakeStore([project({ name: "Apollo" })])
+    const todoStore = fakeTodoStore([
+      todoDetail({ title: "Buy milk", description: "Two litres" }),
+      todoDetail({
+        id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+        projectId: "11111111-1111-4111-8111-111111111111",
+        title: "Project task",
+      }),
+    ])
+    render(<ProjectsPage store={store} todoStore={todoStore} />)
+
+    const section = await screen.findByRole("region", { name: "Standalone todos" })
+    expect(await within(section).findByRole("button", { name: "Buy milk" })).toBeInTheDocument()
+    expect(within(section).queryByRole("button", { name: "Project task" })).toBeNull()
+    expect(todoStore.list).toHaveBeenCalledWith(null)
+    expect(section).toHaveTextContent("Standalone todos are not attached to any project.")
+
+    await user.click(within(section).getByRole("button", { name: "New todo" }))
+    const dialog = screen.getByRole("dialog", { name: "New todo" })
+    expect(
+      within(dialog).getByText("This standalone todo is not attached to any project."),
+    ).toBeInTheDocument()
+    await user.type(within(dialog).getByRole("textbox", { name: "Title" }), "New standalone")
+    await user.click(within(dialog).getByRole("button", { name: "Save todo" }))
+    await waitFor(() =>
+      expect(todoStore.create).toHaveBeenCalledWith(null, "New standalone", "", null),
+    )
+  }, 30_000)
+
+  it("switches to the linked project workbench and opens its existing editor", async () => {
+    const user = userEvent.setup()
+    const plain = project({
+      id: "44444444-4444-4444-8444-444444444444",
+      name: "Plain",
+      docsRoot: null,
+    })
+    const apollo = project({
+      id: "55555555-5555-4555-8555-555555555555",
+      name: "Apollo",
+    })
+    const { store } = createFakeStore([plain, apollo])
+    const todoStore = fakeTodoStore([
+      todoDetail({
+        title: "Review Apollo docs",
+        links: [
+          {
+            id: "link-1",
+            projectId: apollo.id,
+            projectName: "Apollo",
+            relativePath: "apollo.md",
+            available: true,
+          },
+        ],
+      }),
+    ])
+    const docsStore = fakeDocsStoreForOpen({
+      [apollo.id]: docsManifest(apollo.id, ["apollo.md"]),
+    })
+    const layout = fakeLayoutStore()
+    render(
+      <ProjectsPage
+        store={store}
+        todoStore={todoStore}
+        docsStore={docsStore}
+        layoutStore={layout.store}
+      />,
+    )
+
+    const section = await screen.findByRole("region", { name: "Standalone todos" })
+    await user.click(await within(section).findByRole("button", { name: "Review Apollo docs" }))
+    const dialog = await screen.findByRole("dialog", { name: "Todo details" })
+    await user.click(within(dialog).getByRole("button", { name: "Open apollo.md in Apollo" }))
+
+    await waitFor(() => expect(docsStore.openDocument).toHaveBeenCalledWith(apollo.id, "apollo.md"))
+    expect(
+      await screen.findByRole("region", { name: "Document editor: apollo.md" }),
+    ).toBeInTheDocument()
+    const workbench = screen.getByTestId("project-workbench")
+    expect(within(workbench).getByRole("heading", { name: "Apollo" })).toBeInTheDocument()
+    expect(screen.queryByRole("dialog", { name: "Todo details" })).toBeNull()
   }, 30_000)
 })

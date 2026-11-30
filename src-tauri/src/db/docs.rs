@@ -198,6 +198,26 @@ impl<'a> DocsFilesRepository<'a> {
             )
             .optional()?)
     }
+
+    /// Reads manifest metadata only. No document content is returned or touched.
+    pub(crate) fn find_by_path(
+        &self,
+        project_id: &str,
+        docs_root_id: &str,
+        relative_path: &str,
+    ) -> Result<Option<DocsFileRecord>, AppError> {
+        let connection = self.database.lock()?;
+        Ok(connection
+            .query_row(
+                &format!(
+                    "SELECT {DOCS_FILE_COLUMNS} FROM docs_files \
+                     WHERE project_id = ?1 AND docs_root_id = ?2 AND relative_path = ?3"
+                ),
+                params![project_id, docs_root_id, relative_path],
+                docs_file_from_row,
+            )
+            .optional()?)
+    }
 }
 
 fn new_file_id() -> String {
