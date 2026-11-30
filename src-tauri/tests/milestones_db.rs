@@ -108,7 +108,7 @@ fn v14_database_upgrades_to_v15_and_reopens_idempotently() {
     {
         let database = AppDatabase::open_in_data_dir(directory.path())
             .expect("reopen applies migrations idempotently");
-        assert_eq!(migration_count(&database), 15, "history must not duplicate");
+        assert_eq!(migration_count(&database), 16, "history must not duplicate");
     }
 
     let connection = Connection::open(&database_path).expect("inspect upgraded database");
@@ -473,7 +473,7 @@ fn command_validation_rejects_bad_values_and_archived_projects() {
 }
 
 #[test]
-fn milestone_changes_create_no_activity_or_git_data() {
+fn milestone_changes_emit_only_merlin_activity_and_no_git_data() {
     let directory = tempfile::tempdir().expect("temporary data directory");
     let database = AppDatabase::open_in_data_dir(directory.path()).expect("open database");
     let project_id = create_project(&database, "Quiet project");
@@ -487,12 +487,10 @@ fn milestone_changes_create_no_activity_or_git_data() {
             )
             .expect("project timestamp")
     };
-    let activity_tables_before = scalar_count(
-        &database,
-        "SELECT count(*) FROM sqlite_master WHERE type = 'table' \
-         AND lower(name) IN ('project_activity_events', 'activity_events', 'milestone_activity_events')",
+    assert_eq!(
+        scalar_count(&database, "SELECT count(*) FROM project_activity_events"),
+        0
     );
-    assert_eq!(activity_tables_before, 0);
     assert_eq!(
         scalar_count(&database, "SELECT count(*) FROM repository_connections"),
         0
@@ -518,16 +516,36 @@ fn milestone_changes_create_no_activity_or_git_data() {
         None,
     )
     .expect("edit milestone");
+    assert_eq!(
+        scalar_count(&database, "SELECT count(*) FROM project_activity_events"),
+        0,
+        "creating or editing a milestone is not activity"
+    );
+
     set_milestone_status(&database, &milestone.id, "completed").expect("complete milestone");
+    set_milestone_status(&database, &milestone.id, "completed").expect("repeat the same status");
     set_milestone_status(&database, &milestone.id, "cancelled").expect("cancel milestone");
 
     assert_eq!(
+        scalar_count(&database, "SELECT count(*) FROM project_activity_events"),
+        2,
+        "only actual status changes are activity"
+    );
+    assert_eq!(
         scalar_count(
             &database,
-            "SELECT count(*) FROM sqlite_master WHERE type = 'table' \
-             AND lower(name) IN ('project_activity_events', 'activity_events', 'milestone_activity_events')"
+            "SELECT count(*) FROM project_activity_events WHERE source = 'git'"
         ),
-        activity_tables_before
+        0,
+        "milestone changes never fabricate Git activity"
+    );
+    assert_eq!(
+        scalar_count(
+            &database,
+            "SELECT count(*) FROM project_activity_events \
+             WHERE source = 'merlin' AND event_type = 'milestone_status_changed'"
+        ),
+        2
     );
     assert_eq!(
         scalar_count(&database, "SELECT count(*) FROM repository_connections"),

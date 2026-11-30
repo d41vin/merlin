@@ -13,6 +13,9 @@ use crate::filesystem::atomic;
 use crate::filesystem::confined;
 use crate::filesystem::hash::{normalize_expected_hash, sha256_bytes, sha256_file};
 use crate::filesystem::path::RegisteredRoot;
+use crate::services::activity::{
+    document_changed_metadata, record_merlin_event_best_effort, ActivityEventType,
+};
 use crate::services::docs::{
     classify_markdown, file_kind, DocsEncoding, DocsFileKind, MarkdownFeature, MAX_DOCUMENT_BYTES,
 };
@@ -315,7 +318,7 @@ impl<'a> DocsEditService<'a> {
             &relative_path,
             side.as_str(),
         )?;
-        Ok(DocsSaveResult {
+        let result = DocsSaveResult {
             relative_path,
             active_side: side,
             content_hash: new_hash,
@@ -323,7 +326,16 @@ impl<'a> DocsEditService<'a> {
             revision_created,
             backup_pending,
             baseline_hash,
-        })
+        };
+        record_merlin_event_best_effort(
+            self.database,
+            project_id,
+            ActivityEventType::DocumentChanged,
+            &format!("Document saved: {}", result.relative_path),
+            &result.saved_at,
+            document_changed_metadata(&result.relative_path, "saved"),
+        );
+        Ok(result)
     }
 
     pub fn create_file(
@@ -395,7 +407,7 @@ impl<'a> DocsEditService<'a> {
             &relative_path,
             context.active.side.as_str(),
         )?;
-        Ok(DocsSaveResult {
+        let result = DocsSaveResult {
             relative_path,
             active_side: context.active.side,
             content_hash: new_hash,
@@ -403,7 +415,16 @@ impl<'a> DocsEditService<'a> {
             revision_created,
             backup_pending,
             baseline_hash,
-        })
+        };
+        record_merlin_event_best_effort(
+            self.database,
+            project_id,
+            ActivityEventType::DocumentChanged,
+            &format!("Document created: {}", result.relative_path),
+            &result.saved_at,
+            document_changed_metadata(&result.relative_path, "created"),
+        );
+        Ok(result)
     }
 
     pub fn create_folder(

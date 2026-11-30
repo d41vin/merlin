@@ -1,10 +1,12 @@
 use serde::Serialize;
+use serde_json::json;
 use uuid::Uuid;
 
 use crate::db::milestones::{MilestoneRecord, MilestonesRepository};
 use crate::db::projects::{ProjectRecord, ProjectsRepository};
 use crate::db::{utc_timestamp, AppDatabase};
 use crate::error::{AppError, AppErrorCode};
+use crate::services::activity::{record_merlin_event_best_effort, ActivityEventType};
 use crate::services::date::normalize_date_only;
 use crate::services::projects::ProjectStatus;
 
@@ -52,6 +54,7 @@ pub struct MilestoneSummary {
 }
 
 pub struct MilestoneService<'a> {
+    database: &'a AppDatabase,
     milestones: MilestonesRepository<'a>,
     projects: ProjectsRepository<'a>,
 }
@@ -59,6 +62,7 @@ pub struct MilestoneService<'a> {
 impl<'a> MilestoneService<'a> {
     pub fn new(database: &'a AppDatabase) -> Self {
         Self {
+            database,
             milestones: MilestonesRepository::new(database),
             projects: ProjectsRepository::new(database),
         }
@@ -132,6 +136,8 @@ impl<'a> MilestoneService<'a> {
     ) -> Result<MilestoneSummary, AppError> {
         let milestone = self.milestone(milestone_id)?;
         self.ensure_mutable(&milestone)?;
+        let current = MilestoneStatus::parse(&milestone.status)
+            .ok_or_else(|| invalid_milestone("status is invalid"))?;
         let requested =
             MilestoneStatus::parse(status).ok_or_else(|| invalid_milestone("status is invalid"))?;
         let timestamp = utc_timestamp()?;
@@ -140,6 +146,34 @@ impl<'a> MilestoneService<'a> {
             .update_status(&milestone.id, requested.as_str(), &timestamp)?
         {
             return Err(invalid_milestone("milestone could not be updated"));
+        }
+        if current != requested {
+            let summary = if milestone.title.is_empty() {
+                format!(
+                    "Milestone changed from {} to {}",
+                    current.as_str(),
+                    requested.as_str()
+                )
+            } else {
+                format!(
+                    "Milestone \"{}\" changed from {} to {}",
+                    milestone.title,
+                    current.as_str(),
+                    requested.as_str()
+                )
+            };
+            record_merlin_event_best_effort(
+                self.database,
+                &milestone.project_id,
+                ActivityEventType::MilestoneStatusChanged,
+                &summary,
+                &timestamp,
+                json!({
+                    "milestoneId": milestone.id,
+                    "from": current.as_str(),
+                    "to": requested.as_str(),
+                }),
+            );
         }
         MilestoneSummary::from_record(&self.milestone(&milestone.id)?)
     }

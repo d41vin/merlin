@@ -2,18 +2,21 @@ import { Resizable, ResizableHandle, ResizablePanel } from "@ui-sdk/react/resiza
 import { Fragment, useRef } from "react"
 
 import { Button } from "@/components/ui/button"
+import { ActivityPanel } from "@/features/activity/ActivityPanel"
+import { TodosPanel } from "@/features/todos/TodosPanel"
+import type { ActivityStore } from "@/activity/store"
 import type { DocsStore } from "@/docs/store"
 import { ORDERED_PANEL_IDS, PANEL_LABELS, toUiSdkLayout, type PanelId } from "@/layout/model"
 import type { LayoutStore } from "@/layout/store"
 import { usePanelLayout, type PanelLayoutState } from "@/layout/usePanelLayout"
 import { PROJECT_STATUS_LABELS, type ProjectSummary } from "@/projects/model"
-import { TodosPanel } from "@/features/todos/TodosPanel"
 import type { TodoStore } from "@/todos/store"
 
 interface ProjectWorkbenchProps {
   project: ProjectSummary
   layoutStore: LayoutStore
   todoStore: TodoStore
+  activityStore: ActivityStore
   docsStore: DocsStore
   projects: ProjectSummary[]
   detailsOpen: boolean
@@ -105,6 +108,7 @@ export function ProjectWorkbench({
   project,
   layoutStore,
   todoStore,
+  activityStore,
   docsStore,
   projects,
   detailsOpen,
@@ -290,10 +294,12 @@ export function ProjectWorkbench({
                         onOpenDoc={onOpenDoc}
                       />
                     ) : id === "activity" ? (
-                      <p>
-                        Project activity is not available in this milestone. Factual, source-labeled
-                        activity arrives in P3-M5. Opening a project never creates activity.
-                      </p>
+                      <ActivityPanel
+                        key={project.id}
+                        store={activityStore}
+                        projectId={project.id}
+                        readOnly={project.status === "archived"}
+                      />
                     ) : (
                       <p>
                         Resources are not available until Phase 4. No accounts, allocations, usage,

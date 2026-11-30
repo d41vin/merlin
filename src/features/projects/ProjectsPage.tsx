@@ -11,6 +11,7 @@ import { DocsBackupPanel } from "@/features/docs/DocsBackupPanel"
 import { DocsBrowser } from "@/features/docs/DocsBrowser"
 import { DocsEditor } from "@/features/docs/DocsEditor"
 import { MilestonesSection } from "@/features/milestones/MilestonesSection"
+import { createActivityStore, type ActivityStore } from "@/activity/store"
 import {
   docsRootLabel,
   EDITABLE_PROJECT_STATUSES,
@@ -45,12 +46,14 @@ export function ProjectsPage({
   layoutStore,
   todoStore,
   milestoneStore,
+  activityStore,
 }: {
   store?: ProjectStore
   docsStore?: DocsStore
   layoutStore?: LayoutStore
   todoStore?: TodoStore
   milestoneStore?: MilestoneStore
+  activityStore?: ActivityStore
 } = {}) {
   const [projectStore] = useState(() => store ?? createProjectStore())
   if (projectStore.kind === "browser-unavailable") {
@@ -68,6 +71,7 @@ export function ProjectsPage({
       layoutStore={layoutStore}
       todoStore={todoStore}
       milestoneStore={milestoneStore}
+      activityStore={activityStore}
     />
   )
 }
@@ -78,17 +82,20 @@ function NativeProjectsPage({
   layoutStore: providedLayoutStore,
   todoStore: providedTodoStore,
   milestoneStore: providedMilestoneStore,
+  activityStore: providedActivityStore,
 }: {
   store: ProjectStore
   docsStore?: DocsStore
   layoutStore?: LayoutStore
   todoStore?: TodoStore
   milestoneStore?: MilestoneStore
+  activityStore?: ActivityStore
 }) {
   const [docs] = useState(() => docsStore ?? createDocsStore())
   const [layoutStore] = useState(() => providedLayoutStore ?? createLayoutStore())
   const [todosStore] = useState(() => providedTodoStore ?? createTodoStore())
   const [milestonesStore] = useState(() => providedMilestoneStore ?? createMilestoneStore())
+  const [activityStore] = useState(() => providedActivityStore ?? createActivityStore())
   const [projects, setProjects] = useState<ProjectSummary[] | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [query, setQuery] = useState("")
@@ -696,6 +703,7 @@ function NativeProjectsPage({
                   project={selected}
                   layoutStore={layoutStore}
                   todoStore={todosStore}
+                  activityStore={activityStore}
                   docsStore={docs}
                   projects={projects ?? []}
                   detailsOpen={detailsOpen}

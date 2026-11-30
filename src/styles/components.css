@@ -457,6 +457,86 @@
   letter-spacing: var(--tracking-metadata);
 }
 
+.merlin-activity-panel {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.merlin-activity-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--panel-padding);
+}
+
+.merlin-activity-status {
+  flex: 1 1 180px;
+  margin: 0;
+}
+
+.merlin-activity-first-commit {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+
+.merlin-activity-list {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.merlin-activity-event {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  padding: var(--panel-padding);
+  border: var(--border-width) solid var(--border-hairline);
+  border-left: var(--active-indicator-width) solid var(--border-hairline);
+  border-radius: var(--radius-control);
+  background: var(--bg-surface-2);
+}
+
+.merlin-activity-event[data-source="git"] {
+  border-left-color: var(--text-link);
+}
+
+.merlin-activity-event[data-source="merlin"] {
+  border-left-color: var(--success);
+}
+
+.merlin-activity-event-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  color: var(--text-tertiary);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: var(--tracking-metadata);
+}
+
+.merlin-activity-source {
+  color: var(--text-secondary);
+}
+
+.merlin-activity-summary {
+  margin: 0;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.merlin-activity-time {
+  color: var(--text-tertiary);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: var(--tracking-metadata);
+}
+
 .merlin-project-edit,
 .merlin-project-archive {
   display: grid;

@@ -66,6 +66,8 @@ pub fn run() {
             commands::milestones::milestone_create,
             commands::milestones::milestone_update,
             commands::milestones::milestone_set_status,
+            commands::activity::activity_list,
+            commands::activity::activity_refresh,
             commands::docs::docs_manifest_get,
             commands::docs::docs_manifest_scan,
             commands::docs::docs_document_read,

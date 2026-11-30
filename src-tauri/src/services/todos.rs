@@ -1,6 +1,7 @@
 use std::path::{Component, Path};
 
 use serde::Serialize;
+use serde_json::json;
 use uuid::Uuid;
 
 use crate::db::docs::{DocsFileRecord, DocsFilesRepository};
@@ -8,6 +9,7 @@ use crate::db::projects::{ProjectRecord, ProjectsRepository};
 use crate::db::todos::{TodoDocumentRecord, TodoRecord, TodosRepository};
 use crate::db::{utc_timestamp, AppDatabase};
 use crate::error::{AppError, AppErrorCode};
+use crate::services::activity::{record_merlin_event_best_effort, ActivityEventType};
 use crate::services::date::normalize_date_only;
 use crate::services::projects::ProjectStatus;
 
@@ -87,6 +89,7 @@ pub(crate) struct TodoStatusTransition {
 }
 
 pub struct TodoService<'a> {
+    database: &'a AppDatabase,
     todos: TodosRepository<'a>,
     projects: ProjectsRepository<'a>,
     files: DocsFilesRepository<'a>,
@@ -95,6 +98,7 @@ pub struct TodoService<'a> {
 impl<'a> TodoService<'a> {
     pub fn new(database: &'a AppDatabase) -> Self {
         Self {
+            database,
             todos: TodosRepository::new(database),
             projects: ProjectsRepository::new(database),
             files: DocsFilesRepository::new(database),
@@ -199,6 +203,18 @@ impl<'a> TodoService<'a> {
             &timestamp,
         )? {
             return Err(invalid_todo("todo could not be updated"));
+        }
+        if current != TodoStatus::Done && requested == TodoStatus::Done {
+            if let Some(project_id) = todo.project_id.as_deref() {
+                record_merlin_event_best_effort(
+                    self.database,
+                    project_id,
+                    ActivityEventType::TodoCompleted,
+                    &format!("Completed todo: {}", todo.title),
+                    &timestamp,
+                    json!({ "todoId": todo.id }),
+                );
+            }
         }
         let updated = self.todo(&todo.id)?;
         self.detail(&updated)

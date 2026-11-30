@@ -10,6 +10,7 @@ pub enum AppErrorCode {
     InvalidProject,
     InvalidTodo,
     InvalidMilestone,
+    InvalidActivity,
     InvalidRepository,
     InvalidDocsRoot,
     InvalidDocsFile,

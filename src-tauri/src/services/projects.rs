@@ -1,6 +1,7 @@
 use std::path::{Component, Path, PathBuf};
 
 use serde::Serialize;
+use serde_json::json;
 use uuid::Uuid;
 
 use crate::db::backups::DocsBackupRepository;
@@ -10,6 +11,7 @@ use crate::db::projects::{DocsRootRecord, ProjectRecord, ProjectsRepository, Rep
 use crate::db::{utc_timestamp, AppDatabase};
 use crate::error::{AppError, AppErrorCode};
 use crate::filesystem::path::RegisteredRoot;
+use crate::services::activity::{record_merlin_event_best_effort, ActivityEventType};
 use crate::services::launch::ValidatedHttpsUrl;
 use crate::services::project_lifecycle;
 
@@ -306,7 +308,16 @@ impl<'a> ProjectService<'a> {
         )? {
             return Err(invalid_project("project could not be archived"));
         }
-        self.get_project(&project.id)
+        let summary = self.get_project(&project.id)?;
+        record_merlin_event_best_effort(
+            self.database,
+            &project.id,
+            ActivityEventType::ProjectArchived,
+            "Project archived",
+            &transition.archived_at,
+            json!({}),
+        );
+        Ok(summary)
     }
 
     pub fn restore_project(&self, project_id: &str) -> Result<ProjectSummary, AppError> {
@@ -324,7 +335,16 @@ impl<'a> ProjectService<'a> {
         {
             return Err(invalid_project("project could not be restored"));
         }
-        self.get_project(&project.id)
+        let summary = self.get_project(&project.id)?;
+        record_merlin_event_best_effort(
+            self.database,
+            &project.id,
+            ActivityEventType::ProjectRestored,
+            "Project restored",
+            &timestamp,
+            json!({}),
+        );
+        Ok(summary)
     }
 
     pub fn set_chatgpt_project_url(

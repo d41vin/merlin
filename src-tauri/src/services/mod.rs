@@ -1,3 +1,4 @@
+pub mod activity;
 pub mod date;
 pub mod docs;
 pub mod docs_attachments;
@@ -10,6 +11,7 @@ pub mod docs_trash;
 pub mod docs_versions;
 pub mod docs_watch;
 pub mod git_context;
+pub mod git_process;
 pub mod launch;
 pub mod layout;
 pub mod milestones;

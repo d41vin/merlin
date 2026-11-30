@@ -1,10 +1,8 @@
 use std::path::Path;
-use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
-const GIT_TIMEOUT: Duration = Duration::from_secs(2);
+use crate::services::git_process::run_git;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -43,15 +41,15 @@ impl GitContextService {
         let Some(head_output) = run_git(repository, &["rev-parse", "--verify", "HEAD"]) else {
             return GitContext::unavailable();
         };
-        if !head_output.0 {
+        if !head_output.success {
             return GitContext::unavailable();
         }
-        let head = head_output.1.trim().to_owned();
+        let head = head_output.stdout.trim().to_owned();
         if !is_valid_commit_id(&head) {
             return GitContext::unavailable();
         }
         let branch = match run_git(repository, &["symbolic-ref", "--quiet", "--short", "HEAD"]) {
-            Some((true, output)) => normalize_branch(&output),
+            Some(output) if output.success => normalize_branch(&output.stdout),
             _ => None,
         };
         let status = if branch.is_some() {
@@ -63,51 +61,6 @@ impl GitContextService {
             head: Some(head),
             branch,
             status,
-        }
-    }
-}
-
-fn run_git(repository: &Path, args: &[&str]) -> Option<(bool, String)> {
-    let mut command = Command::new("git");
-    command
-        .args(args)
-        .current_dir(repository)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        .env("GIT_PAGER", "cat")
-        // Do not let an enclosing repository or a caller-provided Git environment define the
-        // context of a folder that is not itself a worktree root.
-        .env_remove("GIT_DIR")
-        .env_remove("GIT_WORK_TREE")
-        .env_remove("GIT_COMMON_DIR");
-    if let Some(parent) = repository.parent() {
-        command.env("GIT_CEILING_DIRECTORIES", parent);
-    }
-    let mut child = command.spawn().ok()?;
-    let started = Instant::now();
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => {
-                let output = child.wait_with_output().ok()?;
-                let text = String::from_utf8_lossy(&output.stdout).into_owned();
-                return Some((status.success(), text));
-            }
-            Ok(None) if started.elapsed() < GIT_TIMEOUT => {
-                std::thread::sleep(Duration::from_millis(10));
-            }
-            Ok(None) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return None;
-            }
-            Err(_) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return None;
-            }
         }
     }
 }

@@ -10,6 +10,8 @@ import {
 } from "@/layout/model"
 import type { LayoutStore } from "@/layout/store"
 import { createDocsStore } from "@/docs/store"
+import type { ActivityEvent, ActivityRefreshResult } from "@/activity/model"
+import type { ActivityStore } from "@/activity/store"
 import type { ProjectSummary } from "@/projects/model"
 import type { TodoDetail, TodoSummary } from "@/todos/model"
 import type { TodoStore } from "@/todos/store"
@@ -68,6 +70,36 @@ function fakeTodoStore(todos: TodoSummary[] = []): TodoStore {
   }
 }
 
+function activityEvent(overrides: Partial<ActivityEvent> = {}): ActivityEvent {
+  return {
+    id: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+    projectId: "11111111-1111-4111-8111-111111111111",
+    source: "merlin",
+    eventType: "document_changed",
+    summary: "Document saved: docs/guide.md",
+    occurredAt: "2026-11-30T10:00:00Z",
+    externalId: null,
+    createdAt: "2026-11-30T10:00:00Z",
+    metadata: { path: "docs/guide.md", action: "saved" },
+    ...overrides,
+  }
+}
+
+function fakeActivityStore(
+  events: ActivityEvent[] = [],
+  result: ActivityRefreshResult = {
+    gitStatus: "available",
+    importedCount: 0,
+    firstCommitAt: null,
+  },
+): ActivityStore {
+  return {
+    kind: "native",
+    list: vi.fn(async () => events),
+    refresh: vi.fn(async () => result),
+  }
+}
+
 function workbench(
   store: LayoutStore,
   overrides: Partial<ProjectSummary> = {},
@@ -78,6 +110,7 @@ function workbench(
     onOpenDoc: (projectId: string, relativePath: string) => void
   }> = {},
   todoStore: TodoStore = fakeTodoStore(),
+  activityStore: ActivityStore = fakeActivityStore(),
 ) {
   const summary = project(overrides)
   return (
@@ -85,6 +118,7 @@ function workbench(
       project={summary}
       layoutStore={store}
       todoStore={todoStore}
+      activityStore={activityStore}
       docsStore={createDocsStore()}
       projects={[summary]}
       detailsOpen={false}
@@ -114,7 +148,9 @@ describe("project workbench panels", () => {
     await screen.findByText("Panel layout is global across projects.")
 
     const group = screen.getByRole("group", { name: "Merlin workbench panels" })
-    const panels = within(group).getAllByRole("region")
+    const panels = within(group)
+      .getAllByRole("region")
+      .filter((panel) => panel.hasAttribute("data-testid"))
     expect(panels.map((panel) => panel.getAttribute("aria-label"))).toEqual([
       "Docs",
       "Todos",
@@ -316,9 +352,8 @@ describe("project workbench panels", () => {
     )
     expect(screen.getByText(/not yet integrated \(P3-M7\)/)).toBeInTheDocument()
     expect(await screen.findByText("No todos yet.")).toBeInTheDocument()
-    expect(
-      screen.getByText(/Project activity is not available in this milestone/),
-    ).toBeInTheDocument()
+    expect(await screen.findByText("No activity yet.")).toBeInTheDocument()
+    expect(screen.getByText(/Earliest Git commit/)).toBeInTheDocument()
     expect(screen.getByText(/Resources are not available until Phase 4/)).toBeInTheDocument()
     expect(screen.queryByText(/\b0\b.*(todos?|resources?|accounts?|activity)/i)).toBeNull()
     expect(screen.getByRole("region", { name: "Docs" })).toBeInTheDocument()
@@ -428,6 +463,69 @@ describe("project workbench panels", () => {
       "Remember the linked Docs.",
       null,
     )
+  }, 30_000)
+
+  it("renders source-labeled Git and Merlin activity without opening or polling", async () => {
+    const { store } = fakeLayoutStore()
+    const activityStore = fakeActivityStore(
+      [
+        activityEvent({
+          id: "00000000-0000-4000-8000-000000000002",
+          summary: "Document saved: docs/guide.md",
+        }),
+        activityEvent({
+          id: "00000000-0000-4000-8000-000000000001",
+          source: "git",
+          eventType: "git_commit",
+          summary: "Ship the activity panel",
+          externalId: "0123456789abcdef0123456789abcdef01234567",
+          createdAt: "2026-11-30T09:00:00Z",
+          occurredAt: "2026-11-30T09:00:00Z",
+          metadata: {},
+        }),
+      ],
+      {
+        gitStatus: "unavailable",
+        importedCount: 0,
+        firstCommitAt: null,
+      },
+    )
+    render(workbench(store, {}, {}, fakeTodoStore(), activityStore))
+    await screen.findByText("No todos yet.")
+
+    expect(await screen.findByText("Document saved: docs/guide.md")).toBeInTheDocument()
+    expect(screen.getByText("Ship the activity panel")).toBeInTheDocument()
+    const activityList = screen.getByRole("list", { name: "Project activity events" })
+    expect(within(activityList).getByText("Merlin")).toBeInTheDocument()
+    expect(within(activityList).getByText("Git")).toBeInTheDocument()
+    expect(screen.getByText(/Git activity is unavailable/)).toBeInTheDocument()
+    expect(screen.getByText(/Earliest Git commit/)).toBeInTheDocument()
+    expect(activityStore.refresh).toHaveBeenCalledTimes(1)
+    expect(activityStore.refresh).toHaveBeenCalledWith("11111111-1111-4111-8111-111111111111")
+  }, 30_000)
+
+  it("keeps archived activity read-only and does not run an automatic Git import", async () => {
+    const { store } = fakeLayoutStore()
+    const activityStore = fakeActivityStore([activityEvent({ summary: "Previously imported" })])
+    render(
+      workbench(
+        store,
+        {
+          status: "archived",
+          archivedAt: "2026-11-20T12:00:00Z",
+          archiveReason: "Paused",
+          statusBeforeArchive: "passive",
+        },
+        {},
+        fakeTodoStore(),
+        activityStore,
+      ),
+    )
+    await screen.findByText("Previously imported")
+
+    expect(activityStore.refresh).not.toHaveBeenCalled()
+    expect(screen.queryByRole("button", { name: "Refresh activity" })).toBeNull()
+    expect(screen.getByText(/archived\. Activity stays visible and read-only/)).toBeInTheDocument()
   }, 30_000)
 
   it("offers details and restore actions in the project header", async () => {

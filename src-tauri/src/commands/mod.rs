@@ -1,3 +1,4 @@
+pub mod activity;
 pub mod docs;
 pub mod layout;
 pub mod milestones;
@@ -5,6 +6,7 @@ pub mod projects;
 pub mod settings;
 pub mod todos;
 
+pub use activity::{activity_list, activity_refresh};
 pub use docs::{
     docs_backup_defer, docs_backup_enroll, docs_backup_refresh, docs_backup_status,
     docs_conflicts_list, docs_document_read, docs_editor_open, docs_editor_save, docs_file_create,
