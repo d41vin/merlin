@@ -229,8 +229,13 @@ fn invalid_milestone(message: impl Into<String>) -> AppError {
 
 #[cfg(test)]
 mod tests {
-    use super::{normalize_target_date, validate_description, validate_title, MilestoneStatus};
+    use super::{
+        normalize_target_date, validate_description, validate_title, MilestoneService,
+        MilestoneStatus,
+    };
+    use crate::db::AppDatabase;
     use crate::error::AppErrorCode;
+    use crate::services::projects::ProjectService;
     use crate::services::todos::normalize_due_date;
 
     #[test]
@@ -244,6 +249,35 @@ mod tests {
         }
         for invalid in ["", "done", "cancelled ", "Cancelled", "archived"] {
             assert_eq!(MilestoneStatus::parse(invalid), None);
+        }
+    }
+
+    #[test]
+    fn every_status_transition_persists_without_an_extra_workflow() {
+        let directory = tempfile::tempdir().expect("temporary data directory");
+        let database = AppDatabase::open_in_data_dir(directory.path()).expect("open database");
+        let project = ProjectService::new(&database)
+            .create_project("Transition project", "")
+            .expect("create project");
+        let service = MilestoneService::new(&database);
+        let milestone = service
+            .create(&project.id, "Transition milestone", "", None)
+            .expect("create milestone");
+        let statuses = [
+            MilestoneStatus::Upcoming,
+            MilestoneStatus::Completed,
+            MilestoneStatus::Cancelled,
+        ];
+        for from in statuses {
+            service
+                .set_status(&milestone.id, from.as_str())
+                .expect("set starting status");
+            for to in statuses {
+                let updated = service
+                    .set_status(&milestone.id, to.as_str())
+                    .expect("any transition is accepted");
+                assert_eq!(updated.status, to);
+            }
         }
     }
 

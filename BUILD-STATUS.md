@@ -31,8 +31,8 @@ Last updated: 2026-11-30
 - `powershell -NoProfile -File scripts/native.ps1 pnpm typecheck` exit 0.
 - `powershell -NoProfile -File scripts/native.ps1 pnpm lint` exit 0: frontend ESLint, Rust Clippy, and harness Clippy with `-D warnings`.
 - `powershell -NoProfile -File scripts/native.ps1 pnpm test:frontend` exit 0: 37 files, 254 tests.
-- `powershell -NoProfile -File scripts/native.ps1 pnpm test:rust` exit 0: 190 tests (30 unit + 160 integration), including 8 new milestone/date unit tests and 5 milestone integration tests.
-- `powershell -NoProfile -File scripts/native.ps1 pnpm test:rust:harness` exit 0: 193 tests.
+- `powershell -NoProfile -File scripts/native.ps1 pnpm test:rust` exit 0: 191 tests (31 unit + 160 integration), including 9 milestone/date unit tests (including every status transition) and 5 milestone integration tests.
+- `powershell -NoProfile -File scripts/native.ps1 pnpm test:rust:harness` exit 0: 194 tests.
 - `powershell -NoProfile -File scripts/native.ps1 pnpm test:themes` exit 0: 74 contrast pairings, 1 theme, 57 production source files.
 - `git diff --check` exit 0.
 - WebView2 e2e, production packaging, hosted CI, and manual Windows 11 acceptance were not run for this slice and remain pending.
