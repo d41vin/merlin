@@ -3,6 +3,8 @@ import { Fragment, useRef } from "react"
 
 import { Button } from "@/components/ui/button"
 import { ActivityPanel } from "@/features/activity/ActivityPanel"
+import { DocsPanel } from "@/features/docs/DocsPanel"
+import type { DocsFocusRequest } from "@/features/docs/DocsNavigation"
 import { TodosPanel } from "@/features/todos/TodosPanel"
 import type { ActivityStore } from "@/activity/store"
 import type { DocsStore } from "@/docs/store"
@@ -18,6 +20,8 @@ interface ProjectWorkbenchProps {
   todoStore: TodoStore
   activityStore: ActivityStore
   docsStore: DocsStore
+  docsRevision: number
+  docsFocusRequest: DocsFocusRequest | null
   projects: ProjectSummary[]
   detailsOpen: boolean
   busy: boolean
@@ -25,6 +29,8 @@ interface ProjectWorkbenchProps {
   onOpenDetails(): void
   onRestore(): void
   onOpenDoc(projectId: string, relativePath: string): void
+  onOpenDocument(relativePath: string): void
+  onOpenDocsWorkspace(): void
 }
 
 function repositoryState(project: ProjectSummary) {
@@ -34,23 +40,6 @@ function repositoryState(project: ProjectSummary) {
   return project.repository.available
     ? { message: "Repository available", state: "available" as const }
     : { message: "Repository unavailable", state: "unavailable" as const }
-}
-
-function docsPanelMessage(project: ProjectSummary) {
-  if (project.status === "archived") {
-    return "This project is archived. Restore it to browse or edit Docs; archiving does not delete data."
-  }
-  const root = project.docsRoot
-  if (!root) {
-    return "No Docs root is configured. Configure or skip Docs in project details."
-  }
-  if (root.status === "skipped") {
-    return "Docs are skipped for this project. Configure a Docs root in project details."
-  }
-  if (root.status === "missing" || !root.available) {
-    return "The Docs root is unavailable at its registered location. Merlin does not treat absence as deletion; review it in project details."
-  }
-  return "Docs browsing and the full-size editor are available in project details. The embedded workbench Docs panel is not yet integrated (P3-M7)."
 }
 
 function workbenchLayoutStatus(layout: PanelLayoutState) {
@@ -110,6 +99,8 @@ export function ProjectWorkbench({
   todoStore,
   activityStore,
   docsStore,
+  docsRevision,
+  docsFocusRequest,
   projects,
   detailsOpen,
   busy,
@@ -117,6 +108,8 @@ export function ProjectWorkbench({
   onOpenDetails,
   onRestore,
   onOpenDoc,
+  onOpenDocument,
+  onOpenDocsWorkspace,
 }: ProjectWorkbenchProps) {
   const layout = usePanelLayout(layoutStore)
   const collapseRefs = useRef(new Map<PanelId, HTMLButtonElement>())
@@ -270,18 +263,16 @@ export function ProjectWorkbench({
                   </div>
                   <div className="merlin-workbench-panel-body">
                     {id === "docs" ? (
-                      <>
-                        <p>{docsPanelMessage(project)}</p>
-                        <p className="merlin-workbench-panel-note">
-                          The existing Phase 2 browser, preview, editor, conflicts, recovery, trash,
-                          attachments, and backup stay in project details.
-                        </p>
-                        <div>
-                          <Button type="button" size="sm" variant="outline" onClick={onOpenDetails}>
-                            Open Docs in project details
-                          </Button>
-                        </div>
-                      </>
+                      <DocsPanel
+                        key={project.id}
+                        project={project}
+                        store={docsStore}
+                        revision={docsRevision}
+                        focusRequest={docsFocusRequest}
+                        onOpenDocument={onOpenDocument}
+                        onOpenWorkspace={onOpenDocsWorkspace}
+                        onOpenProjectDetails={onOpenDetails}
+                      />
                     ) : id === "todos" ? (
                       <TodosPanel
                         key={project.id}

@@ -15,6 +15,7 @@ interface DocsEditorProps {
   relativePath: string
   store?: DocsStore
   onClose: () => void
+  closeLabel?: string
 }
 
 type LoadState = "loading" | "ready" | "error"
@@ -73,7 +74,13 @@ function openErrorMessage(error: unknown): string {
   }
 }
 
-export function DocsEditor({ projectId, relativePath, store: providedStore, onClose }: DocsEditorProps) {
+export function DocsEditor({
+  projectId,
+  relativePath,
+  store: providedStore,
+  onClose,
+  closeLabel = "Close editor",
+}: DocsEditorProps) {
   const [store] = useState(() => providedStore ?? createDocsStore())
   if (store.kind === "browser-unavailable") {
     return (
@@ -90,6 +97,7 @@ export function DocsEditor({ projectId, relativePath, store: providedStore, onCl
       relativePath={relativePath}
       store={store}
       onClose={onClose}
+      closeLabel={closeLabel}
     />
   )
 }
@@ -99,11 +107,13 @@ function NativeDocsEditor({
   relativePath,
   store,
   onClose,
+  closeLabel,
 }: {
   projectId: string
   relativePath: string
   store: DocsStore
   onClose: () => void
+  closeLabel: string
 }) {
   const [document, setDocument] = useState<DocsEditorDocument | null>(null)
   const [loadState, setLoadState] = useState<LoadState>("loading")
@@ -122,7 +132,12 @@ function NativeDocsEditor({
   const saveInFlight = useRef(false)
   const hostRef = useRef<HTMLDivElement | null>(null)
   const sourceRef = useRef<HTMLTextAreaElement | null>(null)
+  const sectionRef = useRef<HTMLElement | null>(null)
   const readOnly = document ? hasMixedLineEndings(document.source) : false
+
+  useEffect(() => {
+    sectionRef.current?.focus()
+  }, [projectId, relativePath])
 
   useEffect(() => {
     let active = true
@@ -313,6 +328,9 @@ function NativeDocsEditor({
       className="merlin-docs-editor"
       aria-label={`Document editor: ${relativePath}`}
       onKeyDown={handleKeyDown}
+      ref={sectionRef}
+      tabIndex={-1}
+      data-testid="docs-editor"
     >
       <header className="merlin-docs-editor-header">
         <div>
@@ -339,7 +357,7 @@ function NativeDocsEditor({
             onClick={() => void handleClose()}
             disabled={saveState === "saving"}
           >
-            Close editor
+            {closeLabel}
           </Button>
         </div>
       </header>

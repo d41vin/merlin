@@ -108,6 +108,8 @@ function workbench(
     onOpenDetails: () => void
     onRestore: () => void
     onOpenDoc: (projectId: string, relativePath: string) => void
+    onOpenDocument: (relativePath: string) => void
+    onOpenDocsWorkspace: () => void
   }> = {},
   todoStore: TodoStore = fakeTodoStore(),
   activityStore: ActivityStore = fakeActivityStore(),
@@ -120,6 +122,8 @@ function workbench(
       todoStore={todoStore}
       activityStore={activityStore}
       docsStore={createDocsStore()}
+      docsRevision={0}
+      docsFocusRequest={null}
       projects={[summary]}
       detailsOpen={false}
       busy={false}
@@ -127,6 +131,8 @@ function workbench(
       onOpenDetails={handlers.onOpenDetails ?? vi.fn()}
       onRestore={handlers.onRestore ?? vi.fn()}
       onOpenDoc={handlers.onOpenDoc ?? vi.fn()}
+      onOpenDocument={handlers.onOpenDocument ?? vi.fn()}
+      onOpenDocsWorkspace={handlers.onOpenDocsWorkspace ?? vi.fn()}
     />
   )
 }
@@ -326,40 +332,52 @@ describe("project workbench panels", () => {
     expect(screen.queryByRole("button", { name: "Restore Docs" })).toBeNull()
   }, 30_000)
 
-  it("shows honest not-yet-available panel states and a reachable Docs surface", async () => {
-    const user = userEvent.setup()
-    const onOpenDetails = vi.fn()
+  it("shows honest not-yet-available panel states without fabricating Docs or resources", async () => {
     const { store } = fakeLayoutStore()
     render(
-      workbench(
-        store,
-        {
-          repository: {
-            path: "C:/dev/missing",
-            remoteIdentity: null,
-            defaultBranch: null,
-            connectionStatus: "unavailable",
-            available: false,
-          },
+      workbench(store, {
+        repository: {
+          path: "C:/dev/missing",
+          remoteIdentity: null,
+          defaultBranch: null,
+          connectionStatus: "unavailable",
+          available: false,
         },
-        { onOpenDetails },
-      ),
+      }),
     )
     await screen.findByText("Panel layout is global across projects.")
 
     expect(screen.getByTestId("workbench-repository-state")).toHaveTextContent(
       "Repository unavailable",
     )
-    expect(screen.getByText(/not yet integrated \(P3-M7\)/)).toBeInTheDocument()
+    expect(
+      screen.getByText(/Docs browsing is only available in the Merlin desktop application/),
+    ).toBeInTheDocument()
     expect(await screen.findByText("No todos yet.")).toBeInTheDocument()
     expect(await screen.findByText("No activity yet.")).toBeInTheDocument()
     expect(screen.getByText(/Earliest Git commit/)).toBeInTheDocument()
     expect(screen.getByText(/Resources are not available until Phase 4/)).toBeInTheDocument()
     expect(screen.queryByText(/\b0\b.*(todos?|resources?|accounts?|activity)/i)).toBeNull()
     expect(screen.getByRole("region", { name: "Docs" })).toBeInTheDocument()
+  }, 30_000)
 
-    await user.click(screen.getByRole("button", { name: "Open Docs in project details" }))
-    expect(onOpenDetails).toHaveBeenCalledTimes(1)
+  it("keeps the Resources panel honestly empty until Phase 4", async () => {
+    const { store } = fakeLayoutStore()
+    render(workbench(store))
+    await screen.findByText("Panel layout is global across projects.")
+
+    const resources = screen.getByRole("region", { name: "Resources" })
+    expect(
+      within(resources).getByText(/Resources are not available until Phase 4/),
+    ).toBeInTheDocument()
+    expect(
+      within(resources).getByText(/No accounts, allocations, usage, or balances are shown/),
+    ).toBeInTheDocument()
+    expect(within(resources).queryByText(/\b0\b/)).toBeNull()
+    expect(within(resources).queryByText(/[$%]/)).toBeNull()
+    expect(within(resources).queryByRole("table")).toBeNull()
+    expect(within(resources).queryByRole("list")).toBeNull()
+    expect(within(resources).queryByRole("progressbar")).toBeNull()
   }, 30_000)
 
   it("creates, edits, completes, and reopens a project todo in the workbench", async () => {

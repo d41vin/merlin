@@ -7,8 +7,7 @@ import { Dialog } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
-import { DocsBackupPanel } from "@/features/docs/DocsBackupPanel"
-import { DocsBrowser } from "@/features/docs/DocsBrowser"
+import { DocsWorkspace } from "@/features/docs/DocsWorkspace"
 import { DocsEditor } from "@/features/docs/DocsEditor"
 import { MilestonesSection } from "@/features/milestones/MilestonesSection"
 import { LaunchActionsSection } from "@/features/launch-actions/LaunchActionsSection"
@@ -41,6 +40,13 @@ import { TodosPanel } from "@/features/todos/TodosPanel"
 import { createTodoStore, type TodoStore } from "@/todos/store"
 
 type DocsDialog = "confirm" | "create" | "choose" | null
+
+type DocsView =
+  | { kind: "workbench" }
+  | { kind: "workspace"; projectId: string }
+  | { kind: "editor"; projectId: string; relativePath: string }
+
+type DocsEditorOrigin = "workbench" | "workspace"
 
 export function ProjectsPage({
   store,
@@ -129,7 +135,6 @@ function NativeProjectsPage({
   const [archiveReason, setArchiveReason] = useState("")
   const [archiveError, setArchiveError] = useState<string | null>(null)
   const draftProjectId = useRef<string | null>(null)
-  const pendingDocOpen = useRef<{ projectId: string; relativePath: string } | null>(null)
   const [connectOpen, setConnectOpen] = useState(false)
   const [repositoryPath, setRepositoryPath] = useState("")
   const [remoteIdentity, setRemoteIdentity] = useState("")
@@ -142,12 +147,21 @@ function NativeProjectsPage({
   const [docsDialog, setDocsDialog] = useState<DocsDialog>(null)
   const [choosePath, setChoosePath] = useState("")
   const [docsError, setDocsError] = useState<string | null>(null)
-  const [editingPath, setEditingPath] = useState<string | null>(null)
   const [docsRevision, setDocsRevision] = useState(0)
+  const [docsView, setDocsView] = useState<DocsView>({ kind: "workbench" })
+  const [docsFocusRequest, setDocsFocusRequest] = useState<{
+    path: string | null
+    nonce: number
+  } | null>(null)
+  const docsFocusNonce = useRef(0)
+  const docsEditorOrigin = useRef<DocsEditorOrigin>("workbench")
+  const [workspaceFocusNonce, setWorkspaceFocusNonce] = useState(0)
   const [detailsOpen, setDetailsOpen] = useState(true)
   const detailsRef = useRef<HTMLElement | null>(null)
 
   const selected = projects?.find((project) => project.id === selectedId) ?? null
+  const docsViewProjectId = docsView.kind === "workbench" ? null : docsView.projectId
+  const docsViewProject = projects?.find((project) => project.id === docsViewProjectId) ?? null
   const visibleProjects = useMemo(
     () => filterProjects(projects ?? [], query, statusFilter),
     [projects, query, statusFilter],
@@ -175,6 +189,41 @@ function NativeProjectsPage({
     })
   }
 
+  function requestDocsFocus(path: string | null) {
+    docsFocusNonce.current += 1
+    setDocsFocusRequest({ path, nonce: docsFocusNonce.current })
+  }
+
+  function openDocFromWorkbench(projectId: string, relativePath: string, origin: DocsEditorOrigin) {
+    docsEditorOrigin.current = origin
+    setDocsView({ kind: "editor", projectId, relativePath })
+  }
+
+  function openDocsWorkspace(projectId: string) {
+    setDocsView({ kind: "workspace", projectId })
+    setWorkspaceFocusNonce((nonce) => nonce + 1)
+  }
+
+  function closeDocsEditor() {
+    const origin = docsEditorOrigin.current
+    if (docsView.kind !== "editor") return
+    const { projectId, relativePath } = docsView
+    setDocsRevision((revision) => revision + 1)
+    if (origin === "workspace") {
+      setDocsView({ kind: "workspace", projectId })
+      setWorkspaceFocusNonce((nonce) => nonce + 1)
+      return
+    }
+    setDocsView({ kind: "workbench" })
+    setSelectedId(projectId)
+    requestDocsFocus(relativePath)
+  }
+
+  function backToWorkbench() {
+    setDocsView({ kind: "workbench" })
+    requestDocsFocus(null)
+  }
+
   function openLinkedDoc(projectId: string, relativePath: string) {
     const target = projects?.find((project) => project.id === projectId)
     setStatusMessage(null)
@@ -194,15 +243,9 @@ function NativeProjectsPage({
       )
       return
     }
-    setDetailsOpen(true)
-    setEditingPath(relativePath)
-    if (selectedId !== projectId) {
-      pendingDocOpen.current = { projectId, relativePath }
-      setSelectedId(projectId)
-    }
-    window.requestAnimationFrame(() => {
-      detailsRef.current?.scrollIntoView({ block: "start" })
-    })
+    setSelectedId(projectId)
+    setDetailsOpen(false)
+    openDocFromWorkbench(projectId, relativePath, "workbench")
   }
 
   useEffect(() => {
@@ -223,15 +266,6 @@ function NativeProjectsPage({
     setArchiveReason("")
     setArchiveError(null)
   }, [selected])
-
-  useEffect(() => {
-    const pending = pendingDocOpen.current
-    if (pending && pending.projectId === selectedId) {
-      pendingDocOpen.current = null
-      return
-    }
-    setEditingPath(null)
-  }, [selectedId])
 
   useEffect(() => {
     if (docs.kind !== "native" || !selectedId || !activeDocsRoot) {
@@ -550,13 +584,64 @@ function NativeProjectsPage({
   const repositoryDocsConfigured =
     docsRoot?.kind === "repository" && docsRoot.status === "active" && docsRoot.available
   const canConfigureDocs = repository?.available && !repositoryDocsConfigured
+  const projectsHeader = (
+    <PageHeader
+      title="Projects"
+      description="Search and manage projects, their status, archive state, and the Docs root Merlin uses for each project."
+    />
+  )
+
+  if (docsView.kind === "editor") {
+    return (
+      <div className="merlin-shell-page merlin-projects-page">
+        {projectsHeader}
+        <div className="merlin-docs-fullview" data-testid="docs-editor-view">
+          <DocsEditor
+            key={`${docsView.projectId}:${docsView.relativePath}`}
+            projectId={docsView.projectId}
+            relativePath={docsView.relativePath}
+            store={docs}
+            onClose={closeDocsEditor}
+            closeLabel="Back to workbench"
+          />
+        </div>
+      </div>
+    )
+  }
+
+  if (docsView.kind === "workspace") {
+    return (
+      <div className="merlin-shell-page merlin-projects-page">
+        {projectsHeader}
+        {docsViewProject ? (
+          <DocsWorkspace
+            project={docsViewProject}
+            store={docs}
+            revision={docsRevision}
+            focusNonce={workspaceFocusNonce}
+            onBack={backToWorkbench}
+            onEdit={(relativePath) =>
+              openDocFromWorkbench(docsViewProject.id, relativePath, "workspace")
+            }
+            onSynced={() => setDocsRevision((revision) => revision + 1)}
+          />
+        ) : (
+          <section className="merlin-surface" aria-label="Docs view unavailable">
+            <p className="merlin-status" data-kind="warning" role="status">
+              The selected project is no longer available. Merlin did not open or change any file.
+            </p>
+            <Button type="button" variant="outline" onClick={backToWorkbench}>
+              Back to workbench
+            </Button>
+          </section>
+        )}
+      </div>
+    )
+  }
 
   return (
     <div className="merlin-shell-page merlin-projects-page">
-      <PageHeader
-        title="Projects"
-        description="Search and manage projects, their status, archive state, and the Docs root Merlin uses for each project."
-      />
+      {projectsHeader}
 
       <div className="merlin-projects-toolbar">
         <Dialog
@@ -731,6 +816,8 @@ function NativeProjectsPage({
                   todoStore={todosStore}
                   activityStore={activityStore}
                   docsStore={docs}
+                  docsRevision={docsRevision}
+                  docsFocusRequest={docsFocusRequest}
                   projects={projects ?? []}
                   detailsOpen={detailsOpen}
                   busy={busy}
@@ -738,6 +825,10 @@ function NativeProjectsPage({
                   onOpenDetails={openDetails}
                   onRestore={handleRestoreProject}
                   onOpenDoc={openLinkedDoc}
+                  onOpenDocument={(relativePath) =>
+                    openDocFromWorkbench(selected.id, relativePath, "workbench")
+                  }
+                  onOpenDocsWorkspace={() => openDocsWorkspace(selected.id)}
                 />
                 {detailsOpen ? (
                   <section
@@ -1278,40 +1369,17 @@ function NativeProjectsPage({
                         absence as deletion and will not scan outside the confirmed root.
                       </p>
                     ) : null}
-                    {editingPath ? (
-                      <DocsEditor
-                        key={`${selected.id}:${editingPath}`}
-                        projectId={selected.id}
-                        relativePath={editingPath}
-                        store={docs}
-                        onClose={() => setEditingPath(null)}
-                      />
-                    ) : (
-                      <>
-                        {docsRoot && docsRoot.status !== "skipped" ? (
-                          <DocsBackupPanel
-                            key={`${selected.id}-backup-${docsRevision}`}
-                            projectId={selected.id}
-                            store={docs}
-                          />
-                        ) : null}
-                        {docsRoot && docsRoot.status === "active" && docsRoot.available ? (
-                          <>
-                            <p className="merlin-reading">
-                              Select a document to preview it, then choose Edit. Merlin saves to the
-                              active copy and shows when the other copy is pending reconciliation.
-                            </p>
-                            <DocsBrowser
-                              key={selected.id}
-                              projectId={selected.id}
-                              store={docs}
-                              onEdit={setEditingPath}
-                              onSynced={() => setDocsRevision((revision) => revision + 1)}
-                            />
-                          </>
-                        ) : null}
-                      </>
-                    )}
+                    {docsRoot && docsRoot.status !== "skipped" ? (
+                      <div className="merlin-project-actions">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={() => openDocsWorkspace(selected.id)}
+                        >
+                          Open Docs workspace
+                        </Button>
+                      </div>
+                    ) : null}
                   </section>
                 ) : null}
               </>

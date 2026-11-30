@@ -2,7 +2,15 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vitest"
 
-import type { DocsEditorDocument, DocsManifest } from "@/docs/model"
+import type {
+  DocsBackupSummary,
+  DocsConflictSummary,
+  DocsEditorDocument,
+  DocsManifest,
+  DocsRecoveryOperation,
+  DocsSaveResult,
+  DocsTrashEntry,
+} from "@/docs/model"
 import type { DocsStore } from "@/docs/store"
 import type { PanelLayout } from "@/layout/model"
 import type { LayoutStore } from "@/layout/store"
@@ -284,7 +292,7 @@ function fakeLaunchActionStore(): LaunchActionStore {
 }
 
 function editorDocument(projectId: string, relativePath: string): DocsEditorDocument {
-  const source = `# ${relativePath}\n`
+  const source = `---\ntitle: ${relativePath}\n---\n\n# ${relativePath}\n`
   return {
     projectId,
     relativePath,
@@ -293,7 +301,7 @@ function editorDocument(projectId: string, relativePath: string): DocsEditorDocu
     contentHash: "a".repeat(64),
     sizeBytes: source.length,
     encoding: "utf-8",
-    features: [],
+    features: ["frontmatter"],
     baselineHash: "a".repeat(64),
     backupPending: false,
     blockedSaveCount: 0,
@@ -301,7 +309,115 @@ function editorDocument(projectId: string, relativePath: string): DocsEditorDocu
   }
 }
 
-function fakeDocsStoreForOpen(manifests: Record<string, DocsManifest>): DocsStore {
+function saveResult(relativePath: string): DocsSaveResult {
+  return {
+    relativePath,
+    activeSide: "project_store",
+    contentHash: "b".repeat(64),
+    savedAt: "2026-12-01T10:00:00Z",
+    revisionCreated: true,
+    backupPending: false,
+    baselineHash: "a".repeat(64),
+  }
+}
+
+function reconciliationStatus(projectId: string) {
+  return {
+    projectId,
+    docsRootId: "root-id",
+    docsRootAvailable: true,
+    currentHead: null,
+    currentBranch: null,
+    lastObservedHead: null,
+    lastObservedBranch: null,
+    contextStatus: "not_applicable" as const,
+    contextChanged: false,
+    contextPaused: false,
+    pendingAdded: 0,
+    pendingModified: 0,
+    pendingMissing: 0,
+    items: [],
+    lastReconciledAt: "2026-12-01T09:00:00Z",
+  }
+}
+
+function backupSummary(projectId: string): DocsBackupSummary {
+  return {
+    projectId,
+    state: "current",
+    backupRootPath: `C:/data/project-store/${projectId}/docs`,
+    backupRootAvailable: true,
+    docsRootConfigured: true,
+    docsRootChanged: false,
+    repositoryConnected: false,
+    repositoryBacked: false,
+    repositoryAvailable: false,
+    fileCount: 1,
+    baselineCount: 1,
+    missingSourceCount: 0,
+    divergentCount: 0,
+    pendingEditCount: 0,
+    enrolledAt: "2026-11-28T00:00:00Z",
+    lastRefreshedAt: "2026-11-28T00:00:00Z",
+    lastVerifiedAt: "2026-11-28T00:00:00Z",
+  }
+}
+
+function conflictSummary(): DocsConflictSummary {
+  return {
+    id: "conflict-id",
+    relativePath: "guide.md",
+    repositoryHash: "b".repeat(64),
+    backupHash: "c".repeat(64),
+    baseHash: "a".repeat(64),
+    repositoryHead: "d".repeat(40),
+    repositoryBranch: "main",
+    status: "open",
+    createdAt: "2026-12-01T09:00:00Z",
+  }
+}
+
+function recoveryOperation(): DocsRecoveryOperation {
+  return {
+    operationId: "operation-id",
+    relativePath: "guide.md",
+    state: "prepared",
+    operationKind: "propagate",
+    sourceSide: "repository",
+    destinationSide: "backup",
+    recoveryDetail: null,
+    explanation: "No file write started. Merlin can discard this unused record and replan safely.",
+    snapshotAvailable: false,
+    stagingAvailable: false,
+    canRetry: false,
+    canDiscard: true,
+    updatedAt: "2026-12-01T09:00:00Z",
+  }
+}
+
+function trashEntry(): DocsTrashEntry {
+  return {
+    id: "trash-id",
+    relativePath: "guide.md",
+    contentHash: "b".repeat(64),
+    sizeBytes: 4096,
+    sourceSide: "project_store",
+    deletedAt: "2026-12-01T09:00:00Z",
+    purgeAfter: "2026-12-31T09:00:00Z",
+    expired: false,
+    payloadAvailable: true,
+  }
+}
+
+function fakeDocsStore(
+  manifests: Record<string, DocsManifest>,
+  options: {
+    backup?: (projectId: string) => DocsBackupSummary
+    conflicts?: DocsConflictSummary[]
+    recovery?: DocsRecoveryOperation[]
+    trash?: DocsTrashEntry[]
+  } = {},
+): DocsStore {
   return {
     kind: "native",
     getManifest: vi.fn(async (projectId: string) => {
@@ -309,15 +425,74 @@ function fakeDocsStoreForOpen(manifests: Record<string, DocsManifest>): DocsStor
       if (!manifest) throw new Error("no manifest")
       return manifest
     }),
+    scanManifest: vi.fn(async (projectId: string) => {
+      const manifest = manifests[projectId]
+      if (!manifest) throw new Error("no manifest")
+      return manifest
+    }),
+    readDocument: vi.fn(async (_projectId: string, relativePath: string) => ({
+      relativePath,
+      kind: "markdown" as const,
+      source: `# ${relativePath}\n`,
+      sizeBytes: 10,
+      modifiedAt: null,
+      contentHash: "a".repeat(64),
+      encoding: "utf-8" as const,
+      features: [],
+    })),
+    getBackupStatus: vi.fn(async (projectId: string) =>
+      (options.backup ?? backupSummary)(projectId),
+    ),
+    enrollBackup: vi.fn(),
+    deferBackup: vi.fn(),
+    refreshBackup: vi.fn(),
     openDocument: vi.fn(async (projectId: string, relativePath: string) =>
       editorDocument(projectId, relativePath),
     ),
+    saveDocument: vi.fn(async (_projectId, relativePath) => saveResult(relativePath)),
+    createDocument: vi.fn(async (_projectId, relativePath) => saveResult(relativePath)),
+    createFolder: vi.fn(async (_projectId, relativePath) => ({
+      relativePath,
+      activeSide: "project_store" as const,
+    })),
+    reconcile: vi.fn(async (projectId: string) => ({
+      manifest: manifests[projectId] ?? null,
+      status: reconciliationStatus(projectId),
+    })),
+    acknowledgeContext: vi.fn(),
+    propagate: vi.fn(),
+    listConflicts: vi.fn(async () => options.conflicts ?? []),
+    getConflictDetail: vi.fn(),
+    resolveConflict: vi.fn(),
+    listRecovery: vi.fn(async () => options.recovery ?? []),
+    discardRecovery: vi.fn(async () => {}),
+    listTrash: vi.fn(async () => options.trash ?? []),
+    deleteDocument: vi.fn(),
+    restoreTrash: vi.fn(),
+    exportTrash: vi.fn(),
+    purgeTrash: vi.fn(),
+    listAttachments: vi.fn(async () => []),
+    importAttachment: vi.fn(),
+    registerSharedAttachment: vi.fn(),
+    addAttachmentReference: vi.fn(),
+    removeAttachmentReference: vi.fn(),
+    removeAttachment: vi.fn(),
+    quarantineAttachment: vi.fn(),
+    purgeAttachment: vi.fn(),
+    exportAttachment: vi.fn(),
+    readAttachment: vi.fn(async () => new ArrayBuffer(0)),
+    recoverSync: vi.fn(async () => {}),
     startWatcher: vi.fn(async () => {}),
     stopWatcher: vi.fn(async () => {}),
-  } as unknown as DocsStore
+    onWatcherHint: vi.fn(async () => () => {}),
+  }
 }
 
-function docsManifest(projectId: string, relativePaths: string[]): DocsManifest {
+function docsManifest(
+  projectId: string,
+  relativePaths: string[],
+  folders: string[] = [],
+): DocsManifest {
   return {
     projectId,
     docsRootKind: "project_store",
@@ -326,7 +501,7 @@ function docsManifest(projectId: string, relativePaths: string[]): DocsManifest 
       relativePath,
       kind: "markdown" as const,
       sizeBytes: 10,
-      modifiedAt: null,
+      modifiedAt: "2026-11-28T00:00:00Z",
       fileIdentity: null,
       contentHash: null,
       encoding: "utf-8" as const,
@@ -334,7 +509,7 @@ function docsManifest(projectId: string, relativePaths: string[]): DocsManifest 
       status: "present" as const,
       lastSeenAt: "2026-11-28T00:00:00Z",
     })),
-    folders: [],
+    folders,
     scannedAt: "2026-11-28T00:00:00Z",
   }
 }
@@ -499,7 +674,10 @@ describe("projects page", () => {
     const user = userEvent.setup()
     const existing = project()
     const { store } = createFakeStore([existing])
-    render(<ProjectsPage store={store} />)
+    const docsStore = fakeDocsStore({
+      [existing.id]: docsManifest(existing.id, ["guide.md"]),
+    })
+    render(<ProjectsPage store={store} docsStore={docsStore} />)
 
     await screen.findByRole("table", { name: "Projects" })
     await user.click(screen.getByRole("button", { name: "Connect repository" }))
@@ -523,12 +701,13 @@ describe("projects page", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
     expect(await screen.findByText("Docs root confirmed.")).toBeInTheDocument()
     expect(store.confirmDocsRoot).toHaveBeenCalledWith(existing.id, "docs")
+    const docsPanel = screen.getByTestId("workbench-docs-panel")
+    expect(await within(docsPanel).findByRole("treeitem", { name: "guide.md" })).toBeInTheDocument()
     expect(
-      screen.getByText(
-        "Select a document to preview it, then choose Edit. Merlin saves to the active copy and shows when the other copy is pending reconciliation.",
-      ),
-    ).toBeInTheDocument()
-    expect(screen.getByRole("region", { name: "Docs browser" })).toBeInTheDocument()
+      within(screen.getByRole("region", { name: "Project registration" })).queryByRole("region", {
+        name: "Docs browser",
+      }),
+    ).toBeNull()
   })
 
   it("shows the existing project comparison before opening a duplicate reconnect", async () => {
@@ -892,27 +1071,74 @@ describe("projects page", () => {
     expect(within(workbench).queryByRole("button", { name: "Restore Docs" })).toBeNull()
   }, 30_000)
 
-  it("opens the existing Docs surface in project details from the Docs panel", async () => {
+  it("opens the full-size Docs workspace with backup, conflicts, recovery, and trash from the Docs panel", async () => {
     const user = userEvent.setup()
-    const { store } = createFakeStore([project({ name: "Apollo" })])
+    const apollo = project({ name: "Apollo" })
+    const { store } = createFakeStore([apollo])
     const layout = fakeLayoutStore()
-    render(<ProjectsPage store={store} layoutStore={layout.store} />)
+    const docsStore = fakeDocsStore(
+      { [apollo.id]: docsManifest(apollo.id, ["guide.md"]) },
+      {
+        conflicts: [conflictSummary()],
+        recovery: [recoveryOperation()],
+        trash: [trashEntry()],
+      },
+    )
+    render(<ProjectsPage store={store} layoutStore={layout.store} docsStore={docsStore} />)
 
     const workbench = await screen.findByTestId("project-workbench")
-    await user.click(within(workbench).getByRole("button", { name: "Project details" }))
-    expect(screen.queryByRole("region", { name: "Project registration" })).toBeNull()
+    await within(workbench).findByRole("treeitem", { name: "guide.md" })
+    await user.click(within(workbench).getByRole("button", { name: "Open Docs workspace" }))
 
-    await user.click(
-      within(workbench).getByRole("button", { name: "Open Docs in project details" }),
-    )
-    const details = await screen.findByRole("region", { name: "Project registration" })
-    expect(details).toHaveFocus()
-    expect(within(details).getByRole("region", { name: "Docs browser" })).toBeInTheDocument()
+    const workspace = await screen.findByRole("region", { name: "Docs workspace" })
+    await waitFor(() => expect(workspace).toHaveFocus())
+    expect(screen.queryByTestId("project-workbench")).toBeNull()
+    expect(screen.queryByRole("table", { name: "Projects" })).toBeNull()
+    expect(screen.queryByRole("region", { name: "Project registration" })).toBeNull()
+    expect(within(workspace).getByRole("region", { name: "Docs browser" })).toBeInTheDocument()
+    expect(within(workspace).getByRole("region", { name: "Docs backup" })).toBeInTheDocument()
     expect(
-      within(details).getByText(
-        "Select a document to preview it, then choose Edit. Merlin saves to the active copy and shows when the other copy is pending reconciliation.",
-      ),
+      await within(workspace).findByRole("button", { name: "Review conflict" }),
     ).toBeInTheDocument()
+    expect(within(workspace).getByRole("region", { name: "Docs Trash" })).toBeInTheDocument()
+    expect(within(workspace).getByRole("region", { name: "Docs recovery" })).toBeInTheDocument()
+
+    await user.click(within(workspace).getByRole("button", { name: "Back to workbench" }))
+    const returnedWorkbench = await screen.findByTestId("project-workbench")
+    await waitFor(() =>
+      expect(
+        within(returnedWorkbench).getByRole("button", { name: "Open Docs workspace" }),
+      ).toHaveFocus(),
+    )
+  }, 30_000)
+
+  it("opens the editor from the workspace and returns focus to the workspace", async () => {
+    const user = userEvent.setup()
+    const apollo = project({ name: "Apollo" })
+    const { store } = createFakeStore([apollo])
+    const docsStore = fakeDocsStore({
+      [apollo.id]: docsManifest(apollo.id, ["guide.md"]),
+    })
+    render(<ProjectsPage store={store} docsStore={docsStore} />)
+
+    const workbench = await screen.findByTestId("project-workbench")
+    await user.click(within(workbench).getByRole("button", { name: "Open Docs workspace" }))
+    const workspace = await screen.findByRole("region", { name: "Docs workspace" })
+    await within(workspace).findByRole("treeitem", { name: "guide.md" })
+    await user.click(within(workspace).getByRole("treeitem", { name: "guide.md" }))
+    await user.click(await within(workspace).findByRole("button", { name: "Edit" }))
+
+    const editor = await screen.findByRole("region", {
+      name: "Document editor: guide.md",
+    })
+    await waitFor(() =>
+      expect(within(editor).getByLabelText("Markdown source editor")).toHaveFocus(),
+    )
+    expect(screen.queryByRole("region", { name: "Docs workspace" })).toBeNull()
+
+    await user.click(within(editor).getByRole("button", { name: "Back to workbench" }))
+    const returned = await screen.findByRole("region", { name: "Docs workspace" })
+    await waitFor(() => expect(returned).toHaveFocus())
   }, 30_000)
 
   it("lists only standalone todos in its own section without fabricating a project", async () => {
@@ -972,7 +1198,7 @@ describe("projects page", () => {
         ],
       }),
     ])
-    const docsStore = fakeDocsStoreForOpen({
+    const docsStore = fakeDocsStore({
       [apollo.id]: docsManifest(apollo.id, ["apollo.md"]),
     })
     const layout = fakeLayoutStore()
@@ -991,11 +1217,187 @@ describe("projects page", () => {
     await user.click(within(dialog).getByRole("button", { name: "Open apollo.md in Apollo" }))
 
     await waitFor(() => expect(docsStore.openDocument).toHaveBeenCalledWith(apollo.id, "apollo.md"))
-    expect(
-      await screen.findByRole("region", { name: "Document editor: apollo.md" }),
-    ).toBeInTheDocument()
-    const workbench = screen.getByTestId("project-workbench")
-    expect(within(workbench).getByRole("heading", { name: "Apollo" })).toBeInTheDocument()
+    const editor = await screen.findByRole("region", { name: "Document editor: apollo.md" })
+    await waitFor(() =>
+      expect(within(editor).getByLabelText("Markdown source editor")).toHaveFocus(),
+    )
+    expect(screen.queryByTestId("project-workbench")).toBeNull()
     expect(screen.queryByRole("dialog", { name: "Todo details" })).toBeNull()
+
+    await user.click(within(editor).getByRole("button", { name: "Back to workbench" }))
+    const workbench = await screen.findByTestId("project-workbench")
+    expect(within(workbench).getByRole("heading", { name: "Apollo" })).toBeInTheDocument()
+    await waitFor(() =>
+      expect(within(workbench).getByRole("treeitem", { name: "apollo.md" })).toHaveFocus(),
+    )
+  }, 30_000)
+
+  it("navigates the Docs panel by keyboard, opens the editor, saves, and returns focus", async () => {
+    const user = userEvent.setup()
+    const apollo = project({ name: "Apollo" })
+    const { store } = createFakeStore([apollo])
+    const docsStore = fakeDocsStore({
+      [apollo.id]: docsManifest(apollo.id, ["guides/guide.md"]),
+    })
+    render(
+      <ProjectsPage store={store} docsStore={docsStore} layoutStore={fakeLayoutStore().store} />,
+    )
+
+    const panel = await screen.findByTestId("workbench-docs-panel")
+    const folder = await within(panel).findByRole("treeitem", { name: "guides" })
+    folder.focus()
+    expect(folder).toHaveFocus()
+    await user.keyboard("{ArrowRight}")
+    expect(folder).toHaveAttribute("aria-expanded", "true")
+    await user.keyboard("{ArrowDown}")
+    const guide = within(panel).getByRole("treeitem", { name: "guide.md" })
+    expect(guide).toHaveFocus()
+    expect(within(panel).getByRole("list", { name: "Recent documents" })).toBeInTheDocument()
+
+    await user.keyboard("{Enter}")
+    const editor = await screen.findByRole("region", {
+      name: "Document editor: guides/guide.md",
+    })
+    const source = within(editor).getByLabelText("Markdown source editor") as HTMLTextAreaElement
+    await waitFor(() => expect(source).toHaveFocus())
+    await user.type(source, "Extra.")
+    await user.click(within(editor).getByRole("button", { name: "Back to workbench" }))
+
+    await waitFor(() =>
+      expect(docsStore.saveDocument).toHaveBeenCalledWith(
+        apollo.id,
+        "guides/guide.md",
+        "project_store",
+        "a".repeat(64),
+        expect.stringContaining("Extra."),
+      ),
+    )
+    const workbench = await screen.findByTestId("project-workbench")
+    await waitFor(() =>
+      expect(within(workbench).getByRole("treeitem", { name: "guide.md" })).toHaveFocus(),
+    )
+  }, 30_000)
+
+  it("creates a file and a folder from the Docs panel", async () => {
+    const user = userEvent.setup()
+    const apollo = project({ name: "Apollo" })
+    const { store } = createFakeStore([apollo])
+    const docsStore = fakeDocsStore({ [apollo.id]: docsManifest(apollo.id, []) })
+    vi.mocked(docsStore.createDocument).mockResolvedValueOnce(saveResult("new.md"))
+    vi.mocked(docsStore.createFolder).mockResolvedValueOnce({
+      relativePath: "notes",
+      activeSide: "project_store",
+    })
+    vi.mocked(docsStore.reconcile)
+      .mockResolvedValueOnce({
+        manifest: docsManifest(apollo.id, []),
+        status: reconciliationStatus(apollo.id),
+      })
+      .mockResolvedValue({
+        manifest: docsManifest(apollo.id, [], ["notes"]),
+        status: reconciliationStatus(apollo.id),
+      })
+    render(
+      <ProjectsPage store={store} docsStore={docsStore} layoutStore={fakeLayoutStore().store} />,
+    )
+
+    const panel = await screen.findByTestId("workbench-docs-panel")
+    await user.click(await within(panel).findByRole("button", { name: "New file" }))
+    let dialog = screen.getByRole("dialog", { name: "New Markdown file" })
+    await user.type(within(dialog).getByRole("textbox", { name: "File path" }), "new.md")
+    await user.click(within(dialog).getByRole("button", { name: "Create file" }))
+    expect(
+      await screen.findByRole("region", { name: "Document editor: new.md" }),
+    ).toBeInTheDocument()
+    expect(docsStore.createDocument).toHaveBeenCalledWith(apollo.id, "new.md", "")
+
+    await user.click(
+      within(screen.getByRole("region", { name: "Document editor: new.md" })).getByRole("button", {
+        name: "Back to workbench",
+      }),
+    )
+
+    const returned = await screen.findByTestId("workbench-docs-panel")
+    await user.click(await within(returned).findByRole("button", { name: "New folder" }))
+    dialog = screen.getByRole("dialog", { name: "New folder" })
+    await user.type(within(dialog).getByRole("textbox", { name: "Folder path" }), "notes")
+    await user.click(within(dialog).getByRole("button", { name: "Create folder" }))
+    expect(await within(returned).findByRole("treeitem", { name: "notes" })).toBeInTheDocument()
+    expect(docsStore.createFolder).toHaveBeenCalledWith(apollo.id, "notes")
+  }, 30_000)
+
+  it("switches the Docs panel to the selected project without mixing manifests", async () => {
+    const user = userEvent.setup()
+    const apollo = project({ id: "11111111-1111-4111-8111-111111111111", name: "Apollo" })
+    const beta = project({ id: "22222222-2222-4222-8222-222222222222", name: "Beta" })
+    const { store } = createFakeStore([apollo, beta])
+    const docsStore = fakeDocsStore({
+      [apollo.id]: docsManifest(apollo.id, ["apollo.md"]),
+      [beta.id]: docsManifest(beta.id, ["beta.md"]),
+    })
+    render(
+      <ProjectsPage store={store} docsStore={docsStore} layoutStore={fakeLayoutStore().store} />,
+    )
+
+    let panel = await screen.findByTestId("workbench-docs-panel")
+    expect(await within(panel).findByRole("treeitem", { name: "apollo.md" })).toBeInTheDocument()
+    expect(within(panel).queryByRole("treeitem", { name: "beta.md" })).toBeNull()
+
+    await user.click(screen.getByRole("row", { name: /Beta/ }))
+    panel = await screen.findByTestId("workbench-docs-panel")
+    expect(await within(panel).findByRole("treeitem", { name: "beta.md" })).toBeInTheDocument()
+    expect(within(panel).queryByRole("treeitem", { name: "apollo.md" })).toBeNull()
+  }, 30_000)
+
+  it("keeps archived project Docs read-only and does not load or create", async () => {
+    const user = userEvent.setup()
+    const archived = project({
+      name: "Old Apollo",
+      status: "archived",
+      archivedAt: "2026-11-20T12:00:00Z",
+      archiveReason: "Paused",
+      statusBeforeArchive: "passive",
+    })
+    const { store } = createFakeStore([archived])
+    const docsStore = fakeDocsStore({
+      [archived.id]: docsManifest(archived.id, ["guide.md"]),
+    })
+    render(<ProjectsPage store={store} docsStore={docsStore} />)
+
+    await user.selectOptions(
+      await screen.findByRole("combobox", { name: "Filter by status" }),
+      "archived",
+    )
+    await user.click(await screen.findByRole("row", { name: /Old Apollo/ }))
+    const panel = await screen.findByTestId("workbench-docs-panel")
+    expect(within(panel).getByText(/Docs are read-only until it is restored/)).toBeInTheDocument()
+    expect(within(panel).queryByRole("treeitem")).toBeNull()
+    expect(within(panel).queryByRole("button", { name: "New file" })).toBeNull()
+    expect(within(panel).queryByRole("button", { name: "New folder" })).toBeNull()
+    expect(within(panel).queryByRole("button", { name: "Open Docs workspace" })).toBeNull()
+    expect(docsStore.reconcile).not.toHaveBeenCalled()
+  }, 30_000)
+
+  it("keeps the canonical Docs surface out of project details", async () => {
+    const apollo = project({ name: "Apollo" })
+    const { store } = createFakeStore([apollo])
+    const docsStore = fakeDocsStore({
+      [apollo.id]: docsManifest(apollo.id, ["guide.md"]),
+    })
+    render(
+      <ProjectsPage store={store} docsStore={docsStore} layoutStore={fakeLayoutStore().store} />,
+    )
+
+    const details = await screen.findByRole("region", { name: "Project registration" })
+    expect(within(details).queryByRole("region", { name: "Docs browser" })).toBeNull()
+    expect(within(details).queryByRole("region", { name: "Docs backup" })).toBeNull()
+    expect(within(details).queryByRole("region", { name: "Document editor: guide.md" })).toBeNull()
+    expect(within(details).getByRole("button", { name: "Open Docs workspace" })).toBeInTheDocument()
+    const panel = screen.getByTestId("workbench-docs-panel")
+    expect(await within(panel).findByRole("treeitem", { name: "guide.md" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Project details" })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    )
   }, 30_000)
 })

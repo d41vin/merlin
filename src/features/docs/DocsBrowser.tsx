@@ -1,25 +1,10 @@
-import {
-  ChevronDown,
-  ChevronRight,
-  FilePlus2,
-  FileQuestion,
-  FileText,
-  FolderPlus,
-} from "lucide-react"
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 
 import { Button } from "@/components/ui/button"
 import { Dialog } from "@/components/ui/dialog"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
-import { Textarea } from "@/components/ui/textarea"
 import {
-  buildDocsTree,
-  collectFolderPaths,
-  folderAncestors,
   formatFileSize,
   isMarkdownFamily,
-  recentDocuments,
   type DocsConflictSummary,
   type DocsDocument,
   type DocsFileSummary,
@@ -28,11 +13,12 @@ import {
   type DocsReconciliationStatus,
   type DocsRecoveryOperation,
   type DocsTrashEntry,
-  type DocsTreeNode,
 } from "@/docs/model"
 import { createDocsStore, type DocsStore } from "@/docs/store"
 import { DocsConflictResolution } from "@/features/docs/DocsConflictResolution"
 import { DocsAttachmentsPanel } from "@/features/docs/DocsAttachmentsPanel"
+import { DocsCreateActions, type DocsCreateResult } from "@/features/docs/DocsCreateActions"
+import { DocsNavigation } from "@/features/docs/DocsNavigation"
 import { DocsRecoveryPanel } from "@/features/docs/DocsRecoveryPanel"
 import { DocsTrashPanel } from "@/features/docs/DocsTrashPanel"
 import { classifyMarkdown, requiresSourceFallback, type MarkdownFeature } from "@/markdown/fixtures"
@@ -74,53 +60,6 @@ export function DocsBrowser({
 type LoadState = "loading" | "ready" | "error"
 type ReaderState = "idle" | "loading" | "ready" | "error"
 type ViewMode = "preview" | "source"
-
-interface FlatRow {
-  id: string
-  level: number
-  name: string
-  expanded?: boolean
-  node: DocsTreeNode
-}
-
-function flattenRows(nodes: DocsTreeNode[], expanded: ReadonlySet<string>): FlatRow[] {
-  const rows: FlatRow[] = []
-  const visit = (node: DocsTreeNode, level: number) => {
-    if (node.kind === "folder") {
-      const isExpanded = expanded.has(node.path)
-      rows.push({
-        id: `folder:${node.path}`,
-        level,
-        name: node.name,
-        expanded: isExpanded,
-        node,
-      })
-      if (isExpanded) {
-        for (const child of node.children) visit(child, level + 1)
-      }
-      return
-    }
-    rows.push({ id: `file:${node.path}`, level, name: node.name, node })
-  }
-  for (const node of nodes) visit(node, 1)
-  return rows
-}
-
-function parentFolderPath(path: string): string | null {
-  const segments = path.split("/").filter(Boolean)
-  if (segments.length < 2) return null
-  return segments.slice(0, -1).join("/")
-}
-
-function mergeExpandedFolders(
-  current: ReadonlySet<string>,
-  files: DocsFileSummary[],
-  folders: string[],
-): Set<string> {
-  const merged = new Set(current)
-  for (const path of collectFolderPaths(buildDocsTree(files, folders))) merged.add(path)
-  return merged
-}
 
 const FALLBACK_FEATURES: MarkdownFeature[] = [
   "frontmatter",
@@ -197,29 +136,15 @@ function NativeDocsBrowser({
   const [announcementKind, setAnnouncementKind] = useState<"success" | "warning">("success")
   const [scanError, setScanError] = useState<string | null>(null)
   const [announcement, setAnnouncement] = useState<string | null>(null)
-  const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const [selectedPath, setSelectedPath] = useState<string | null>(null)
   const [activeDocument, setActiveDocument] = useState<DocsDocument | null>(null)
   const [readerState, setReaderState] = useState<ReaderState>("idle")
   const [readerError, setReaderError] = useState<string | null>(null)
   const [viewMode, setViewMode] = useState<ViewMode>("preview")
-  const [activeRowId, setActiveRowId] = useState<string | null>(null)
-  const [createKind, setCreateKind] = useState<"file" | "folder" | null>(null)
-  const [createPath, setCreatePath] = useState("")
-  const [createContent, setCreateContent] = useState("")
-  const [createError, setCreateError] = useState<string | null>(null)
-  const [creating, setCreating] = useState(false)
-  const rowRefs = useRef(new Map<string, HTMLElement>())
   const conflictRefs = useRef(new Map<string, HTMLButtonElement>())
   const checkChangesRef = useRef<HTMLButtonElement>(null)
   const readRequest = useRef(0)
 
-  const tree = useMemo(
-    () => buildDocsTree(manifest?.files ?? [], manifest?.folders ?? []),
-    [manifest],
-  )
-  const rows = useMemo(() => flattenRows(tree, expanded), [tree, expanded])
-  const recent = useMemo(() => recentDocuments(manifest?.files ?? []), [manifest])
   const selectedFile =
     manifest?.files.find((file) => file.relativePath === selectedPath) ?? null
 
@@ -231,9 +156,6 @@ function NativeDocsBrowser({
         const result = await store.reconcile(projectId)
         if (result.manifest) {
           setManifest(result.manifest)
-          setExpanded((current) =>
-            mergeExpandedFolders(current, result.manifest?.files ?? [], result.manifest?.folders ?? []),
-          )
         }
         setReconciliation(result.status)
         setConflicts(await store.listConflicts(projectId).catch(() => []))
@@ -258,7 +180,6 @@ function NativeDocsBrowser({
         try {
           const next = await store.getManifest(projectId)
           setManifest(next)
-          setExpanded((current) => mergeExpandedFolders(current, next.files, next.folders))
           setLoadState("ready")
         } catch {
           setLoadState("error")
@@ -282,30 +203,6 @@ function NativeDocsBrowser({
       active = false
     }
   }, [store, projectId, handleReconcile])
-
-  useEffect(() => {
-    if (rows.length === 0) {
-      setActiveRowId(null)
-      return
-    }
-    if (!activeRowId || !rows.some((row) => row.id === activeRowId)) {
-      setActiveRowId(rows[0].id)
-    }
-  }, [rows, activeRowId])
-
-  function focusRow(rowId: string) {
-    setActiveRowId(rowId)
-    rowRefs.current.get(rowId)?.focus()
-  }
-
-  function setFolderExpanded(path: string, nextExpanded: boolean) {
-    setExpanded((current) => {
-      const next = new Set(current)
-      if (nextExpanded) next.add(path)
-      else next.delete(path)
-      return next
-    })
-  }
 
   useEffect(() => {
     let disposed = false
@@ -357,7 +254,6 @@ function NativeDocsBrowser({
       const next = await store.getManifest(projectId).catch(() => null)
       if (next) {
         setManifest(next)
-        setExpanded((current) => mergeExpandedFolders(current, next.files, next.folders))
       }
       if (!report.paused) onSynced?.()
       if (report.paused) {
@@ -416,9 +312,6 @@ function NativeDocsBrowser({
       const result = await store.acknowledgeContext(projectId)
       if (result.manifest) {
         setManifest(result.manifest)
-        setExpanded((current) =>
-          mergeExpandedFolders(current, result.manifest?.files ?? [], result.manifest?.folders ?? []),
-        )
       }
       setReconciliation(result.status)
       setConflicts(await store.listConflicts(projectId).catch(() => []))
@@ -466,53 +359,22 @@ function NativeDocsBrowser({
     }
   }
 
-  async function handleCreate() {
-    const relativePath = createPath.trim()
-    if (!relativePath) {
-      setCreateError("Enter a file or folder path.")
-      return
-    }
-    if (!createKind) return
-    const kind = createKind
-    setCreating(true)
-    setCreateError(null)
+  async function handleCreated(result: DocsCreateResult) {
     setAnnouncement(null)
+    setAnnouncement(
+      `Created ${result.kind} ${result.relativePath} in the ${result.activeSide.replaceAll("_", " ")}.`,
+    )
+    if (result.kind === "file") onEdit?.(result.relativePath)
     try {
-      const result =
-        kind === "file"
-          ? await store.createDocument(projectId, relativePath, createContent)
-          : await store.createFolder(projectId, relativePath)
-      setCreateKind(null)
-      setCreatePath("")
-      setCreateContent("")
-      setAnnouncement(
-        `Created ${kind === "file" ? "file" : "folder"} ${result.relativePath} in the ${result.activeSide.replaceAll("_", " ")}.`,
-      )
-      if (kind === "file") onEdit?.(result.relativePath)
-      try {
-        const reconciled = await store.reconcile(projectId)
-        if (reconciled.manifest) {
-          setManifest(reconciled.manifest)
-          setExpanded((current) =>
-            mergeExpandedFolders(
-              current,
-              reconciled.manifest?.files ?? [],
-              reconciled.manifest?.folders ?? [],
-            ),
-          )
-        }
-        setReconciliation(reconciled.status)
-      } catch {
-        setScanError(
-          "The item was created, but reconciliation could not refresh the manifest. Check changes manually.",
-        )
+      const reconciled = await store.reconcile(projectId)
+      if (reconciled.manifest) {
+        setManifest(reconciled.manifest)
       }
+      setReconciliation(reconciled.status)
     } catch {
-      setCreateError(
-        "The path could not be created. It may already exist, the Docs root may be unavailable, or a Project Store backup may be required before editing a repository.",
+      setScanError(
+        "The item was created, but reconciliation could not refresh the manifest. Check changes manually.",
       )
-    } finally {
-      setCreating(false)
     }
   }
 
@@ -539,76 +401,6 @@ function NativeDocsBrowser({
       setReaderError(
         "This document could not be read. Merlin does not treat an unreadable file as empty.",
       )
-    }
-  }
-
-  function openRecent(file: DocsFileSummary) {
-    setExpanded((current) => {
-      const next = new Set(current)
-      for (const path of folderAncestors(file.relativePath)) next.add(path)
-      return next
-    })
-    setActiveRowId(`file:${file.relativePath}`)
-    void openFile(file)
-  }
-
-  function handleTreeKeyDown(event: KeyboardEvent<HTMLUListElement>) {
-    if (!activeRowId) return
-    const index = rows.findIndex((row) => row.id === activeRowId)
-    if (index < 0) return
-    const row = rows[index]
-
-    if (event.key === "ArrowDown") {
-      event.preventDefault()
-      focusRow(rows[Math.min(index + 1, rows.length - 1)].id)
-      return
-    }
-    if (event.key === "ArrowUp") {
-      event.preventDefault()
-      focusRow(rows[Math.max(index - 1, 0)].id)
-      return
-    }
-    if (event.key === "Home") {
-      event.preventDefault()
-      focusRow(rows[0].id)
-      return
-    }
-    if (event.key === "End") {
-      event.preventDefault()
-      focusRow(rows[rows.length - 1].id)
-      return
-    }
-    if (event.key === "ArrowRight") {
-      if (row.node.kind !== "folder") return
-      event.preventDefault()
-      if (!row.expanded) {
-        setFolderExpanded(row.node.path, true)
-      } else if (row.node.children.length > 0) {
-        focusRow(
-          row.node.children[0].kind === "folder"
-            ? `folder:${row.node.children[0].path}`
-            : `file:${row.node.children[0].path}`,
-        )
-      }
-      return
-    }
-    if (event.key === "ArrowLeft") {
-      event.preventDefault()
-      if (row.node.kind === "folder" && row.expanded) {
-        setFolderExpanded(row.node.path, false)
-        return
-      }
-      const parent = parentFolderPath(row.node.path)
-      if (parent) focusRow(`folder:${parent}`)
-      return
-    }
-    if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault()
-      if (row.node.kind === "folder") {
-        setFolderExpanded(row.node.path, !row.expanded)
-      } else {
-        void openFile(row.node.file)
-      }
     }
   }
 
@@ -649,94 +441,7 @@ function NativeDocsBrowser({
           >
             {reconciling ? "Checking changes…" : "Check changes"}
           </Button>
-          <Dialog
-            open={createKind === "file"}
-            onOpenChange={(open) => {
-              setCreateKind(open ? "file" : null)
-              if (!open) {
-                setCreatePath("")
-                setCreateContent("")
-                setCreateError(null)
-              }
-            }}
-            trigger={
-              <Button type="button" size="sm" variant="outline">
-                <FilePlus2 aria-hidden="true" size={14} />
-                New file
-              </Button>
-            }
-            title="New Markdown file"
-            description="Create a file in the active Docs copy. Existing files are never overwritten."
-            footer={
-              <Button type="button" onClick={() => void handleCreate()} disabled={creating}>
-                Create file
-              </Button>
-            }
-          >
-            <div>
-              <Label htmlFor="new-doc-file-path">File path</Label>
-              <Input
-                id="new-doc-file-path"
-                value={createPath}
-                onChange={(event) => setCreatePath(event.target.value)}
-                placeholder="notes/new-page.md"
-                autoComplete="off"
-              />
-            </div>
-            <div>
-              <Label htmlFor="new-doc-file-content">Initial content (optional)</Label>
-              <Textarea
-                id="new-doc-file-content"
-                rows={4}
-                value={createContent}
-                onChange={(event) => setCreateContent(event.target.value)}
-              />
-            </div>
-            {createError ? (
-              <p className="merlin-status" data-kind="error" role="alert">
-                {createError}
-              </p>
-            ) : null}
-          </Dialog>
-          <Dialog
-            open={createKind === "folder"}
-            onOpenChange={(open) => {
-              setCreateKind(open ? "folder" : null)
-              if (!open) {
-                setCreatePath("")
-                setCreateError(null)
-              }
-            }}
-            trigger={
-              <Button type="button" size="sm" variant="outline">
-                <FolderPlus aria-hidden="true" size={14} />
-                New folder
-              </Button>
-            }
-            title="New folder"
-            description="Create a folder in the active Docs copy. Existing paths are never overwritten."
-            footer={
-              <Button type="button" onClick={() => void handleCreate()} disabled={creating}>
-                Create folder
-              </Button>
-            }
-          >
-            <div>
-              <Label htmlFor="new-doc-folder-path">Folder path</Label>
-              <Input
-                id="new-doc-folder-path"
-                value={createPath}
-                onChange={(event) => setCreatePath(event.target.value)}
-                placeholder="notes/archive"
-                autoComplete="off"
-              />
-            </div>
-            {createError ? (
-              <p className="merlin-status" data-kind="error" role="alert">
-                {createError}
-              </p>
-            ) : null}
-          </Dialog>
+          <DocsCreateActions projectId={projectId} store={store} onCreated={handleCreated} />
         </div>
       </div>
 
@@ -915,90 +620,11 @@ function NativeDocsBrowser({
         </p>
       ) : (
         <div className="merlin-docs-layout">
-          <div className="merlin-docs-navigation">
-            {recent.length > 0 ? (
-              <div className="merlin-docs-recent">
-                <h4 className="merlin-label">Recent documents</h4>
-                <ul className="merlin-docs-recent-list">
-                  {recent.map((file) => (
-                    <li key={file.relativePath}>
-                      <button
-                        type="button"
-                        className="merlin-docs-recent-button"
-                        onClick={() => openRecent(file)}
-                      >
-                        {file.relativePath}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ) : null}
-
-            <ul
-              className="merlin-docs-tree"
-              role="tree"
-              aria-label="Docs files"
-              onKeyDown={handleTreeKeyDown}
-            >
-              {rows.map((row) => {
-                const selected =
-                  row.node.kind === "file" && row.node.path === selectedPath
-                return (
-                  <li
-                    key={row.id}
-                    role="treeitem"
-                    aria-level={row.level}
-                    aria-expanded={row.node.kind === "folder" ? row.expanded : undefined}
-                    aria-selected={row.node.kind === "file" ? selected : undefined}
-                    tabIndex={activeRowId === row.id ? 0 : -1}
-                    className="merlin-docs-tree-row"
-                    style={{ paddingInlineStart: `${(row.level - 1) * 14 + 6}px` }}
-                    ref={(element) => {
-                      if (element) rowRefs.current.set(row.id, element)
-                      else rowRefs.current.delete(row.id)
-                    }}
-                    onFocus={() => setActiveRowId(row.id)}
-                    onClick={() => {
-                      if (row.node.kind === "folder") {
-                        setFolderExpanded(row.node.path, !row.expanded)
-                      } else {
-                        void openFile(row.node.file)
-                      }
-                    }}
-                  >
-                    {row.node.kind === "folder" ? (
-                      row.expanded ? (
-                        <ChevronDown aria-hidden="true" size={14} />
-                      ) : (
-                        <ChevronRight aria-hidden="true" size={14} />
-                      )
-                    ) : row.node.file.kind === "file" ? (
-                      <FileQuestion aria-hidden="true" size={14} />
-                    ) : (
-                      <FileText aria-hidden="true" size={14} />
-                    )}
-                    <span className="merlin-docs-tree-name">{row.name}</span>
-                    {row.node.kind === "file" &&
-                    (row.node.file.status !== "present" ||
-                      row.node.file.kind === "file") ? (
-                      <span className="merlin-docs-tree-meta">
-                        {row.node.file.status === "present"
-                          ? "not Markdown"
-                          : row.node.file.status === "unsupported_link"
-                            ? "link"
-                            : row.node.file.status === "too_large"
-                              ? "too large"
-                              : row.node.file.status === "invalid_encoding"
-                                ? "encoding"
-                                : row.node.file.status}
-                      </span>
-                    ) : null}
-                  </li>
-                )
-              })}
-            </ul>
-          </div>
+          <DocsNavigation
+            manifest={manifest}
+            selectedPath={selectedPath}
+            onOpenFile={(file) => void openFile(file)}
+          />
 
           <section className="merlin-docs-reader" aria-label="Document reader">
             {selectedFile ? (
