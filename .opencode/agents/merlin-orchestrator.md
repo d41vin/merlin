@@ -118,8 +118,9 @@ After that, re-read only `BUILD-STATUS.md`, the active phase plan's milestone se
    - `HEAD` equals `origin/main` when the worker reports pushed.
    - The handoff contains `MERLIN_STATUS: DONE` and the required fields.
      If verification fails, send the same worker at most two corrective follow-ups with the exact mismatch. After that, stop and report.
-6. Run `node scripts/session-status.mjs` directly (it does not need `scripts/native.ps1`) and read the printed verdict. Continue only when it says `-> CONTINUE`. On `-> HANDOFF` or `MERLIN CONTEXT: UNKNOWN` (threshold, compaction, or unknown limit), write a restart handoff and stop. A helper `ERROR` line or unreadable output is an error; stop and report. The shell tool may normalize nonzero exit codes, so do not rely on the numeric code alone.
-7. Otherwise begin the next cycle.
+6. If the handoff is `MERLIN_STATUS: SPLIT_REQUIRED`, do not stop. Spawn one plan-amendment worker to split exactly that milestone into two consecutive sub-slices (`P4-M7a` / `P4-M7b` or equivalent) in the active phase plan, preserving every requirement, acceptance criterion, dependency, and verification gate, and to update `BUILD-STATUS.md`. It commits and pushes only that documentation change. Verify it like any slice, then dispatch the first sub-slice. Allow at most one split per original milestone; a second overflow stops the run.
+7. Run `node scripts/session-status.mjs` directly (it does not need `scripts/native.ps1`) and read the printed verdict. Continue only when it says `-> CONTINUE`. On `-> HANDOFF` or `MERLIN CONTEXT: UNKNOWN` (threshold, compaction, or unknown limit), write a restart handoff and stop. A helper `ERROR` line or unreadable output is an error; stop and report. The shell tool may normalize nonzero exit codes, so do not rely on the numeric code alone.
+8. Otherwise begin the next cycle.
 
 ## Worker handoff contract
 
@@ -150,7 +151,7 @@ A missing or ambiguous status is a stop condition. Never infer success from code
 
 Stop immediately and report when:
 
-- The worker returns `BLOCKED`, `NEEDS_INPUT`, or `ERROR`.
+- The worker returns `BLOCKED`, `NEEDS_INPUT`, or `ERROR`. `SPLIT_REQUIRED` is not a stop; step 6 of the cycle handles it.
 - A handoff is missing, ambiguous, or contradicts Git state.
 - Two corrective follow-ups fail to resolve the same slice.
 - A required verification gate cannot run.

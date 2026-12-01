@@ -145,8 +145,10 @@ Out of scope for Phase 4:
 
 P4-M1 through P4-M10 are implementation slices. P4-M11 is a verification and closure slice and may
 produce corrective fixes only, with no new scope. Each milestone is assigned to exactly one
-`merlin-worker` and ends with the slice closeout. A milestone that cannot fit one bounded worker must
-stop and return to the supervisor rather than split itself silently.
+`merlin-worker` and ends with the slice closeout. A milestone that provably cannot fit one bounded
+worker returns `MERLIN_STATUS: SPLIT_REQUIRED` with a proposed two-part split; the supervisor then runs
+one plan-amendment worker to record that split here before dispatching the first sub-slice. A worker
+never shrinks scope or weakens a gate to fit, and never splits itself silently.
 
 ## 5. Milestone details
 
