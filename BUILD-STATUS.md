@@ -1,20 +1,23 @@
 # Merlin Build Status
 
-Last updated: 2026-12-01
+Last updated: 2026-12-02
 
 ## Now
 
-- Phase 3 automated acceptance is complete under D-090; P3-M1 through P3-M8 are implemented, verified, committed, and pushed (`c3e3940`).
-- The Phase 4 planning gate is complete under D-091; `docs/PHASE-4-PLAN.md` defines P4-M1 through P4-M11.
-- No Phase 4 implementation slice has started.
-- The workflow supports `MERLIN_STATUS: SPLIT_REQUIRED`: a milestone that provably cannot fit one
-  bounded worker returns a proposed two-part split, and the supervisor runs one plan-amendment worker
-  before dispatching the first sub-slice. Scope and verification gates are never reduced to fit.
-- HEAD is the latest workflow commit on `origin/main`; the tree is clean and no commits are ahead.
+- P4-M1 is implemented, verified, committed, and pushed. V18 adds `resources`,
+  `resource_references`, and append-only `resource_history_events`; typed resource commands and the
+  compact expandable Resources list/detail replace the Phase 3 placeholder.
+- Readiness is derived only. Potential and archived resources are `Unavailable`; owned resources are
+  `Unknown` until P4-M2/P4-M10 add route, account, and allowance inputs. No resource is presented as
+  `Available`.
+- Accounts, allowances, credentials, models, allocations, attachments, archive/trash, and resource
+  launch actions do not exist yet. Their detail sections show honest not-yet-available states.
+- The tree is clean and HEAD is the latest commit on `origin/main`.
 
 ## Next
 
-Phase 4 implementation — start in a fresh session from docs/PHASE-4-PLAN.md
+Phase 4 P4-M2 — accounts, shared/account-specific allowances, overrides, reset/expiry, and the
+readiness derivation core.
 
 ## Blocked
 
@@ -26,13 +29,14 @@ Phase 4 implementation — start in a fresh session from docs/PHASE-4-PLAN.md
 
 ## Last verified
 
-- 2026-12-01 — artifact-hygiene guidance and oversized-milestone split: documentation and agent
-  instructions only; no application code, Rust source, dependency, or migration changed.
-- `powershell -NoProfile -File scripts/native.ps1 pnpm format:check` exit 0: Prettier and `cargo fmt --check` clean.
+- 2026-12-02 — P4-M1 resource identity, categories, ownership, potential claim, list, and detail.
+- `powershell -NoProfile -File scripts/native.ps1 pnpm format:check` exit 0.
+- `powershell -NoProfile -File scripts/native.ps1 pnpm typecheck` exit 0.
+- `powershell -NoProfile -File scripts/native.ps1 pnpm lint` exit 0 (frontend ESLint and both Clippy runs).
+- `powershell -NoProfile -File scripts/native.ps1 pnpm test:frontend` exit 0: 44 files, 314 tests.
+- `powershell -NoProfile -File scripts/native.ps1 pnpm test:rust` exit 0: 235 tests, including 9
+  `resources_db` tests.
+- `powershell -NoProfile -File scripts/native.ps1 pnpm test:rust:harness` exit 0: 238 tests.
 - `git diff --check` exit 0.
-- `powershell -NoProfile -File scripts/native.ps1 cargo clean --dry-run --manifest-path src-tauri/Cargo.toml` reports 14347 files, 14.3 GiB, and deletes nothing: `cargo clean` is not denied by the repository policy.
-- Phase 4 planning gate (`d31a43f`) and the earlier workflow commits are documentation-only; their evidence is in git history.
-- Phase 3 P3-M8 remains the last full application verification: 295 frontend, 221 Rust, 224 harness, 8 Chromium,
-  and 3 WebView2 tests plus theme, isolation, and boundary gates (D-090, commit `c3e3940`).
-- End-of-run wrap on 2026-12-01 reran `format:check` and `git diff --check` (both exit 0) for the documentation-only change.
-- Manual Windows 11 acceptance and hosted CI remain pending and are never inferred.
+- Manual Windows 11 acceptance, real launch smoke checks, and hosted CI remain pending and are never
+  inferred.

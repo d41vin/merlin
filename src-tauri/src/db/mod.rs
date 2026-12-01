@@ -10,6 +10,7 @@ pub mod path;
 pub mod projects;
 pub mod propagation;
 pub mod reconciliation;
+pub mod resources;
 pub mod settings;
 pub mod sync;
 pub mod todos;

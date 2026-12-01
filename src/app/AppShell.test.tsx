@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { SETTINGS_LOAD_FAILURE_MESSAGE } from "@/components/common/StatusMessage"
 import { OVERVIEW_UNAVAILABLE_DESCRIPTION } from "@/features/overview/OverviewPage"
 import { PROJECTS_UNAVAILABLE_DESCRIPTION } from "@/projects/copy"
-import { RESOURCES_UNAVAILABLE_DESCRIPTION } from "@/features/resources/ResourcesPage"
+import { RESOURCE_BROWSER_UNAVAILABLE_DESCRIPTION } from "@/resources/model"
 import { defaultApplicationSettings } from "@/settings/model"
 
 import { AppShell } from "./AppShell"
@@ -71,7 +71,9 @@ describe("application shell", () => {
     expect(resources).toHaveFocus()
     expect(screen.getByRole("heading", { level: 1, name: "Resources" })).toBeInTheDocument()
     expect(screen.getByRole("main", { name: "Resources" })).toBeInTheDocument()
-    expect(screen.getByText(RESOURCES_UNAVAILABLE_DESCRIPTION, { exact: true })).toBeInTheDocument()
+    expect(
+      screen.getByText(RESOURCE_BROWSER_UNAVAILABLE_DESCRIPTION, { exact: true }),
+    ).toBeInTheDocument()
 
     await user.tab({ shift: true })
     expect(projects).toHaveFocus()

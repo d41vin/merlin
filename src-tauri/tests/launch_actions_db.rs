@@ -171,7 +171,7 @@ fn v16_database_upgrades_to_v17_and_reopens_idempotently() {
 
     {
         let database = open_database(directory.path());
-        assert_eq!(migration_count(&database), 17, "history must not duplicate");
+        assert_eq!(migration_count(&database), 18, "history must not duplicate");
     }
 
     let connection = Connection::open(&database_path).expect("inspect upgraded database");

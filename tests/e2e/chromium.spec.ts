@@ -3,6 +3,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test"
 
 import { getFixture, MARKDOWN_FIXTURES } from "../../src/markdown/fixtures"
 import { PROJECTS_UNAVAILABLE_DESCRIPTION } from "../../src/projects/copy"
+import { RESOURCE_BROWSER_UNAVAILABLE_DESCRIPTION } from "../../src/resources/model"
 import { contrastRatio } from "../../src/themes/contract"
 import { CONTROLS_HARNESS_PATH, PROOF_HARNESS_PATH } from "../support/harness"
 
@@ -607,7 +608,7 @@ test("product shell exposes three honest destinations with accessible navigation
     },
     {
       name: "Resources",
-      copy: "Resource records, accounts, and usage tracking are not implemented in this build.",
+      copy: RESOURCE_BROWSER_UNAVAILABLE_DESCRIPTION,
     },
   ]
 

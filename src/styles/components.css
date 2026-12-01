@@ -957,6 +957,240 @@
   font-size: 11px;
 }
 
+.merlin-resources-toolbar {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.merlin-resource-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(180px, 220px) minmax(180px, 220px);
+  align-items: end;
+  gap: var(--panel-padding);
+  margin-bottom: var(--panel-padding);
+}
+
+.merlin-resource-filters > div,
+.merlin-resource-edit > div,
+.merlin-resource-reference-form > div {
+  display: grid;
+  gap: 4px;
+}
+
+.merlin-resource-category-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: var(--panel-padding);
+}
+
+.merlin-resource-category-filter[aria-pressed="true"] {
+  border-color: var(--border-strong);
+  background: var(--bg-selected);
+  color: var(--text-primary);
+  box-shadow: inset var(--active-indicator-width) 0 0 var(--accent);
+}
+
+.merlin-resource-filter-count {
+  color: var(--text-tertiary);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: var(--tracking-metadata);
+}
+
+.merlin-resource-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.merlin-resource-row {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding: 8px 0;
+  border-bottom: var(--border-width) solid var(--border-hairline);
+}
+
+.merlin-resource-row:last-child {
+  border-bottom: 0;
+}
+
+.merlin-resource-row-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  min-width: 0;
+}
+
+.merlin-resource-name {
+  justify-content: flex-start;
+  text-align: left;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.merlin-resource-badge {
+  display: inline-block;
+  padding: 1px 6px;
+  border: var(--border-width) solid var(--border-hairline);
+  border-radius: var(--radius-control);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: var(--tracking-metadata);
+  text-transform: uppercase;
+}
+
+.merlin-resource-badge[data-kind="ownership"][data-value="potential"] {
+  border-color: var(--warning);
+  color: var(--warning);
+}
+
+.merlin-resource-badge[data-kind="ownership"][data-value="owned"] {
+  border-color: var(--success);
+  color: var(--success);
+}
+
+.merlin-resource-badge[data-kind="ownership"][data-value="archived"] {
+  border-color: var(--text-tertiary);
+  color: var(--text-tertiary);
+}
+
+.merlin-resource-badge[data-kind="readiness"][data-value="available"] {
+  border-color: var(--success);
+  color: var(--success);
+}
+
+.merlin-resource-badge[data-kind="readiness"][data-value="unknown"] {
+  border-color: var(--warning);
+  color: var(--warning);
+}
+
+.merlin-resource-badge[data-kind="readiness"][data-value="unavailable"] {
+  border-color: var(--text-tertiary);
+  color: var(--text-tertiary);
+}
+
+.merlin-resource-description {
+  margin: 0;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.merlin-resource-expansion {
+  padding: 4px 0 2px;
+  border-top: var(--border-width) solid var(--border-hairline);
+}
+
+.merlin-resource-detail {
+  display: grid;
+  gap: var(--section-padding);
+  max-width: 1100px;
+  min-width: 0;
+}
+
+.merlin-resource-detail:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 4px;
+}
+
+.merlin-resource-detail-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.merlin-resource-detail-header .merlin-section-title {
+  margin: 0;
+}
+
+.merlin-resource-edit {
+  display: grid;
+  gap: var(--panel-padding);
+}
+
+.merlin-resource-actions {
+  display: grid;
+  gap: 4px;
+  margin-top: var(--panel-padding);
+}
+
+.merlin-resource-reference-list {
+  display: grid;
+  gap: 4px;
+  margin: var(--panel-padding) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.merlin-resource-reference {
+  display: grid;
+  grid-template-columns: minmax(120px, 1fr) minmax(0, 2fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: var(--border-width) solid var(--border-hairline);
+}
+
+.merlin-resource-reference:last-child {
+  border-bottom: 0;
+}
+
+.merlin-resource-reference-label {
+  color: var(--text-primary);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.merlin-resource-reference-url,
+.merlin-resource-product-info {
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.merlin-resource-reference-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto;
+  align-items: end;
+  gap: var(--panel-padding);
+  margin-top: var(--panel-padding);
+}
+
+.merlin-resource-history {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-left: 18px;
+  color: var(--text-secondary);
+}
+
+.merlin-resource-history li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+}
+
+.merlin-resource-history time {
+  color: var(--text-tertiary);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: var(--tracking-metadata);
+}
+
+@media (max-width: 900px) {
+  .merlin-resource-filters,
+  .merlin-resource-reference-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 @media (max-width: 900px) {
   .merlin-projects-layout {
     grid-template-columns: minmax(0, 1fr);

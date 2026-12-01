@@ -4,6 +4,7 @@ pub mod launch_actions;
 pub mod layout;
 pub mod milestones;
 pub mod projects;
+pub mod resources;
 pub mod settings;
 pub mod todos;
 
@@ -23,6 +24,10 @@ pub use milestones::{milestone_create, milestone_set_status, milestone_update, m
 pub use projects::{
     docs_root_confirm, docs_root_create, docs_root_detect, docs_root_skip, project_create,
     project_get, projects_list, repository_connect,
+};
+pub use resources::{
+    resource_claim, resource_create, resource_get, resource_reference_add,
+    resource_reference_remove, resource_update, resources_list,
 };
 pub use settings::{
     settings_get, settings_set_density, settings_set_reduce_motion, settings_set_theme,
