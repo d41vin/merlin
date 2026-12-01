@@ -39,8 +39,8 @@ If `BUILD-STATUS.md` `Now` names an in-progress milestone, "current slice" means
 ## 4. Artifact cleanup
 
 - Measure free space and the size of `src-tauri/target`, `dist`, `dist-harness`, `playwright-report`, `coverage`, and `test-results`.
-- Safe to remove: `dist/`, `dist-harness/`, `playwright-report/`, `coverage/`, old logs, and `src-tauri/target/debug/incremental`.
-- Remove `target/debug` or `target/test-harness` only if space is needed and a rebuild is acceptable. Prefer `cargo clean` for the specific profile or package.
+- Recursive delete commands are denied by repository policy. Use `cargo clean -n` to preview and `cargo clean --profile <profile>` or `cargo clean -p <package>` to remove Rust artifacts when space is needed and a rebuild is acceptable.
+- `dist/`, `dist-harness/`, `playwright-report/`, and `coverage/` are small. Delete them only with an allowed command; otherwise report their size and leave them in place.
 - Preserve source, fixtures, SQLite databases, user data, `test-results/**/evidence.json`, `.tools` Cargo registry/cache, and acceptance evidence.
 - Never use `git clean`, `git reset`, or delete untracked source.
 - Report what was deleted and how much space was freed.

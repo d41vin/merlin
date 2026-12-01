@@ -10,7 +10,7 @@ Last updated: 2026-12-01
 - The workflow supports `MERLIN_STATUS: SPLIT_REQUIRED`: a milestone that provably cannot fit one
   bounded worker returns a proposed two-part split, and the supervisor runs one plan-amendment worker
   before dispatching the first sub-slice. Scope and verification gates are never reduced to fit.
-- HEAD is this workflow commit on `origin/main`; the tree is clean and no commits are ahead.
+- HEAD is the latest workflow commit on `origin/main`; the tree is clean and no commits are ahead.
 
 ## Next
 
@@ -26,13 +26,12 @@ Phase 4 implementation — start in a fresh session from docs/PHASE-4-PLAN.md
 
 ## Last verified
 
-- 2026-12-01 — Phase 4 planning-only gate (`d31a43f`): documentation only; no application code changed.
+- 2026-12-01 — artifact-hygiene guidance and oversized-milestone split: documentation and agent
+  instructions only; no application code, Rust source, dependency, or migration changed.
 - `powershell -NoProfile -File scripts/native.ps1 pnpm format:check` exit 0: Prettier and `cargo fmt --check` clean.
 - `git diff --check` exit 0.
-- 2026-12-01 — workflow slice for oversized milestones: documentation and agent instructions only; no
-  application code, Rust source, dependency, or migration changed.
-- `powershell -NoProfile -File scripts/native.ps1 pnpm format:check` exit 0: Prettier and `cargo fmt --check` clean.
-- `git diff --check` exit 0; `git status --short` shows only the four intended documentation paths.
+- `powershell -NoProfile -File scripts/native.ps1 cargo clean --dry-run --manifest-path src-tauri/Cargo.toml` reports 14347 files, 14.3 GiB, and deletes nothing: `cargo clean` is not denied by the repository policy.
+- Phase 4 planning gate (`d31a43f`) and the earlier workflow commits are documentation-only; their evidence is in git history.
 - Phase 3 P3-M8 remains the last full application verification: 295 frontend, 221 Rust, 224 harness, 8 Chromium,
   and 3 WebView2 tests plus theme, isolation, and boundary gates (D-090, commit `c3e3940`).
 - End-of-run wrap on 2026-12-01 reran `format:check` and `git diff --check` (both exit 0) for the documentation-only change.

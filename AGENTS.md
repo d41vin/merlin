@@ -304,6 +304,10 @@ When the product owner says "wrap up", treat the current slice as the last one: 
 - Own routine development-artifact hygiene. Monitor repository-local build and test artifacts, particularly Rust `target/` directories.
 - Remove obsolete, reproducible build artifacts when they are no longer needed and doing so is safe.
 - Prefer Cargo's supported cleanup mechanisms, such as `cargo clean`, when appropriate.
+- Recursive delete shell commands (`Remove-Item -Recurse`, `rm -rf`, `rd /s`, `del /s`) are denied by
+  repository policy in `.opencode/opencode.jsonc`. Use `cargo clean -n` to preview and `cargo clean`
+  with a profile or package selector for Rust artifacts. Do not work around the policy; report what
+  it prevents and continue.
 - Before deleting artifacts, ensure no build or test process is using them.
 - Never delete source files, test fixtures, test evidence, user data, SQLite databases, or other non-reproducible project data as part of routine cleanup.
 - Do not delete useful verification evidence or caches merely to reduce directory size.
