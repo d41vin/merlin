@@ -7,24 +7,32 @@ import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import {
   ACCOUNT_STATUS_LABELS,
+  AGGREGATE_EXCLUSION_LABELS,
   AGGREGATION_BASES,
   AGGREGATION_BASIS_LABELS,
   ALLOWANCE_SCOPES,
   ALLOWANCE_SCOPE_LABELS,
   ALLOWANCE_STATUS_LABELS,
+  BALANCE_SOURCE_LABELS,
   RESET_TYPES,
   RESET_TYPE_LABELS,
+  USAGE_SOURCE_LABELS,
   WRITABLE_ALLOWANCE_BASE_STATUSES,
   type AggregationBasis,
+  type AllowanceAggregate,
   type AllowanceCreateInput,
   type AllowanceScope,
   type AllowanceSummary,
   type AllowanceUpdateInput,
+  type AllowanceVerifyInput,
   type ResetType,
   type ResourceAccountSummary,
+  type UsageRecordCreateInput,
+  type UsageRecordSummary,
 } from "@/resources/model"
 
 const AMOUNT_PATTERN = /^\d+(\.\d{1,6})?$/
+const ISO_TIMESTAMP_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?(\.\d+)?(Z|[+-]\d{2}:\d{2})$/i
 
 function amountOrNull(value: string): string | null {
   const trimmed = value.trim()
@@ -82,11 +90,15 @@ interface AllowancesSectionProps {
   accounts: ResourceAccountSummary[]
   sharedAllowances: AllowanceSummary[]
   accountAllowances: AllowanceSummary[]
+  usageRecords: UsageRecordSummary[]
+  aggregates: AllowanceAggregate[]
   busy: boolean
   editable: boolean
   onCreate: (input: AllowanceCreateInput) => Promise<void>
   onUpdate: (allowanceId: string, input: AllowanceUpdateInput) => Promise<void>
   onStatus: (allowanceId: string, status: AllowanceCreateInput["status"]) => Promise<void>
+  onRecordUsage: (allowanceId: string, input: UsageRecordCreateInput) => Promise<void>
+  onVerify: (allowanceId: string, input: AllowanceVerifyInput) => Promise<void>
 }
 
 export function AllowancesSection({
@@ -94,15 +106,21 @@ export function AllowancesSection({
   accounts,
   sharedAllowances,
   accountAllowances,
+  usageRecords,
+  aggregates,
   busy,
   editable,
   onCreate,
   onUpdate,
   onStatus,
+  onRecordUsage,
+  onVerify,
 }: AllowancesSectionProps) {
   const [editor, setEditor] = useState<
     { mode: "create" } | { mode: "edit"; allowance: AllowanceSummary } | null
   >(null)
+  const [usageEditor, setUsageEditor] = useState<AllowanceSummary | null>(null)
+  const [verifyEditor, setVerifyEditor] = useState<AllowanceSummary | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
   const disabled = busy || pending
@@ -116,6 +134,10 @@ export function AllowancesSection({
     return sharedAllowances.filter(
       (shared) => !specific.some((allowance) => allowance.overridesAllowanceId === shared.id),
     )
+  }
+
+  function usageFor(allowanceId: string) {
+    return usageRecords.filter((record) => record.allowanceId === allowanceId)
   }
 
   async function submitCreate(input: AllowanceCreateInput) {
@@ -156,6 +178,32 @@ export function AllowancesSection({
     }
   }
 
+  async function submitUsage(allowanceId: string, input: UsageRecordCreateInput) {
+    setPending(true)
+    setError(null)
+    try {
+      await onRecordUsage(allowanceId, input)
+      setUsageEditor(null)
+    } catch {
+      throw new Error("usage failed")
+    } finally {
+      setPending(false)
+    }
+  }
+
+  async function submitVerification(allowanceId: string, input: AllowanceVerifyInput) {
+    setPending(true)
+    setError(null)
+    try {
+      await onVerify(allowanceId, input)
+      setVerifyEditor(null)
+    } catch {
+      throw new Error("verification failed")
+    } finally {
+      setPending(false)
+    }
+  }
+
   const hasAllowances = sharedAllowances.length > 0 || accountAllowances.length > 0
 
   return (
@@ -166,7 +214,7 @@ export function AllowancesSection({
       <p className="merlin-metadata">
         Expected is declarative capacity, not provider-verified. Expired is derived from the expiry
         timestamp. A passed reset shows the current cycle as Expected until it is explicitly
-        checked. No aggregate total is shown until usage aggregation is implemented.
+        checked. Manual usage is append-only and never verifies an allowance.
       </p>
 
       {!hasAllowances ? (
@@ -193,10 +241,13 @@ export function AllowancesSection({
                     <AllowanceCard
                       allowance={allowance}
                       accountLabel={null}
+                      usage={usageFor(allowance.id)}
                       editable={editable}
                       busy={disabled}
                       onEdit={() => setEditor({ mode: "edit", allowance })}
                       onStatus={(status) => void changeStatus(allowance.id, status)}
+                      onRecordUsage={() => setUsageEditor(allowance)}
+                      onVerify={() => setVerifyEditor(allowance)}
                     />
                   </li>
                 ))}
@@ -250,10 +301,13 @@ export function AllowancesSection({
                               <AllowanceCard
                                 allowance={allowance}
                                 accountLabel={account.label}
+                                usage={usageFor(allowance.id)}
                                 editable={editable}
                                 busy={disabled}
                                 onEdit={() => setEditor({ mode: "edit", allowance })}
                                 onStatus={(status) => void changeStatus(allowance.id, status)}
+                                onRecordUsage={() => setUsageEditor(allowance)}
+                                onVerify={() => setVerifyEditor(allowance)}
                               />
                             </li>
                           ))}
@@ -267,6 +321,8 @@ export function AllowancesSection({
           </section>
         </>
       )}
+
+      <AllowanceAggregationSection aggregates={aggregates} />
 
       {error ? (
         <p className="merlin-status" data-kind="error" role="alert">
@@ -316,6 +372,40 @@ export function AllowancesSection({
           />
         ) : null}
       </Dialog>
+      <Dialog
+        open={usageEditor !== null}
+        onOpenChange={(open) => {
+          if (!open) setUsageEditor(null)
+        }}
+        title={usageEditor ? `Record usage for ${usageEditor.name}` : "Record usage"}
+        description="Manual usage is append-only. It never verifies the allowance, never advances the last-verified timestamp, and any stated balance is shown as Expected with manual provenance."
+      >
+        {usageEditor ? (
+          <UsageEditor
+            key={`usage-${usageEditor.id}`}
+            allowance={usageEditor}
+            busy={disabled}
+            onSubmit={(input) => submitUsage(usageEditor.id, input)}
+          />
+        ) : null}
+      </Dialog>
+      <Dialog
+        open={verifyEditor !== null}
+        onOpenChange={(open) => {
+          if (!open) setVerifyEditor(null)
+        }}
+        title={verifyEditor ? `Verify allowance ${verifyEditor.name}` : "Verify allowance"}
+        description="Only this explicit action sets Verified and advances the last-verified timestamp. Record the values you checked in the provider's own interface; Merlin performs no provider check."
+      >
+        {verifyEditor ? (
+          <VerificationEditor
+            key={`verify-${verifyEditor.id}`}
+            allowance={verifyEditor}
+            busy={disabled}
+            onSubmit={(input) => submitVerification(verifyEditor.id, input)}
+          />
+        ) : null}
+      </Dialog>
     </section>
   )
 }
@@ -342,17 +432,23 @@ function toUpdateInput(input: AllowanceCreateInput): AllowanceUpdateInput {
 function AllowanceCard({
   allowance,
   accountLabel,
+  usage,
   editable,
   busy,
   onEdit,
   onStatus,
+  onRecordUsage,
+  onVerify,
 }: {
   allowance: AllowanceSummary
   accountLabel: string | null
+  usage: UsageRecordSummary[]
   editable: boolean
   busy: boolean
   onEdit: () => void
   onStatus: (status: AllowanceCreateInput["status"]) => void
+  onRecordUsage: () => void
+  onVerify: () => void
 }) {
   return (
     <article className="merlin-allowance-card" aria-label={`Allowance ${allowance.name}`}>
@@ -363,6 +459,13 @@ function AllowanceCard({
         </span>
         <span className="merlin-resource-badge" data-kind="allowance" data-value={allowance.status}>
           {ALLOWANCE_STATUS_LABELS[allowance.status]}
+        </span>
+        <span
+          className="merlin-resource-badge"
+          data-kind="balance"
+          data-value={allowance.balanceSource}
+        >
+          {BALANCE_SOURCE_LABELS[allowance.balanceSource]}
         </span>
         {allowance.expiring ? (
           <span className="merlin-resource-badge" data-kind="allowance" data-value="expiring">
@@ -403,6 +506,12 @@ function AllowanceCard({
           <dt>Last verified</dt>
           <dd>{allowance.lastVerifiedAt ?? "No verification recorded"}</dd>
         </div>
+        {allowance.verificationSource === "user" ? (
+          <div>
+            <dt>Verification source</dt>
+            <dd>Explicit user action</dd>
+          </div>
+        ) : null}
         {allowance.overridesAllowanceName ? (
           <div>
             <dt>Override</dt>
@@ -439,16 +548,53 @@ function AllowanceCard({
       </dl>
       {allowance.notes ? <p className="merlin-reading">{allowance.notes}</p> : null}
       <p className="merlin-metadata">
-        {allowance.status === "expected"
-          ? "Expected capacity is declarative, not provider-verified."
-          : allowance.status === "expired"
-            ? "Expired is derived from the expiry timestamp and takes precedence over the recorded status."
-            : allowance.status === "stale"
-              ? "Stale capacity is not treated as a definitive available balance."
-              : allowance.status === "unknown"
-                ? "Unknown capacity is never shown as zero."
-                : "Verified capacity is shown only when an explicit verification exists."}
+        {allowance.balanceSource === "manual"
+          ? "This balance was stated by you and is Expected, not provider-verified."
+          : allowance.balanceSource === "declared"
+            ? "Expected capacity is declarative, not provider-verified."
+            : allowance.status === "expired"
+              ? "Expired is derived from the expiry timestamp and takes precedence over the recorded status."
+              : allowance.status === "stale"
+                ? "Stale capacity is not treated as a definitive available balance."
+                : allowance.status === "unknown"
+                  ? "Unknown capacity is never shown as zero."
+                  : allowance.status === "verified"
+                    ? "Verified capacity comes only from an explicit verification action."
+                    : "Expected capacity is not provider-verified."}
       </p>
+      <div className="merlin-usage-history">
+        <h5 className="merlin-usage-history-title">Usage history</h5>
+        {usage.length === 0 ? (
+          <p className="merlin-metadata">No usage recorded.</p>
+        ) : (
+          <ol className="merlin-usage-list" aria-label={`Usage history for ${allowance.name}`}>
+            {usage.map((record) => (
+              <li key={record.id} className="merlin-usage-record">
+                <time dateTime={record.recordedAt}>{record.recordedAt}</time>
+                <span
+                  className="merlin-resource-badge"
+                  data-kind="usage"
+                  data-value={record.source}
+                >
+                  {USAGE_SOURCE_LABELS[record.source]}
+                </span>
+                <span className="merlin-usage-amount">
+                  {record.amount} {record.unit}
+                </span>
+                {record.statedRemainingAmount ? (
+                  <span className="merlin-usage-balance">
+                    Stated remaining: {record.statedRemainingAmount} {record.unit}
+                  </span>
+                ) : null}
+                {record.notes ? <span className="merlin-usage-notes">{record.notes}</span> : null}
+              </li>
+            ))}
+          </ol>
+        )}
+        <p className="merlin-metadata">
+          Manual records are append-only and never become a provider verification.
+        </p>
+      </div>
       {editable ? (
         <div className="merlin-allowance-controls">
           <Label htmlFor={`allowance-status-${allowance.id}`} className="merlin-visually-hidden">
@@ -470,9 +616,344 @@ function AllowanceCard({
           <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={onEdit}>
             Edit allowance {allowance.name}
           </Button>
+          <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={onRecordUsage}>
+            Record usage for {allowance.name}
+          </Button>
+          <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={onVerify}>
+            Verify allowance {allowance.name}
+          </Button>
         </div>
       ) : null}
     </article>
+  )
+}
+
+function AllowanceAggregationSection({ aggregates }: { aggregates: AllowanceAggregate[] }) {
+  if (aggregates.length === 0) return null
+  return (
+    <section className="merlin-allowance-group" aria-labelledby="allowance-aggregates-title">
+      <h4 className="merlin-allowance-group-title" id="allowance-aggregates-title">
+        Allowance totals
+      </h4>
+      <p className="merlin-metadata">
+        Totals are display calculations only and never replace a source allowance. A provider
+        confirmed basis is recorded from your reading of the provider terms; Merlin performs no
+        provider check. A manually declared basis is visibly manual.
+      </p>
+      <ul className="merlin-aggregate-list" aria-label="Allowance aggregates">
+        {aggregates.map((aggregate) => (
+          <li key={aggregate.group}>
+            <article
+              className="merlin-aggregate"
+              aria-label={`Allowance aggregate ${aggregate.group}`}
+            >
+              <header className="merlin-aggregate-header">
+                <span className="merlin-allowance-name">{aggregate.group}</span>
+                <span className="merlin-resource-badge" data-kind="aggregate-unit">
+                  {aggregate.unit}
+                </span>
+                <span className="merlin-resource-badge" data-kind="aggregate-scope">
+                  {aggregate.scope === "resource_shared"
+                    ? "Shared at resource level"
+                    : aggregate.accountLabel
+                      ? `Account: ${aggregate.accountLabel}`
+                      : "Account-specific"}
+                </span>
+                <span className="merlin-resource-badge" data-kind="aggregate-basis">
+                  {AGGREGATION_BASIS_LABELS[aggregate.basis]}
+                </span>
+              </header>
+              {aggregate.complete ? (
+                <p className="merlin-aggregate-total">
+                  Total remaining: {aggregate.totalRemaining} {aggregate.unit}
+                </p>
+              ) : (
+                <p className="merlin-status" data-kind="warning" role="status">
+                  No definitive total. Excluded members are listed below.
+                </p>
+              )}
+              <p className="merlin-metadata">Included source allowances:</p>
+              <ul aria-label={`Included allowances for ${aggregate.group}`}>
+                {aggregate.included.map((member) => (
+                  <li key={member.allowanceId}>
+                    {member.name}: {member.remainingAmount ?? "Unknown"} {aggregate.unit}
+                  </li>
+                ))}
+              </ul>
+              {aggregate.excluded.length > 0 ? (
+                <>
+                  <p className="merlin-metadata">Excluded members:</p>
+                  <ul aria-label={`Excluded allowances for ${aggregate.group}`}>
+                    {aggregate.excluded.map((member) => (
+                      <li key={member.allowanceId}>
+                        {member.name}: {AGGREGATE_EXCLUSION_LABELS[member.reason]}
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              ) : null}
+            </article>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+interface UsageDraft {
+  amount: string
+  recordedAt: string
+  statedRemainingAmount: string
+  notes: string
+}
+
+function UsageEditor({
+  allowance,
+  busy,
+  onSubmit,
+}: {
+  allowance: AllowanceSummary
+  busy: boolean
+  onSubmit: (input: UsageRecordCreateInput) => Promise<void>
+}) {
+  const [draft, setDraft] = useState<UsageDraft>({
+    amount: "",
+    recordedAt: "",
+    statedRemainingAmount: "",
+    notes: "",
+  })
+  const [error, setError] = useState<string | null>(null)
+
+  function update<K extends keyof UsageDraft>(key: K, value: UsageDraft[K]) {
+    setDraft((current) => ({ ...current, [key]: value }))
+    setError(null)
+  }
+
+  async function submit() {
+    if (!AMOUNT_PATTERN.test(draft.amount.trim())) {
+      setError("Enter a non-negative usage amount with at most 6 decimal places.")
+      return
+    }
+    if (draft.recordedAt.trim() && !ISO_TIMESTAMP_PATTERN.test(draft.recordedAt.trim())) {
+      setError("Recorded time must be an ISO 8601 timestamp such as 2026-12-31T23:59:00Z.")
+      return
+    }
+    if (
+      draft.statedRemainingAmount.trim() &&
+      !AMOUNT_PATTERN.test(draft.statedRemainingAmount.trim())
+    ) {
+      setError("Stated remaining balance must be a non-negative decimal.")
+      return
+    }
+    setError(null)
+    try {
+      await onSubmit({
+        amount: draft.amount.trim(),
+        recordedAt: draft.recordedAt.trim() || null,
+        statedRemainingAmount: amountOrNull(draft.statedRemainingAmount),
+        notes: draft.notes,
+      })
+    } catch {
+      setError("Usage could not be recorded. Check the amount, time, and balance.")
+    }
+  }
+
+  const prefix = `usage-${allowance.id}`
+  return (
+    <form
+      className="merlin-usage-form"
+      aria-label={`Manual usage for ${allowance.name}`}
+      onSubmit={(event) => {
+        event.preventDefault()
+        void submit()
+      }}
+    >
+      <div>
+        <Label htmlFor={`${prefix}-amount`}>Usage amount</Label>
+        <Input
+          id={`${prefix}-amount`}
+          value={draft.amount}
+          onChange={(event) => update("amount", event.target.value)}
+          placeholder="0"
+          autoComplete="off"
+        />
+      </div>
+      <p className="merlin-metadata">Unit: {allowance.unit}. The allowance unit is preserved.</p>
+      <div>
+        <Label htmlFor={`${prefix}-recorded`}>Recorded time (optional)</Label>
+        <Input
+          id={`${prefix}-recorded`}
+          value={draft.recordedAt}
+          onChange={(event) => update("recordedAt", event.target.value)}
+          placeholder="2026-12-31T23:59:00Z"
+          autoComplete="off"
+        />
+        <p className="merlin-metadata">Leave blank to record the current time.</p>
+      </div>
+      <div>
+        <Label htmlFor={`${prefix}-remaining`}>Stated remaining balance (optional)</Label>
+        <Input
+          id={`${prefix}-remaining`}
+          value={draft.statedRemainingAmount}
+          onChange={(event) => update("statedRemainingAmount", event.target.value)}
+          placeholder="Blank = keep the current balance"
+          autoComplete="off"
+        />
+        <p className="merlin-metadata">
+          A stated balance is shown as Expected with manual provenance. It never verifies the
+          allowance or advances the last-verified timestamp.
+        </p>
+      </div>
+      <div>
+        <Label htmlFor={`${prefix}-notes`}>Usage notes</Label>
+        <Textarea
+          id={`${prefix}-notes`}
+          rows={2}
+          value={draft.notes}
+          onChange={(event) => update("notes", event.target.value)}
+        />
+      </div>
+      {error ? (
+        <p className="merlin-status" data-kind="error" role="alert">
+          {error}
+        </p>
+      ) : null}
+      <div>
+        <Button type="submit" size="sm" disabled={busy}>
+          Record manual usage
+        </Button>
+      </div>
+    </form>
+  )
+}
+
+interface VerificationDraft {
+  verifiedAt: string
+  initialAmount: string
+  consumedAmount: string
+  remainingAmount: string
+}
+
+function VerificationEditor({
+  allowance,
+  busy,
+  onSubmit,
+}: {
+  allowance: AllowanceSummary
+  busy: boolean
+  onSubmit: (input: AllowanceVerifyInput) => Promise<void>
+}) {
+  const [draft, setDraft] = useState<VerificationDraft>({
+    verifiedAt: new Date().toISOString(),
+    initialAmount: allowance.initialAmount ?? "",
+    consumedAmount: allowance.consumedAmount ?? "",
+    remainingAmount: allowance.remainingAmount ?? "",
+  })
+  const [error, setError] = useState<string | null>(null)
+
+  function update<K extends keyof VerificationDraft>(key: K, value: VerificationDraft[K]) {
+    setDraft((current) => ({ ...current, [key]: value }))
+    setError(null)
+  }
+
+  async function submit() {
+    if (!ISO_TIMESTAMP_PATTERN.test(draft.verifiedAt.trim())) {
+      setError("Enter an ISO 8601 verification timestamp.")
+      return
+    }
+    if (!AMOUNT_PATTERN.test(draft.remainingAmount.trim())) {
+      setError("Enter the known current remaining balance from the provider.")
+      return
+    }
+    for (const [label, value] of [
+      ["Initial amount", draft.initialAmount],
+      ["Consumed amount", draft.consumedAmount],
+    ] as const) {
+      if (value.trim() && !AMOUNT_PATTERN.test(value.trim())) {
+        setError(`${label} must be a non-negative decimal with at most 6 decimal places.`)
+        return
+      }
+    }
+    setError(null)
+    try {
+      await onSubmit({
+        verifiedAt: draft.verifiedAt.trim(),
+        initialAmount: amountOrNull(draft.initialAmount),
+        consumedAmount: amountOrNull(draft.consumedAmount),
+        remainingAmount: draft.remainingAmount.trim(),
+      })
+    } catch {
+      setError("Verification could not be recorded. Check the timestamp and amounts.")
+    }
+  }
+
+  const prefix = `verify-${allowance.id}`
+  return (
+    <form
+      className="merlin-verification-form"
+      aria-label={`Verification for ${allowance.name}`}
+      onSubmit={(event) => {
+        event.preventDefault()
+        void submit()
+      }}
+    >
+      <div>
+        <Label htmlFor={`${prefix}-time`}>Verification timestamp</Label>
+        <Input
+          id={`${prefix}-time`}
+          value={draft.verifiedAt}
+          onChange={(event) => update("verifiedAt", event.target.value)}
+          autoComplete="off"
+        />
+        <p className="merlin-metadata">
+          Record when you checked the values. This is the only way the last-verified timestamp
+          advances.
+        </p>
+      </div>
+      <div className="merlin-allowance-amount-grid">
+        <div>
+          <Label htmlFor={`${prefix}-initial`}>Initial amount</Label>
+          <Input
+            id={`${prefix}-initial`}
+            value={draft.initialAmount}
+            onChange={(event) => update("initialAmount", event.target.value)}
+            autoComplete="off"
+          />
+        </div>
+        <div>
+          <Label htmlFor={`${prefix}-consumed`}>Consumed amount</Label>
+          <Input
+            id={`${prefix}-consumed`}
+            value={draft.consumedAmount}
+            onChange={(event) => update("consumedAmount", event.target.value)}
+            autoComplete="off"
+          />
+        </div>
+        <div>
+          <Label htmlFor={`${prefix}-remaining`}>Remaining amount</Label>
+          <Input
+            id={`${prefix}-remaining`}
+            value={draft.remainingAmount}
+            onChange={(event) => update("remainingAmount", event.target.value)}
+            autoComplete="off"
+          />
+        </div>
+      </div>
+      <p className="merlin-metadata">
+        Unit: {allowance.unit}. No provider request is made, and the result is labeled as explicit
+        user verification.
+      </p>
+      {error ? (
+        <p className="merlin-status" data-kind="error" role="alert">
+          {error}
+        </p>
+      ) : null}
+      <div>
+        <Button type="submit" size="sm" disabled={busy}>
+          Record verification
+        </Button>
+      </div>
+    </form>
   )
 }
 
@@ -493,7 +974,6 @@ interface AllowanceDraft {
   aggregationBasis: AggregationBasis | ""
   notes: string
 }
-
 function initialDraft(initial: AllowanceSummary | null): AllowanceDraft {
   if (!initial) {
     return {

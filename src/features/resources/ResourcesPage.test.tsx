@@ -5,9 +5,11 @@ import { describe, expect, it, vi } from "vitest"
 import { ResourcesPage } from "@/features/resources/ResourcesPage"
 import {
   RESOURCE_BROWSER_UNAVAILABLE_DESCRIPTION,
+  type AllowanceAggregate,
   type AllowanceCreateInput,
   type AllowanceSummary,
   type AllowanceUpdateInput,
+  type AllowanceVerifyInput,
   type ResourceAccountCreateInput,
   type ResourceAccountSummary,
   type ResourceAccountUpdateInput,
@@ -18,6 +20,8 @@ import {
   type ResourceReferenceSummary,
   type ResourceSummary,
   type ResourceUpdateInput,
+  type UsageRecordCreateInput,
+  type UsageRecordSummary,
 } from "@/resources/model"
 import type { ResourceStore } from "@/resources/store"
 
@@ -75,6 +79,8 @@ function allowance(overrides: Partial<AllowanceSummary> = {}): AllowanceSummary 
     status: "expected",
     baseStatus: "expected",
     lastVerifiedAt: null,
+    verificationSource: null,
+    balanceSource: "declared",
     aggregationGroup: null,
     aggregationBasis: null,
     expiring: false,
@@ -100,6 +106,8 @@ function fakeResourceStore(initial: ResourceSummary[]) {
   const history = new Map<string, ResourceHistorySummary[]>()
   const accounts = new Map<string, ResourceAccountSummary[]>()
   const allowances = new Map<string, AllowanceSummary[]>()
+  const usage = new Map<string, UsageRecordSummary[]>()
+  const aggregates = new Map<string, AllowanceAggregate[]>()
   let sequence = 0
 
   for (const item of resources) {
@@ -153,6 +161,8 @@ function fakeResourceStore(initial: ResourceSummary[]) {
         accounts: [...(accounts.get(resourceId) ?? [])],
         sharedAllowances: resourceAllowances.filter((item) => item.scope === "resource_shared"),
         accountAllowances: resourceAllowances.filter((item) => item.scope === "account_specific"),
+        usageRecords: [...(usage.get(resourceId) ?? [])],
+        allowanceAggregates: [...(aggregates.get(resourceId) ?? [])],
         history: [...(history.get(resourceId) ?? [])],
       }
     }),
@@ -348,6 +358,74 @@ function fakeResourceStore(initial: ResourceSummary[]) {
         return { ...updated }
       },
     ),
+    createUsage: vi.fn(
+      async (
+        resourceId: string,
+        allowanceId: string,
+        input: UsageRecordCreateInput,
+      ): Promise<UsageRecordSummary> => {
+        const list = allowancesFor(resourceId)
+        const current = list.find((item) => item.id === allowanceId)
+        if (!current) throw new Error("missing allowance")
+        sequence += 1
+        const record: UsageRecordSummary = {
+          id: `usage-${sequence}`,
+          resourceId,
+          allowanceId,
+          amount: input.amount,
+          unit: current.unit,
+          statedRemainingAmount: input.statedRemainingAmount,
+          recordedAt: input.recordedAt ?? "2026-12-02T12:00:00Z",
+          source: "manual",
+          notes: input.notes,
+          createdAt: "2026-12-02T12:00:00Z",
+        }
+        usage.set(resourceId, [...(usage.get(resourceId) ?? []), record])
+        if (input.statedRemainingAmount !== null) {
+          const updated: AllowanceSummary = {
+            ...current,
+            remainingAmount: input.statedRemainingAmount,
+            status: "expected",
+            baseStatus: "expected",
+            balanceSource: "manual",
+          }
+          allowances.set(
+            resourceId,
+            list.map((item) => (item.id === allowanceId ? updated : item)),
+          )
+        }
+        appendHistory(resourceId, "usage_recorded", "Manual usage recorded")
+        return { ...record }
+      },
+    ),
+    verifyAllowance: vi.fn(
+      async (
+        resourceId: string,
+        allowanceId: string,
+        input: AllowanceVerifyInput,
+      ): Promise<AllowanceSummary> => {
+        const list = allowancesFor(resourceId)
+        const current = list.find((item) => item.id === allowanceId)
+        if (!current) throw new Error("missing allowance")
+        const updated: AllowanceSummary = {
+          ...current,
+          initialAmount: input.initialAmount ?? current.initialAmount,
+          consumedAmount: input.consumedAmount ?? current.consumedAmount,
+          remainingAmount: input.remainingAmount ?? current.remainingAmount,
+          status: "verified",
+          baseStatus: "verified",
+          lastVerifiedAt: input.verifiedAt ?? "2026-12-02T12:00:00Z",
+          verificationSource: "user",
+          balanceSource: "verified",
+        }
+        allowances.set(
+          resourceId,
+          list.map((item) => (item.id === allowanceId ? updated : item)),
+        )
+        appendHistory(resourceId, "allowance_verified", "Allowance verified")
+        return { ...updated }
+      },
+    ),
   }
 
   return {
@@ -358,6 +436,9 @@ function fakeResourceStore(initial: ResourceSummary[]) {
       accounts.set(resourceId, list),
     setAllowances: (resourceId: string, list: AllowanceSummary[]) =>
       allowances.set(resourceId, list),
+    setUsage: (resourceId: string, list: UsageRecordSummary[]) => usage.set(resourceId, list),
+    setAggregates: (resourceId: string, list: AllowanceAggregate[]) =>
+      aggregates.set(resourceId, list),
   }
 }
 
@@ -972,6 +1053,183 @@ describe("resources page", () => {
       "resource-copilot",
       expect.objectContaining({ remainingAmount: null, initialAmount: null }),
     )
+  })
+
+  it("records manual usage with visible manual provenance and no verification", async () => {
+    const user = userEvent.setup()
+    const { store, setAllowances } = fakeResourceStore([resource()])
+    setAllowances("resource-copilot", [allowance()])
+    render(<ResourcesPage store={store} />)
+    await screen.findByRole("list", { name: "Resources" })
+    await user.click(screen.getByRole("button", { name: "Open GitHub Copilot" }))
+    const detail = await screen.findByRole("article", {
+      name: "Resource detail: GitHub Copilot",
+    })
+
+    const openUsage = within(detail).getByRole("button", {
+      name: "Record usage for Monthly quota",
+    })
+    openUsage.focus()
+    expect(openUsage).toHaveFocus()
+    await user.click(openUsage)
+    const dialog = screen.getByRole("dialog", {
+      name: "Record usage for Monthly quota",
+    })
+    await user.type(within(dialog).getByLabelText("Usage amount"), "5")
+    await user.type(within(dialog).getByLabelText("Stated remaining balance (optional)"), "70")
+    await user.type(within(dialog).getByLabelText("Usage notes"), "Prompt tokens")
+    await user.click(within(dialog).getByRole("button", { name: "Record manual usage" }))
+
+    expect(
+      await screen.findByText(
+        "Manual usage recorded. The allowance is still not provider-verified.",
+      ),
+    ).toBeInTheDocument()
+    expect(store.createUsage).toHaveBeenCalledWith(
+      "resource-copilot",
+      "allowance-shared",
+      expect.objectContaining({
+        amount: "5",
+        statedRemainingAmount: "70",
+        notes: "Prompt tokens",
+      }),
+    )
+    expect(store.verifyAllowance).not.toHaveBeenCalled()
+    const usageList = within(detail).getByRole("list", {
+      name: "Usage history for Monthly quota",
+    })
+    expect(within(usageList).getByText("Manual")).toBeInTheDocument()
+    expect(within(usageList).getByText("5 requests")).toBeInTheDocument()
+    expect(within(usageList).getByText("Stated remaining: 70 requests")).toBeInTheDocument()
+    expect(within(detail).getByText("70 requests")).toBeInTheDocument()
+    expect(within(detail).getByText("Manual balance")).toBeInTheDocument()
+    expect(within(detail).getAllByText("No verification recorded").length).toBeGreaterThan(0)
+  })
+
+  it("records verification only through the explicit action and shows its timestamp", async () => {
+    const user = userEvent.setup()
+    const { store, setAllowances } = fakeResourceStore([resource()])
+    setAllowances("resource-copilot", [allowance()])
+    render(<ResourcesPage store={store} />)
+    await screen.findByRole("list", { name: "Resources" })
+    await user.click(screen.getByRole("button", { name: "Open GitHub Copilot" }))
+    const detail = await screen.findByRole("article", {
+      name: "Resource detail: GitHub Copilot",
+    })
+
+    const verifyButton = within(detail).getByRole("button", {
+      name: "Verify allowance Monthly quota",
+    })
+    verifyButton.focus()
+    expect(verifyButton).toHaveFocus()
+    await user.click(verifyButton)
+    const dialog = screen.getByRole("dialog", {
+      name: "Verify allowance Monthly quota",
+    })
+    const timestamp = within(dialog).getByLabelText("Verification timestamp")
+    await user.clear(timestamp)
+    await user.type(timestamp, "2026-12-02T09:30:00Z")
+    const remaining = within(dialog).getByLabelText("Remaining amount")
+    await user.clear(remaining)
+    await user.type(remaining, "65")
+    await user.click(within(dialog).getByRole("button", { name: "Record verification" }))
+
+    expect(
+      await screen.findByText("Verification recorded from your explicit action."),
+    ).toBeInTheDocument()
+    expect(store.verifyAllowance).toHaveBeenCalledWith(
+      "resource-copilot",
+      "allowance-shared",
+      expect.objectContaining({
+        verifiedAt: "2026-12-02T09:30:00Z",
+        remainingAmount: "65",
+      }),
+    )
+    expect(within(detail).getByText("2026-12-02T09:30:00Z")).toBeInTheDocument()
+    expect(within(detail).getByText("Explicit user action")).toBeInTheDocument()
+    expect(within(detail).getByText("Verified balance")).toBeInTheDocument()
+    expect(
+      within(detail).getByText(
+        "Verified capacity comes only from an explicit verification action.",
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it("shows aggregate unit, scope, basis, included sources, and excluded members instead of a total", async () => {
+    const user = userEvent.setup()
+    const { store, setAllowances, setAggregates } = fakeResourceStore([resource()])
+    setAllowances("resource-copilot", [allowance()])
+    setAggregates("resource-copilot", [
+      {
+        group: "clean pool",
+        unit: "credits",
+        scope: "resource_shared",
+        accountId: null,
+        accountLabel: null,
+        basis: "manually_declared",
+        complete: true,
+        totalRemaining: "20",
+        included: [
+          {
+            allowanceId: "allowance-shared",
+            name: "Monthly quota",
+            remainingAmount: "12.5",
+            status: "expected",
+          },
+          {
+            allowanceId: "allowance-extra",
+            name: "Bonus credits",
+            remainingAmount: "7.5",
+            status: "expected",
+          },
+        ],
+        excluded: [],
+      },
+      {
+        group: "mixed pool",
+        unit: "credits",
+        scope: "account_specific",
+        accountId: "account-primary",
+        accountLabel: "Primary account",
+        basis: "provider_confirmed",
+        complete: false,
+        totalRemaining: null,
+        included: [],
+        excluded: [
+          {
+            allowanceId: "allowance-unknown",
+            name: "Partner credits",
+            reason: "unknown",
+          },
+        ],
+      },
+    ])
+    render(<ResourcesPage store={store} />)
+    await screen.findByRole("list", { name: "Resources" })
+    await user.click(screen.getByRole("button", { name: "Open GitHub Copilot" }))
+    const detail = await screen.findByRole("article", {
+      name: "Resource detail: GitHub Copilot",
+    })
+
+    expect(within(detail).getByRole("heading", { name: "Allowance totals" })).toBeInTheDocument()
+    const clean = within(detail).getByRole("article", {
+      name: "Allowance aggregate clean pool",
+    })
+    expect(within(clean).getByText("Total remaining: 20 credits")).toBeInTheDocument()
+    expect(within(clean).getByText("Manually declared")).toBeInTheDocument()
+    expect(within(clean).getByText("Shared at resource level")).toBeInTheDocument()
+    expect(within(clean).getByText(/Monthly quota: 12.5 credits/)).toBeInTheDocument()
+
+    const mixed = within(detail).getByRole("article", {
+      name: "Allowance aggregate mixed pool",
+    })
+    expect(
+      within(mixed).getByText("No definitive total. Excluded members are listed below."),
+    ).toBeInTheDocument()
+    expect(within(mixed).queryByText(/Total remaining:/)).toBeNull()
+    expect(within(mixed).getByText("Provider confirmed")).toBeInTheDocument()
+    expect(within(mixed).getByText("Account: Primary account")).toBeInTheDocument()
+    expect(within(mixed).getByText("Partner credits: Unknown balance")).toBeInTheDocument()
   })
 
   it("filters the list by allowance status and expiring", async () => {

@@ -1222,6 +1222,33 @@
   color: var(--danger);
 }
 
+.merlin-resource-badge[data-kind="balance"][data-value="verified"] {
+  border-color: var(--success);
+  color: var(--success);
+}
+
+.merlin-resource-badge[data-kind="balance"][data-value="manual"],
+.merlin-resource-badge[data-kind="balance"][data-value="declared"],
+.merlin-resource-badge[data-kind="balance"][data-value="stale"],
+.merlin-resource-badge[data-kind="balance"][data-value="unknown"],
+.merlin-resource-badge[data-kind="usage"][data-value="manual"] {
+  border-color: var(--warning);
+  color: var(--warning);
+}
+
+.merlin-resource-badge[data-kind="balance"][data-value="expired"] {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.merlin-resource-badge[data-kind="usage"][data-value="imported"],
+.merlin-resource-badge[data-kind="aggregate-basis"],
+.merlin-resource-badge[data-kind="aggregate-scope"],
+.merlin-resource-badge[data-kind="aggregate-unit"] {
+  border-color: var(--border-hairline);
+  color: var(--text-secondary);
+}
+
 .merlin-account-list,
 .merlin-account-allowance-list,
 .merlin-allowance-list {
@@ -1342,6 +1369,96 @@
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
   gap: 8px;
+}
+
+.merlin-usage-form,
+.merlin-verification-form {
+  display: grid;
+  gap: 8px;
+}
+
+.merlin-usage-history {
+  margin-top: 6px;
+}
+
+.merlin-usage-history-title {
+  margin: 0 0 2px;
+  color: var(--text-primary);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.merlin-usage-list {
+  display: grid;
+  gap: 3px;
+  margin: 0;
+  padding-left: 18px;
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+
+.merlin-usage-record {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+}
+
+.merlin-usage-record time {
+  color: var(--text-tertiary);
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+
+.merlin-usage-amount,
+.merlin-usage-balance {
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+.merlin-usage-notes {
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.merlin-aggregate-list {
+  display: grid;
+  gap: 6px;
+  margin: var(--panel-padding) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.merlin-aggregate {
+  display: grid;
+  gap: 4px;
+  padding: 8px;
+  border: var(--border-width) solid var(--border-hairline);
+  border-radius: var(--radius-control);
+  background: var(--bg-surface-2);
+}
+
+.merlin-aggregate-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.merlin-aggregate-total {
+  margin: 0;
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.merlin-aggregate ul {
+  display: grid;
+  gap: 3px;
+  margin: 0 0 4px;
+  padding-left: 18px;
+  color: var(--text-secondary);
+  font-size: 11px;
 }
 
 .merlin-resource-accounts-preview .merlin-surface {

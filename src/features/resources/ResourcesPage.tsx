@@ -25,6 +25,7 @@ import {
   type AllowanceCreateInput,
   type AllowanceStatus,
   type AllowanceUpdateInput,
+  type AllowanceVerifyInput,
   type OwnershipStatus,
   type ResourceAccountCreateInput,
   type ResourceAccountUpdateInput,
@@ -35,6 +36,7 @@ import {
   type ResourceListQuery,
   type ResourceSummary,
   type ResourceUpdateInput,
+  type UsageRecordCreateInput,
 } from "@/resources/model"
 import { createResourceStore, type ResourceStore } from "@/resources/store"
 
@@ -51,6 +53,8 @@ interface AllowanceActions {
   onCreate: (input: AllowanceCreateInput) => Promise<void>
   onUpdate: (allowanceId: string, input: AllowanceUpdateInput) => Promise<void>
   onStatus: (allowanceId: string, status: AllowanceCreateInput["status"]) => Promise<void>
+  onRecordUsage: (allowanceId: string, input: UsageRecordCreateInput) => Promise<void>
+  onVerify: (allowanceId: string, input: AllowanceVerifyInput) => Promise<void>
 }
 
 const PAGE_DESCRIPTION =
@@ -484,6 +488,34 @@ function NativeResourcesPage({ store }: { store: ResourceStore }) {
     }
   }
 
+  async function handleRecordUsage(allowanceId: string, input: UsageRecordCreateInput) {
+    if (!detail) return
+    setBusy(true)
+    setStatusMessage(null)
+    setActionError(null)
+    try {
+      await store.createUsage(detail.resource.id, allowanceId, input)
+      await refreshSelectedResource()
+      setStatusMessage("Manual usage recorded. The allowance is still not provider-verified.")
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleVerifyAllowance(allowanceId: string, input: AllowanceVerifyInput) {
+    if (!detail) return
+    setBusy(true)
+    setStatusMessage(null)
+    setActionError(null)
+    try {
+      await store.verifyAllowance(detail.resource.id, allowanceId, input)
+      await refreshSelectedResource()
+      setStatusMessage("Verification recorded from your explicit action.")
+    } finally {
+      setBusy(false)
+    }
+  }
+
   function toggleExpanded(resourceId: string) {
     setExpanded((current) =>
       current.includes(resourceId)
@@ -546,6 +578,8 @@ function NativeResourcesPage({ store }: { store: ResourceStore }) {
               onCreate: handleCreateAllowance,
               onUpdate: handleUpdateAllowance,
               onStatus: handleAllowanceStatus,
+              onRecordUsage: handleRecordUsage,
+              onVerify: handleVerifyAllowance,
             }}
             onEditName={setEditName}
             onEditDescription={setEditDescription}
@@ -1280,11 +1314,15 @@ function ResourceDetailView({
         accounts={detail.accounts}
         sharedAllowances={detail.sharedAllowances}
         accountAllowances={detail.accountAllowances}
+        usageRecords={detail.usageRecords}
+        aggregates={detail.allowanceAggregates}
         busy={busy}
         editable={!archived}
         onCreate={allowanceActions.onCreate}
         onUpdate={allowanceActions.onUpdate}
         onStatus={allowanceActions.onStatus}
+        onRecordUsage={allowanceActions.onRecordUsage}
+        onVerify={allowanceActions.onVerify}
       />
 
       <section className="merlin-surface" aria-labelledby="resource-launch-title">

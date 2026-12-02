@@ -108,7 +108,7 @@ fn v14_database_upgrades_to_v15_and_reopens_idempotently() {
     {
         let database = AppDatabase::open_in_data_dir(directory.path())
             .expect("reopen applies migrations idempotently");
-        assert_eq!(migration_count(&database), 19, "history must not duplicate");
+        assert_eq!(migration_count(&database), 20, "history must not duplicate");
     }
 
     let connection = Connection::open(&database_path).expect("inspect upgraded database");

@@ -17,6 +17,7 @@ pub mod settings;
 pub mod sync;
 pub mod todos;
 pub mod trash;
+pub mod usage;
 
 pub use path::DATABASE_FILE_NAME;
 

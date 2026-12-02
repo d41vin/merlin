@@ -85,6 +85,8 @@ pub fn run() {
             commands::resources::resource_allowance_create,
             commands::resources::resource_allowance_update,
             commands::resources::resource_allowance_status,
+            commands::resources::resource_usage_record_create,
+            commands::resources::resource_allowance_verify,
             commands::activity::activity_list,
             commands::activity::activity_refresh,
             commands::docs::docs_manifest_get,

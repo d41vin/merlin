@@ -17,6 +17,9 @@ use crate::services::resources::{
     ResourceDetail, ResourceListFilters, ResourceReferenceSummary, ResourceService,
     ResourceSummary, ResourceUpdateInput,
 };
+use crate::services::usage::{
+    AllowanceVerifyInput, UsageRecordCreateInput, UsageRecordSummary, UsageService,
+};
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -234,6 +237,46 @@ impl ResourceAllowanceUpdateArgs {
     }
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResourceUsageRecordArgs {
+    amount: ContentFreeString,
+    recorded_at: Option<ContentFreeString>,
+    stated_remaining_amount: Option<ContentFreeString>,
+    notes: ContentFreeString,
+}
+
+impl ResourceUsageRecordArgs {
+    fn into_input(self) -> UsageRecordCreateInput {
+        UsageRecordCreateInput {
+            amount: self.amount.0,
+            recorded_at: self.recorded_at.map(|value| value.0),
+            stated_remaining_amount: self.stated_remaining_amount.map(|value| value.0),
+            notes: self.notes.0,
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResourceAllowanceVerifyArgs {
+    verified_at: Option<ContentFreeString>,
+    initial_amount: Option<ContentFreeString>,
+    consumed_amount: Option<ContentFreeString>,
+    remaining_amount: Option<ContentFreeString>,
+}
+
+impl ResourceAllowanceVerifyArgs {
+    fn into_input(self) -> AllowanceVerifyInput {
+        AllowanceVerifyInput {
+            verified_at: self.verified_at.map(|value| value.0),
+            initial_amount: self.initial_amount.map(|value| value.0),
+            consumed_amount: self.consumed_amount.map(|value| value.0),
+            remaining_amount: self.remaining_amount.map(|value| value.0),
+        }
+    }
+}
+
 pub fn list_resources(
     database: &AppDatabase,
     filters: &ResourceListFilters,
@@ -334,6 +377,24 @@ pub fn set_resource_allowance_status(
     status: &str,
 ) -> Result<AllowanceSummary, AppError> {
     AllowanceService::new(database).set_status(resource_id, allowance_id, status)
+}
+
+pub fn record_resource_usage(
+    database: &AppDatabase,
+    resource_id: &str,
+    allowance_id: &str,
+    input: &UsageRecordCreateInput,
+) -> Result<UsageRecordSummary, AppError> {
+    UsageService::new(database).record_usage(resource_id, allowance_id, input)
+}
+
+pub fn verify_resource_allowance(
+    database: &AppDatabase,
+    resource_id: &str,
+    allowance_id: &str,
+    input: &AllowanceVerifyInput,
+) -> Result<AllowanceSummary, AppError> {
+    UsageService::new(database).verify_allowance(resource_id, allowance_id, input)
 }
 
 fn invalid_filter(message: &str) -> AppError {
@@ -470,6 +531,36 @@ pub fn resource_allowance_status(
     database: State<'_, AppDatabase>,
 ) -> Result<AllowanceSummary, AppError> {
     set_resource_allowance_status(database.inner(), &resource_id.0, &allowance_id.0, &status.0)
+}
+
+#[tauri::command]
+pub fn resource_usage_record_create(
+    resource_id: ContentFreeString,
+    allowance_id: ContentFreeString,
+    input: ResourceUsageRecordArgs,
+    database: State<'_, AppDatabase>,
+) -> Result<UsageRecordSummary, AppError> {
+    record_resource_usage(
+        database.inner(),
+        &resource_id.0,
+        &allowance_id.0,
+        &input.into_input(),
+    )
+}
+
+#[tauri::command]
+pub fn resource_allowance_verify(
+    resource_id: ContentFreeString,
+    allowance_id: ContentFreeString,
+    input: ResourceAllowanceVerifyArgs,
+    database: State<'_, AppDatabase>,
+) -> Result<AllowanceSummary, AppError> {
+    verify_resource_allowance(
+        database.inner(),
+        &resource_id.0,
+        &allowance_id.0,
+        &input.into_input(),
+    )
 }
 
 #[cfg(test)]

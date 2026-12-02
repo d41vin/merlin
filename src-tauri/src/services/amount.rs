@@ -60,6 +60,10 @@ impl FixedAmount {
         let fraction = fraction.trim_end_matches('0');
         format!("{whole}.{fraction}")
     }
+
+    pub(crate) fn checked_add(self, other: Self) -> Option<Self> {
+        self.0.checked_add(other.0).map(Self)
+    }
 }
 
 pub(crate) fn normalize_amount(

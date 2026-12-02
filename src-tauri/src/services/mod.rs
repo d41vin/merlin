@@ -1,4 +1,5 @@
 pub mod activity;
+pub mod aggregation;
 pub mod allowances;
 pub mod amount;
 pub mod date;
@@ -25,3 +26,4 @@ pub mod resource_accounts;
 pub mod resources;
 pub mod settings;
 pub mod todos;
+pub mod usage;

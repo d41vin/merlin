@@ -4,6 +4,7 @@ import type {
   AllowanceCreateInput,
   AllowanceSummary,
   AllowanceUpdateInput,
+  AllowanceVerifyInput,
   ResourceAccountCreateInput,
   ResourceAccountSummary,
   ResourceAccountUpdateInput,
@@ -14,6 +15,8 @@ import type {
   ResourceReferenceSummary,
   ResourceSummary,
   ResourceUpdateInput,
+  UsageRecordCreateInput,
+  UsageRecordSummary,
 } from "@/resources/model"
 
 export interface ResourceStore {
@@ -49,6 +52,16 @@ export interface ResourceStore {
     resourceId: string,
     allowanceId: string,
     status: AllowanceCreateInput["status"],
+  ): Promise<AllowanceSummary>
+  createUsage(
+    resourceId: string,
+    allowanceId: string,
+    input: UsageRecordCreateInput,
+  ): Promise<UsageRecordSummary>
+  verifyAllowance(
+    resourceId: string,
+    allowanceId: string,
+    input: AllowanceVerifyInput,
   ): Promise<AllowanceSummary>
 }
 
@@ -90,6 +103,18 @@ export function createResourceStore(): ResourceStore {
           allowanceId,
           status,
         }),
+      createUsage: (resourceId, allowanceId, input) =>
+        invoke<UsageRecordSummary>("resource_usage_record_create", {
+          resourceId,
+          allowanceId,
+          input,
+        }),
+      verifyAllowance: (resourceId, allowanceId, input) =>
+        invoke<AllowanceSummary>("resource_allowance_verify", {
+          resourceId,
+          allowanceId,
+          input,
+        }),
     }
   }
 
@@ -110,5 +135,7 @@ export function createResourceStore(): ResourceStore {
     createAllowance: unavailable,
     updateAllowance: unavailable,
     setAllowanceStatus: unavailable,
+    createUsage: unavailable,
+    verifyAllowance: unavailable,
   }
 }

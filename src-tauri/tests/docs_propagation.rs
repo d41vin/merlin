@@ -143,7 +143,7 @@ fn v7_database_upgrades_with_sync_identity_and_conflict_tables() {
             row.get(0)
         })
         .expect("count migrations");
-    assert_eq!(migration_count, 19);
+    assert_eq!(migration_count, 20);
     let operation_kind: String = connection
         .query_row("SELECT operation_kind FROM sync_operations", [], |row| {
             row.get(0)

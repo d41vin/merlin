@@ -40,6 +40,8 @@ export type ResourceHistoryEventType =
   | "allowance_created"
   | "allowance_updated"
   | "allowance_status_changed"
+  | "usage_recorded"
+  | "allowance_verified"
 
 export const RESOURCE_HISTORY_EVENT_LABELS: Record<ResourceHistoryEventType, string> = {
   resource_created: "Created",
@@ -53,6 +55,8 @@ export const RESOURCE_HISTORY_EVENT_LABELS: Record<ResourceHistoryEventType, str
   allowance_created: "Allowance added",
   allowance_updated: "Allowance updated",
   allowance_status_changed: "Allowance status changed",
+  usage_recorded: "Manual usage recorded",
+  allowance_verified: "Allowance verified",
 }
 
 export const ACCOUNT_STATUSES = ["active", "idle", "unassigned", "archived"] as const
@@ -140,6 +144,89 @@ export const AGGREGATION_BASIS_LABELS: Record<AggregationBasis, string> = {
   manually_declared: "Manually declared",
 }
 
+export const USAGE_SOURCES = ["manual", "imported"] as const
+
+export type UsageSource = (typeof USAGE_SOURCES)[number]
+
+export const USAGE_SOURCE_LABELS: Record<UsageSource, string> = {
+  manual: "Manual",
+  imported: "Imported",
+}
+
+export const BALANCE_SOURCES = [
+  "verified",
+  "manual",
+  "declared",
+  "stale",
+  "unknown",
+  "expired",
+] as const
+
+export type BalanceSource = (typeof BALANCE_SOURCES)[number]
+
+export const BALANCE_SOURCE_LABELS: Record<BalanceSource, string> = {
+  verified: "Verified balance",
+  manual: "Manual balance",
+  declared: "Expected (declared)",
+  stale: "Stale balance",
+  unknown: "Unknown balance",
+  expired: "Expired balance",
+}
+
+export const AGGREGATE_EXCLUSION_LABELS = {
+  different_resource: "Different resource",
+  different_unit: "Different unit",
+  different_scope: "Different scope",
+  different_account: "Different account",
+  different_basis: "Different aggregation basis",
+  unknown: "Unknown balance",
+  stale: "Stale balance",
+  expired: "Expired balance",
+  missing_amount: "No remaining amount",
+  amount_overflow: "Amount cannot be represented",
+} as const
+
+export type AggregateExclusionReason = keyof typeof AGGREGATE_EXCLUSION_LABELS
+
+export interface UsageRecordSummary {
+  id: string
+  resourceId: string
+  allowanceId: string
+  amount: string
+  unit: string
+  statedRemainingAmount: string | null
+  recordedAt: string
+  source: UsageSource
+  notes: string
+  createdAt: string
+}
+
+export interface AllowanceAggregateMember {
+  allowanceId: string
+  name: string
+  remainingAmount: string | null
+  status: AllowanceStatus
+}
+
+export interface AllowanceAggregateExclusion {
+  allowanceId: string
+  name: string
+  reason: AggregateExclusionReason
+}
+
+export interface AllowanceAggregate {
+  group: string
+  unit: string
+  scope: AllowanceScope
+  accountId: string | null
+  accountLabel: string | null
+  basis: AggregationBasis
+  complete: boolean
+  totalRemaining: string | null
+  included: AllowanceAggregateMember[]
+  excluded: AllowanceAggregateExclusion[]
+}
+
 export interface ResourceAccountSummary {
   id: string
   resourceId: string
@@ -169,6 +256,8 @@ export interface AllowanceSummary {
   status: AllowanceStatus
   baseStatus: AllowanceStatus
   lastVerifiedAt: string | null
+  verificationSource: "user" | null
+  balanceSource: BalanceSource
   aggregationGroup: string | null
   aggregationBasis: AggregationBasis | null
   expiring: boolean
@@ -222,6 +311,8 @@ export interface ResourceDetail {
   accounts: ResourceAccountSummary[]
   sharedAllowances: AllowanceSummary[]
   accountAllowances: AllowanceSummary[]
+  usageRecords: UsageRecordSummary[]
+  allowanceAggregates: AllowanceAggregate[]
   history: ResourceHistorySummary[]
 }
 
@@ -305,6 +396,20 @@ export interface AllowanceCreateInput {
 }
 
 export type AllowanceUpdateInput = Omit<AllowanceCreateInput, "status">
+
+export interface UsageRecordCreateInput {
+  amount: string
+  recordedAt: string | null
+  statedRemainingAmount: string | null
+  notes: string
+}
+
+export interface AllowanceVerifyInput {
+  verifiedAt: string | null
+  initialAmount: string | null
+  consumedAmount: string | null
+  remainingAmount: string | null
+}
 
 export const RESOURCE_BROWSER_UNAVAILABLE_DESCRIPTION =
   "Resource records are only available in the Merlin desktop application. No browser storage is used."

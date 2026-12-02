@@ -8,6 +8,7 @@ use time::{Date, Duration, Month, OffsetDateTime, Time, UtcOffset, Weekday};
 use crate::db::allowances::{new_allowance_id, AllowanceRecord, AllowancesRepository};
 use crate::db::resource_accounts::ResourceAccountsRepository;
 use crate::db::resources::{NewHistoryEvent, ResourceRecord, ResourcesRepository};
+use crate::db::usage::UsageRecord;
 use crate::db::{utc_timestamp, AppDatabase};
 use crate::error::{AppError, AppErrorCode};
 use crate::services::amount::normalize_amount;
@@ -184,6 +185,36 @@ impl AggregationBasis {
     }
 }
 
+/// Provenance of the explicit verification timestamp. Phase 4 has no provider
+/// check, so the only possible value is an explicit user action.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VerificationSource {
+    User,
+}
+
+impl VerificationSource {
+    pub fn parse(value: &str) -> Option<Self> {
+        match value.trim() {
+            "user" => Some(Self::User),
+            _ => None,
+        }
+    }
+}
+
+/// Where the currently displayed remaining balance came from. Manual means a
+/// user-stated balance adjustment recorded with usage, never a provider check.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BalanceSource {
+    Verified,
+    Manual,
+    Declared,
+    Stale,
+    Unknown,
+    Expired,
+}
+
 /// Effective capacity of one allowance. Unknown, Stale, and Expired capacities
 /// are never treated as a known usable balance.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -216,6 +247,8 @@ pub struct AllowanceSummary {
     pub status: AllowanceStatus,
     pub base_status: AllowanceBaseStatus,
     pub last_verified_at: Option<String>,
+    pub verification_source: Option<VerificationSource>,
+    pub balance_source: BalanceSource,
     pub aggregation_group: Option<String>,
     pub aggregation_basis: Option<AggregationBasis>,
     pub expiring: bool,
@@ -316,6 +349,7 @@ pub struct AllowanceService<'a> {
     resources: ResourcesRepository<'a>,
     accounts: ResourceAccountsRepository<'a>,
     allowances: AllowancesRepository<'a>,
+    usage: crate::db::usage::UsageRepository<'a>,
 }
 
 impl<'a> AllowanceService<'a> {
@@ -324,6 +358,7 @@ impl<'a> AllowanceService<'a> {
             resources: ResourcesRepository::new(database),
             accounts: ResourceAccountsRepository::new(database),
             allowances: AllowancesRepository::new(database),
+            usage: crate::db::usage::UsageRepository::new(database),
         }
     }
 
@@ -354,6 +389,7 @@ impl<'a> AllowanceService<'a> {
             expires_at: validated.expires_at,
             allowance_status: base_status.as_str().to_owned(),
             last_verified_at: None,
+            verification_source: None,
             aggregation_group: validated.aggregation_group,
             aggregation_basis: validated
                 .aggregation_basis
@@ -382,6 +418,18 @@ impl<'a> AllowanceService<'a> {
         ensure_resource_mutable(&resource)?;
         let current = self.allowance(resource_id, allowance_id)?;
         let validated = self.validate_fields(resource_id, input)?;
+        let balance_changed = current.initial_amount != validated.initial_amount
+            || current.consumed_amount != validated.consumed_amount
+            || current.remaining_amount != validated.remaining_amount
+            || current.unit != validated.unit;
+        let status_downgraded =
+            balance_changed && current.allowance_status == AllowanceBaseStatus::Verified.as_str();
+        let allowance_status = if status_downgraded {
+            AllowanceBaseStatus::Expected
+        } else {
+            AllowanceBaseStatus::parse(&current.allowance_status)
+                .ok_or_else(invalid_stored_allowance)?
+        };
         let timestamp = utc_timestamp()?;
         let record = AllowanceRecord {
             id: current.id.clone(),
@@ -397,8 +445,9 @@ impl<'a> AllowanceService<'a> {
             reset_type: validated.reset_type.as_str().to_owned(),
             reset_at: validated.reset_at,
             expires_at: validated.expires_at,
-            allowance_status: current.allowance_status.clone(),
+            allowance_status: allowance_status.as_str().to_owned(),
             last_verified_at: current.last_verified_at.clone(),
+            verification_source: current.verification_source.clone(),
             aggregation_group: validated.aggregation_group,
             aggregation_basis: validated
                 .aggregation_basis
@@ -409,7 +458,11 @@ impl<'a> AllowanceService<'a> {
         };
         let event = NewHistoryEvent {
             event_type: EVENT_ALLOWANCE_UPDATED,
-            summary: "Allowance details updated",
+            summary: if status_downgraded {
+                "Allowance details updated; changed balance is now Expected"
+            } else {
+                "Allowance details updated"
+            },
             metadata_json: "{}",
             occurred_at: &timestamp,
         };
@@ -470,7 +523,17 @@ impl<'a> AllowanceService<'a> {
                 .map(|target| target.name),
             None => None,
         };
-        AllowanceSummary::from_record(record, override_name, now)
+        let usage = self
+            .usage
+            .list_for_allowance(&record.resource_id, &record.id)?;
+        let mut summaries = summarize_records(std::slice::from_ref(record), &usage, now)?;
+        let summary = summaries
+            .pop()
+            .ok_or_else(|| invalid_allowance("allowance could not be summarized"))?;
+        Ok(AllowanceSummary {
+            overrides_allowance_name: override_name,
+            ..summary
+        })
     }
 
     fn validate_fields(
@@ -599,12 +662,28 @@ impl<'a> AllowanceService<'a> {
 
 pub(crate) fn summarize_records(
     records: &[AllowanceRecord],
+    usage_records: &[UsageRecord],
     now: OffsetDateTime,
 ) -> Result<Vec<AllowanceSummary>, AppError> {
     let names: HashMap<&str, &str> = records
         .iter()
         .map(|record| (record.id.as_str(), record.name.as_str()))
         .collect();
+    let mut manual_adjustments: HashMap<&str, OffsetDateTime> = HashMap::new();
+    for usage in usage_records {
+        if usage.stated_remaining_amount.is_none() {
+            continue;
+        }
+        let recorded_at = parse_stored_timestamp(&usage.recorded_at)?;
+        manual_adjustments
+            .entry(usage.allowance_id.as_str())
+            .and_modify(|existing| {
+                if recorded_at > *existing {
+                    *existing = recorded_at;
+                }
+            })
+            .or_insert(recorded_at);
+    }
     records
         .iter()
         .map(|record| {
@@ -613,7 +692,17 @@ pub(crate) fn summarize_records(
                 .as_deref()
                 .and_then(|id| names.get(id).copied())
                 .map(str::to_owned);
-            AllowanceSummary::from_record(record, override_name, now)
+            let manual_balance =
+                manual_adjustments
+                    .get(record.id.as_str())
+                    .is_some_and(|adjusted_at| {
+                        record
+                            .last_verified_at
+                            .as_deref()
+                            .and_then(|value| OffsetDateTime::parse(value, &Rfc3339).ok())
+                            .is_none_or(|verified_at| *adjusted_at > verified_at)
+                    });
+            AllowanceSummary::from_record(record, override_name, manual_balance, now)
         })
         .collect()
 }
@@ -746,6 +835,7 @@ impl AllowanceSummary {
     pub(crate) fn from_record(
         record: &AllowanceRecord,
         overrides_allowance_name: Option<String>,
+        manual_balance: bool,
         now: OffsetDateTime,
     ) -> Result<Self, AppError> {
         let scope = AllowanceScope::parse(&record.scope).ok_or_else(invalid_stored_allowance)?;
@@ -774,6 +864,20 @@ impl AllowanceSummary {
             now,
         );
         let expiring = is_expiring(expires, now);
+        let aggregation_group = record.aggregation_group.clone();
+        let aggregation_basis = record
+            .aggregation_basis
+            .as_deref()
+            .map(|value| AggregationBasis::parse(value).ok_or_else(invalid_stored_allowance))
+            .transpose()?;
+        if aggregation_group.is_some() != aggregation_basis.is_some() {
+            return Err(invalid_stored_allowance());
+        }
+        let verification_source = record
+            .verification_source
+            .as_deref()
+            .map(|value| VerificationSource::parse(value).ok_or_else(invalid_stored_allowance))
+            .transpose()?;
         Ok(Self {
             id: record.id.clone(),
             resource_id: record.resource_id.clone(),
@@ -792,12 +896,10 @@ impl AllowanceSummary {
             status,
             base_status,
             last_verified_at: record.last_verified_at.clone(),
-            aggregation_group: record.aggregation_group.clone(),
-            aggregation_basis: record
-                .aggregation_basis
-                .as_deref()
-                .map(|value| AggregationBasis::parse(value).ok_or_else(invalid_stored_allowance))
-                .transpose()?,
+            verification_source,
+            balance_source: balance_source(status, manual_balance),
+            aggregation_group,
+            aggregation_basis,
             expiring,
             notes: record.notes.clone(),
             created_at: record.created_at.clone(),
@@ -891,6 +993,24 @@ pub fn allowance_capacity(
                 AllowanceCapacity::Unknown
             }
         }
+    }
+}
+
+/// A manual adjustment can only make a known balance Expected. It never upgrades
+/// a balance to Verified.
+pub fn balance_source(status: AllowanceStatus, manual_balance: bool) -> BalanceSource {
+    match status {
+        AllowanceStatus::Verified => BalanceSource::Verified,
+        AllowanceStatus::Expected => {
+            if manual_balance {
+                BalanceSource::Manual
+            } else {
+                BalanceSource::Declared
+            }
+        }
+        AllowanceStatus::Stale => BalanceSource::Stale,
+        AllowanceStatus::Unknown => BalanceSource::Unknown,
+        AllowanceStatus::Expired => BalanceSource::Expired,
     }
 }
 
@@ -1080,6 +1200,12 @@ fn parse_optional_timestamp(value: Option<&str>) -> Result<Option<OffsetDateTime
         .transpose()
 }
 
+fn parse_stored_timestamp(value: &str) -> Result<OffsetDateTime, AppError> {
+    OffsetDateTime::parse(value, &Rfc3339)
+        .map(|timestamp| timestamp.to_offset(UtcOffset::UTC))
+        .map_err(|_| invalid_stored_allowance())
+}
+
 fn parse_datetime_or_date(value: &str) -> Result<OffsetDateTime, AppError> {
     if let Ok(timestamp) = OffsetDateTime::parse(value, &Rfc3339) {
         return Ok(timestamp.to_offset(UtcOffset::UTC));
@@ -1193,10 +1319,11 @@ mod tests {
     use time::{Date, Month, Time};
 
     use super::{
-        allowance_capacity, derive_allowance_status, effective_allowance_for_shared, is_expiring,
-        normalize_reset_schedule, parse_datetime_or_date, reset_occurred_since,
-        AllowanceBaseStatus, AllowanceCapacity, AllowanceScope, AllowanceStatus, AllowanceSummary,
-        AllowanceTiming, ResetType,
+        allowance_capacity, balance_source, derive_allowance_status,
+        effective_allowance_for_shared, is_expiring, normalize_reset_schedule,
+        parse_datetime_or_date, reset_occurred_since, AllowanceBaseStatus, AllowanceCapacity,
+        AllowanceScope, AllowanceStatus, AllowanceSummary, AllowanceTiming, BalanceSource,
+        ResetType,
     };
 
     #[test]
@@ -1360,6 +1487,8 @@ mod tests {
             status: AllowanceStatus::Expected,
             base_status: AllowanceBaseStatus::Expected,
             last_verified_at: None,
+            verification_source: None,
+            balance_source: BalanceSource::Declared,
             aggregation_group: None,
             aggregation_basis: None,
             expiring: false,
@@ -1368,6 +1497,7 @@ mod tests {
             updated_at: "2026-12-01T00:00:00Z".to_owned(),
         };
         assert_eq!(unknown.capacity(), AllowanceCapacity::Unknown);
+        assert_eq!(unknown.balance_source, BalanceSource::Declared);
 
         let zero = AllowanceSummary {
             remaining_amount: Some("0".to_owned()),
@@ -1456,6 +1586,8 @@ mod tests {
             status: AllowanceStatus::Expected,
             base_status: AllowanceBaseStatus::Expected,
             last_verified_at: None,
+            verification_source: None,
+            balance_source: BalanceSource::Declared,
             aggregation_group: None,
             aggregation_basis: None,
             expiring: false,
@@ -1494,6 +1626,38 @@ mod tests {
         assert_eq!(
             allowance_capacity(AllowanceStatus::Expected, true),
             AllowanceCapacity::Expected
+        );
+    }
+
+    #[test]
+    fn balance_provenance_never_upgrades_a_manual_value_to_verified() {
+        assert_eq!(
+            balance_source(AllowanceStatus::Verified, true),
+            BalanceSource::Verified
+        );
+        assert_eq!(
+            balance_source(AllowanceStatus::Verified, false),
+            BalanceSource::Verified
+        );
+        assert_eq!(
+            balance_source(AllowanceStatus::Expected, true),
+            BalanceSource::Manual
+        );
+        assert_eq!(
+            balance_source(AllowanceStatus::Expected, false),
+            BalanceSource::Declared
+        );
+        assert_eq!(
+            balance_source(AllowanceStatus::Stale, false),
+            BalanceSource::Stale
+        );
+        assert_eq!(
+            balance_source(AllowanceStatus::Unknown, false),
+            BalanceSource::Unknown
+        );
+        assert_eq!(
+            balance_source(AllowanceStatus::Expired, true),
+            BalanceSource::Expired
         );
     }
 }

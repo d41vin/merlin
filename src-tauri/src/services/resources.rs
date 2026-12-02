@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use serde::Serialize;
 use time::OffsetDateTime;
 use uuid::Uuid;
@@ -8,8 +10,10 @@ use crate::db::resources::{
     NewHistoryEvent, ResourceHistoryEventRecord, ResourceRecord, ResourceReferenceRecord,
     ResourcesRepository,
 };
+use crate::db::usage::UsageRepository;
 use crate::db::{utc_timestamp, AppDatabase};
 use crate::error::{AppError, AppErrorCode};
+use crate::services::aggregation::{build_aggregates, AllowanceAggregate};
 use crate::services::allowances::{
     summarize_records, AllowanceCapacity, AllowanceScope, AllowanceStatusFilter, AllowanceSummary,
     ResourceAllowanceListSummary,
@@ -19,6 +23,7 @@ use crate::services::readiness::{
     combined_capacity, AccessRouteState, AccountReadiness, ReadinessInput,
 };
 use crate::services::resource_accounts::{AccountStatus, ResourceAccountSummary};
+use crate::services::usage::UsageRecordSummary;
 
 pub use crate::services::readiness::derive_readiness;
 
@@ -120,6 +125,8 @@ pub enum ResourceHistoryEventType {
     AllowanceCreated,
     AllowanceUpdated,
     AllowanceStatusChanged,
+    UsageRecorded,
+    AllowanceVerified,
 }
 
 impl ResourceHistoryEventType {
@@ -136,6 +143,8 @@ impl ResourceHistoryEventType {
             "allowance_created" => Some(Self::AllowanceCreated),
             "allowance_updated" => Some(Self::AllowanceUpdated),
             "allowance_status_changed" => Some(Self::AllowanceStatusChanged),
+            "usage_recorded" => Some(Self::UsageRecorded),
+            "allowance_verified" => Some(Self::AllowanceVerified),
             _ => None,
         }
     }
@@ -153,6 +162,8 @@ impl ResourceHistoryEventType {
             Self::AllowanceCreated => "allowance_created",
             Self::AllowanceUpdated => "allowance_updated",
             Self::AllowanceStatusChanged => "allowance_status_changed",
+            Self::UsageRecorded => "usage_recorded",
+            Self::AllowanceVerified => "allowance_verified",
         }
     }
 }
@@ -203,6 +214,8 @@ pub struct ResourceDetail {
     pub accounts: Vec<ResourceAccountSummary>,
     pub shared_allowances: Vec<AllowanceSummary>,
     pub account_allowances: Vec<AllowanceSummary>,
+    pub usage_records: Vec<UsageRecordSummary>,
+    pub allowance_aggregates: Vec<AllowanceAggregate>,
     pub history: Vec<ResourceHistorySummary>,
 }
 
@@ -252,6 +265,7 @@ pub struct ResourceService<'a> {
     resources: ResourcesRepository<'a>,
     accounts: ResourceAccountsRepository<'a>,
     allowances: AllowancesRepository<'a>,
+    usage: UsageRepository<'a>,
 }
 
 impl<'a> ResourceService<'a> {
@@ -260,6 +274,7 @@ impl<'a> ResourceService<'a> {
             resources: ResourcesRepository::new(database),
             accounts: ResourceAccountsRepository::new(database),
             allowances: AllowancesRepository::new(database),
+            usage: UsageRepository::new(database),
         }
     }
 
@@ -267,7 +282,12 @@ impl<'a> ResourceService<'a> {
         let records = self.resources.list()?;
         let account_records = self.accounts.list_all()?;
         let allowance_records = self.allowances.list_all()?;
-        let allowances = summarize_records(&allowance_records, OffsetDateTime::now_utc())?;
+        let usage_records = self.usage.list_all()?;
+        let allowances = summarize_records(
+            &allowance_records,
+            &usage_records,
+            OffsetDateTime::now_utc(),
+        )?;
         let mut summaries = Vec::with_capacity(records.len());
         for record in &records {
             let resource_allowances: Vec<AllowanceSummary> = allowances
@@ -307,7 +327,12 @@ impl<'a> ResourceService<'a> {
             .map(ResourceAccountSummary::from_record)
             .collect::<Result<Vec<_>, _>>()?;
         let allowance_records = self.allowances.list_for_resource(&resource.id)?;
-        let allowances = summarize_records(&allowance_records, OffsetDateTime::now_utc())?;
+        let usage_records = self.usage.list_for_resource(&resource.id)?;
+        let allowances = summarize_records(
+            &allowance_records,
+            &usage_records,
+            OffsetDateTime::now_utc(),
+        )?;
         let allowance_summary = ResourceAllowanceListSummary::from_summaries(&allowances);
         let readiness = readiness_for(&resource, &allowances, &account_records)?;
         let shared_allowances = allowances
@@ -320,6 +345,15 @@ impl<'a> ResourceService<'a> {
             .filter(|allowance| allowance.scope == AllowanceScope::AccountSpecific)
             .cloned()
             .collect();
+        let account_labels: HashMap<String, String> = accounts
+            .iter()
+            .map(|account| (account.id.clone(), account.label.clone()))
+            .collect();
+        let allowance_aggregates = build_aggregates(&resource.id, &allowances, &account_labels);
+        let usage_records = usage_records
+            .iter()
+            .map(UsageRecordSummary::from_record)
+            .collect::<Result<Vec<_>, _>>()?;
         let history = self
             .resources
             .list_history(&resource.id)?
@@ -332,6 +366,8 @@ impl<'a> ResourceService<'a> {
             accounts,
             shared_allowances,
             account_allowances,
+            usage_records,
+            allowance_aggregates,
             history,
         })
     }
@@ -522,7 +558,8 @@ impl<'a> ResourceService<'a> {
     fn summary_for_resource(&self, resource: &ResourceRecord) -> Result<ResourceSummary, AppError> {
         let account_records = self.accounts.list_for_resource(&resource.id)?;
         let records = self.allowances.list_for_resource(&resource.id)?;
-        let allowances = summarize_records(&records, OffsetDateTime::now_utc())?;
+        let usage = self.usage.list_for_resource(&resource.id)?;
+        let allowances = summarize_records(&records, &usage, OffsetDateTime::now_utc())?;
         let readiness = readiness_for(resource, &allowances, &account_records)?;
         ResourceSummary::from_record(
             resource,
