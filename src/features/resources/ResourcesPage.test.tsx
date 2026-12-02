@@ -5,6 +5,13 @@ import { describe, expect, it, vi } from "vitest"
 import { ResourcesPage } from "@/features/resources/ResourcesPage"
 import {
   RESOURCE_BROWSER_UNAVAILABLE_DESCRIPTION,
+  type AllowanceCreateInput,
+  type AllowanceSummary,
+  type AllowanceUpdateInput,
+  type ResourceAccountCreateInput,
+  type ResourceAccountSummary,
+  type ResourceAccountUpdateInput,
+  type ResourceAllowanceListSummary,
   type ResourceCreateInput,
   type ResourceDetail,
   type ResourceHistorySummary,
@@ -22,12 +29,56 @@ function resource(overrides: Partial<ResourceSummary> = {}): ResourceSummary {
     category: "ai_coding",
     ownership: "owned",
     readiness: "unknown",
+    allowanceSummary: null,
     productInfo: "Seat-based coding assistant",
     sourceUrl: null,
     claimedAt: null,
     archivedAt: null,
     archiveReason: null,
     statusBeforeArchive: null,
+    createdAt: "2026-12-01T00:00:00Z",
+    updatedAt: "2026-12-01T00:00:00Z",
+    ...overrides,
+  }
+}
+
+function account(overrides: Partial<ResourceAccountSummary> = {}): ResourceAccountSummary {
+  return {
+    id: "account-primary",
+    resourceId: "resource-copilot",
+    label: "Primary account",
+    email: null,
+    notes: "",
+    status: "active",
+    createdAt: "2026-12-01T00:00:00Z",
+    updatedAt: "2026-12-01T00:00:00Z",
+    ...overrides,
+  }
+}
+
+function allowance(overrides: Partial<AllowanceSummary> = {}): AllowanceSummary {
+  return {
+    id: "allowance-shared",
+    resourceId: "resource-copilot",
+    accountId: null,
+    overridesAllowanceId: null,
+    overridesAllowanceName: null,
+    name: "Monthly quota",
+    scope: "resource_shared",
+    initialAmount: "100",
+    consumedAmount: "25",
+    remainingAmount: "75",
+    unit: "requests",
+    resetType: "monthly",
+    resetAt: "1 00:00",
+    expiresAt: null,
+    status: "expected",
+    baseStatus: "expected",
+    lastVerifiedAt: null,
+    aggregationGroup: null,
+    aggregationBasis: null,
+    expiring: false,
+    notes: "",
     createdAt: "2026-12-01T00:00:00Z",
     updatedAt: "2026-12-01T00:00:00Z",
     ...overrides,
@@ -47,6 +98,8 @@ function fakeResourceStore(initial: ResourceSummary[]) {
   let resources = initial.map((item) => ({ ...item }))
   const references = new Map<string, ResourceReferenceSummary[]>()
   const history = new Map<string, ResourceHistorySummary[]>()
+  const accounts = new Map<string, ResourceAccountSummary[]>()
+  const allowances = new Map<string, AllowanceSummary[]>()
   let sequence = 0
 
   for (const item of resources) {
@@ -71,22 +124,42 @@ function fakeResourceStore(initial: ResourceSummary[]) {
       historyEvent(`history-${sequence}`, eventType, summary, "2026-12-02T00:00:00Z"),
     ])
   }
+  const allowanceSummaryFor = (resourceId: string): ResourceAllowanceListSummary | null => {
+    const list = allowances.get(resourceId) ?? []
+    const stored = find(resourceId).allowanceSummary
+    if (list.length === 0) return stored
+    return {
+      sharedCount: list.filter((item) => item.scope === "resource_shared").length,
+      accountSpecificCount: list.filter((item) => item.scope === "account_specific").length,
+      statuses: [...new Set(list.map((item) => item.status))],
+      expiring: list.some((item) => item.expiring),
+    }
+  }
+  const withSummary = (item: ResourceSummary): ResourceSummary => ({
+    ...item,
+    allowanceSummary: allowanceSummaryFor(item.id),
+  })
+  const allowancesFor = (resourceId: string) => allowances.get(resourceId) ?? []
 
   const store: ResourceStore = {
     kind: "native",
-    list: vi.fn(async () => resources.map((item) => ({ ...item }))),
+    list: vi.fn(async () => resources.map(withSummary)),
     get: vi.fn(async (resourceId): Promise<ResourceDetail> => {
       const found = find(resourceId)
+      const resourceAllowances = allowancesFor(resourceId)
       return {
-        resource: { ...found },
+        resource: withSummary(found),
         references: [...(references.get(resourceId) ?? [])],
+        accounts: [...(accounts.get(resourceId) ?? [])],
+        sharedAllowances: resourceAllowances.filter((item) => item.scope === "resource_shared"),
+        accountAllowances: resourceAllowances.filter((item) => item.scope === "account_specific"),
         history: [...(history.get(resourceId) ?? [])],
       }
     }),
     create: vi.fn(async (input: ResourceCreateInput) => {
       const key = (value: string) => value.trim().toLowerCase().replace(/\s+/g, " ")
       const existing = resources.find((item) => key(item.name) === key(input.name))
-      if (existing) return { outcome: "existing" as const, resource: { ...existing } }
+      if (existing) return { outcome: "existing" as const, resource: withSummary(existing) }
       sequence += 1
       const created = resource({
         id: `created-${sequence}`,
@@ -103,7 +176,7 @@ function fakeResourceStore(initial: ResourceSummary[]) {
       history.set(created.id, [
         historyEvent(`${created.id}-created`, "resource_created", "Resource created"),
       ])
-      return { outcome: "created" as const, resource: { ...created } }
+      return { outcome: "created" as const, resource: withSummary(created) }
     }),
     update: vi.fn(async (resourceId: string, input: ResourceUpdateInput) => {
       const current = find(resourceId)
@@ -118,7 +191,7 @@ function fakeResourceStore(initial: ResourceSummary[]) {
       }
       resources = resources.map((item) => (item.id === resourceId ? updated : item))
       appendHistory(resourceId, "resource_updated", "Resource details updated")
-      return { ...updated }
+      return withSummary(updated)
     }),
     claim: vi.fn(async (resourceId: string) => {
       const current = find(resourceId)
@@ -132,7 +205,7 @@ function fakeResourceStore(initial: ResourceSummary[]) {
       }
       resources = resources.map((item) => (item.id === resourceId ? claimed : item))
       appendHistory(resourceId, "resource_claimed", "Resource claimed")
-      return { ...claimed }
+      return withSummary(claimed)
     }),
     addReference: vi.fn(async (resourceId: string, label: string, url: string) => {
       if (!/^https:\/\//i.test(url.trim())) throw new Error("invalid URL")
@@ -154,9 +227,138 @@ function fakeResourceStore(initial: ResourceSummary[]) {
       )
       appendHistory(resourceId, "reference_removed", "Reference removed")
     }),
+    createAccount: vi.fn(async (resourceId: string, input: ResourceAccountCreateInput) => {
+      sequence += 1
+      const created = account({
+        id: `account-${sequence}`,
+        resourceId,
+        label: input.label.trim(),
+        email: input.email,
+        notes: input.notes,
+        status: input.status,
+      })
+      accounts.set(resourceId, [...(accounts.get(resourceId) ?? []), created])
+      appendHistory(resourceId, "account_created", "Account created")
+      return { ...created }
+    }),
+    updateAccount: vi.fn(
+      async (resourceId: string, accountId: string, input: ResourceAccountUpdateInput) => {
+        const list = accounts.get(resourceId) ?? []
+        const current = list.find((item) => item.id === accountId)
+        if (!current) throw new Error("missing account")
+        const updated: ResourceAccountSummary = {
+          ...current,
+          label: input.label.trim(),
+          email: input.email,
+          notes: input.notes,
+          updatedAt: "2026-12-02T00:00:00Z",
+        }
+        accounts.set(
+          resourceId,
+          list.map((item) => (item.id === accountId ? updated : item)),
+        )
+        appendHistory(resourceId, "account_updated", "Account updated")
+        return { ...updated }
+      },
+    ),
+    setAccountStatus: vi.fn(
+      async (resourceId: string, accountId: string, status: ResourceAccountSummary["status"]) => {
+        const list = accounts.get(resourceId) ?? []
+        const current = list.find((item) => item.id === accountId)
+        if (!current) throw new Error("missing account")
+        const updated: ResourceAccountSummary = { ...current, status }
+        accounts.set(
+          resourceId,
+          list.map((item) => (item.id === accountId ? updated : item)),
+        )
+        appendHistory(resourceId, "account_status_changed", "Account status changed")
+        return { ...updated }
+      },
+    ),
+    createAllowance: vi.fn(async (resourceId: string, input: AllowanceCreateInput) => {
+      sequence += 1
+      const created = allowance({
+        id: `allowance-${sequence}`,
+        resourceId,
+        name: input.name.trim(),
+        scope: input.scope,
+        accountId: input.accountId,
+        overridesAllowanceId: input.overridesAllowanceId,
+        overridesAllowanceName:
+          allowancesFor(resourceId).find((item) => item.id === input.overridesAllowanceId)?.name ??
+          null,
+        initialAmount: input.initialAmount,
+        consumedAmount: input.consumedAmount,
+        remainingAmount: input.remainingAmount,
+        unit: input.unit,
+        resetType: input.resetType,
+        resetAt: input.resetAt,
+        expiresAt: input.expiresAt,
+        status: input.status,
+        baseStatus: input.status,
+        aggregationGroup: input.aggregationGroup,
+        aggregationBasis: input.aggregationBasis,
+        notes: input.notes,
+      })
+      allowances.set(resourceId, [...allowancesFor(resourceId), created])
+      appendHistory(resourceId, "allowance_created", "Allowance created")
+      return { ...created }
+    }),
+    updateAllowance: vi.fn(
+      async (resourceId: string, allowanceId: string, input: AllowanceUpdateInput) => {
+        const list = allowancesFor(resourceId)
+        const current = list.find((item) => item.id === allowanceId)
+        if (!current) throw new Error("missing allowance")
+        const updated: AllowanceSummary = {
+          ...current,
+          name: input.name.trim(),
+          scope: input.scope,
+          accountId: input.accountId,
+          overridesAllowanceId: input.overridesAllowanceId,
+          initialAmount: input.initialAmount,
+          consumedAmount: input.consumedAmount,
+          remainingAmount: input.remainingAmount,
+          unit: input.unit,
+          resetType: input.resetType,
+          resetAt: input.resetAt,
+          expiresAt: input.expiresAt,
+          aggregationGroup: input.aggregationGroup,
+          aggregationBasis: input.aggregationBasis,
+          notes: input.notes,
+        }
+        allowances.set(
+          resourceId,
+          list.map((item) => (item.id === allowanceId ? updated : item)),
+        )
+        appendHistory(resourceId, "allowance_updated", "Allowance updated")
+        return { ...updated }
+      },
+    ),
+    setAllowanceStatus: vi.fn(
+      async (resourceId: string, allowanceId: string, status: AllowanceCreateInput["status"]) => {
+        const list = allowancesFor(resourceId)
+        const current = list.find((item) => item.id === allowanceId)
+        if (!current) throw new Error("missing allowance")
+        const updated: AllowanceSummary = { ...current, baseStatus: status, status }
+        allowances.set(
+          resourceId,
+          list.map((item) => (item.id === allowanceId ? updated : item)),
+        )
+        appendHistory(resourceId, "allowance_status_changed", "Allowance status changed")
+        return { ...updated }
+      },
+    ),
   }
 
-  return { store, resources: () => resources, historyFor: (id: string) => history.get(id) ?? [] }
+  return {
+    store,
+    resources: () => resources,
+    historyFor: (id: string) => history.get(id) ?? [],
+    setAccounts: (resourceId: string, list: ResourceAccountSummary[]) =>
+      accounts.set(resourceId, list),
+    setAllowances: (resourceId: string, list: AllowanceSummary[]) =>
+      allowances.set(resourceId, list),
+  }
 }
 
 describe("resources page", () => {
@@ -294,9 +496,18 @@ describe("resources page", () => {
     expect(screen.queryByRole("button", { name: "Open OpenAI API" })).toBeNull()
   })
 
-  it("expands accounts inline with an honest placeholder and no fabricated count", async () => {
+  it("expands accounts inline and loads real account records by keyboard", async () => {
     const user = userEvent.setup()
-    const { store } = fakeResourceStore([resource()])
+    const { store, setAccounts } = fakeResourceStore([resource()])
+    setAccounts("resource-copilot", [
+      account(),
+      account({
+        id: "account-idle",
+        label: "Spare account",
+        email: "spare@example.com",
+        status: "idle",
+      }),
+    ])
     render(<ResourcesPage store={store} />)
     await screen.findByRole("list", { name: "Resources" })
 
@@ -304,13 +515,28 @@ describe("resources page", () => {
     toggle.focus()
     await user.keyboard("{Enter}")
     const region = screen.getByRole("region", { name: "Accounts for GitHub Copilot" })
-    expect(region).toHaveTextContent(/Account records are not available yet/)
-    expect(region.textContent).not.toMatch(/\b0\b/)
+    expect(await within(region).findByText("Primary account")).toBeInTheDocument()
+    expect(within(region).getByText("Spare account")).toBeInTheDocument()
+    expect(within(region).getAllByText("Active").length).toBeGreaterThan(0)
+    expect(within(region).getAllByText("Idle").length).toBeGreaterThan(0)
+    expect(store.get).toHaveBeenCalledWith("resource-copilot")
     expect(toggle).toHaveAttribute("aria-expanded", "true")
 
     await user.keyboard("{Enter}")
     expect(screen.queryByRole("region", { name: "Accounts for GitHub Copilot" })).toBeNull()
     expect(toggle).toHaveAttribute("aria-expanded", "false")
+  })
+
+  it("shows an honest empty account expansion without fabricated counts", async () => {
+    const user = userEvent.setup()
+    const { store } = fakeResourceStore([resource()])
+    render(<ResourcesPage store={store} />)
+    await screen.findByRole("list", { name: "Resources" })
+
+    await user.click(screen.getByRole("button", { name: "Show accounts for GitHub Copilot" }))
+    const region = screen.getByRole("region", { name: "Accounts for GitHub Copilot" })
+    expect(await within(region).findByText(/No accounts recorded/)).toBeInTheDocument()
+    expect(region.textContent).not.toMatch(/\b0 accounts?\b|\$\d|%\d/)
   })
 
   it("offers the existing resource instead of silently creating a duplicate", async () => {
@@ -420,10 +646,8 @@ describe("resources page", () => {
     expect(within(detail).getAllByText("AI Coding").length).toBeGreaterThan(0)
     expect(within(detail).getByText("https://example.com/source")).toBeInTheDocument()
     expect(within(detail).getByText(/No references yet/)).toBeInTheDocument()
-    expect(within(detail).getByText(/Account records are not available yet/)).toBeInTheDocument()
-    expect(
-      within(detail).getByText(/Merlin does not invent a balance, quota, or reset schedule/),
-    ).toBeInTheDocument()
+    expect(within(detail).getByText(/No accounts recorded/)).toBeInTheDocument()
+    expect(within(detail).getByText(/No allowances recorded/)).toBeInTheDocument()
     expect(
       within(detail).getByText(/Resource launch actions are not available yet/),
     ).toBeInTheDocument()
@@ -561,5 +785,250 @@ describe("resources page", () => {
     await screen.findByRole("list", { name: "Resources" })
     await user.click(screen.getByRole("button", { name: "Open GitHub Copilot" }))
     expect(await screen.findByText("Resource could not be loaded.")).toBeInTheDocument()
+  })
+
+  it("creates, quick-edits, and changes account status with keyboard-operable controls", async () => {
+    const user = userEvent.setup()
+    const { store, setAccounts } = fakeResourceStore([resource()])
+    setAccounts("resource-copilot", [account()])
+    render(<ResourcesPage store={store} />)
+    await screen.findByRole("list", { name: "Resources" })
+    await user.click(screen.getByRole("button", { name: "Open GitHub Copilot" }))
+    const detail = await screen.findByRole("article", {
+      name: "Resource detail: GitHub Copilot",
+    })
+
+    const edit = within(detail).getByRole("button", { name: "Edit account Primary account" })
+    await user.click(edit)
+    const editForm = within(detail).getByRole("form", {
+      name: "Edit account Primary account",
+    })
+    const label = within(editForm).getByLabelText("Account label")
+    await user.clear(label)
+    await user.type(label, "Renamed account")
+    await user.type(within(editForm).getByLabelText("Email (optional)"), "renamed@example.com")
+    await user.click(within(editForm).getByRole("button", { name: "Save account" }))
+    expect(await screen.findByText("Account updated.")).toBeInTheDocument()
+    expect(store.updateAccount).toHaveBeenCalledWith(
+      "resource-copilot",
+      "account-primary",
+      expect.objectContaining({ label: "Renamed account", email: "renamed@example.com" }),
+    )
+    expect(within(detail).getByText("Renamed account")).toBeInTheDocument()
+
+    const status = within(detail).getByLabelText("Status for Renamed account")
+    await user.selectOptions(status, "idle")
+    expect(await screen.findByText("Account status changed to idle.")).toBeInTheDocument()
+    expect(store.setAccountStatus).toHaveBeenCalledWith(
+      "resource-copilot",
+      "account-primary",
+      "idle",
+    )
+    expect(within(detail).getAllByText("Idle").length).toBeGreaterThan(0)
+
+    await user.click(within(detail).getByRole("button", { name: "Add account" }))
+    const dialog = screen.getByRole("dialog", { name: "Add account to GitHub Copilot" })
+    await user.type(within(dialog).getByLabelText("Account label"), "Promotional account")
+    await user.type(within(dialog).getByLabelText("Email (optional)"), "promo@example.com")
+    await user.selectOptions(within(dialog).getByLabelText("Account status"), "unassigned")
+    await user.click(within(dialog).getByRole("button", { name: "Create account" }))
+    expect(await screen.findByText("Account created.")).toBeInTheDocument()
+    expect(store.createAccount).toHaveBeenCalledWith(
+      "resource-copilot",
+      expect.objectContaining({
+        label: "Promotional account",
+        email: "promo@example.com",
+        status: "unassigned",
+      }),
+    )
+    expect(within(detail).getByText("Promotional account")).toBeInTheDocument()
+    expect(within(detail).getAllByText("Unassigned").length).toBeGreaterThan(0)
+  })
+
+  it("shows shared allowances once, labels overrides, and keeps Unknown distinct from zero", async () => {
+    const user = userEvent.setup()
+    const { store, setAllowances, setAccounts } = fakeResourceStore([resource()])
+    setAccounts("resource-copilot", [account()])
+    const shared = allowance({ expiring: true })
+    const teamPool = allowance({
+      id: "allowance-team-pool",
+      name: "Team pool",
+      initialAmount: null,
+      consumedAmount: null,
+      remainingAmount: null,
+      status: "expected",
+      baseStatus: "expected",
+      resetType: "none",
+      resetAt: null,
+    })
+    const override = allowance({
+      id: "allowance-override",
+      name: "Promotional credits",
+      scope: "account_specific",
+      accountId: "account-primary",
+      overridesAllowanceId: shared.id,
+      overridesAllowanceName: shared.name,
+      initialAmount: "0",
+      consumedAmount: null,
+      remainingAmount: "0",
+      unit: "credits",
+      resetType: "none",
+      resetAt: null,
+      status: "expired",
+      baseStatus: "expected",
+      expiresAt: "2026-01-01T00:00:00Z",
+    })
+    const unknown = allowance({
+      id: "allowance-unknown",
+      name: "Partner credits",
+      scope: "account_specific",
+      accountId: "account-primary",
+      initialAmount: null,
+      consumedAmount: null,
+      remainingAmount: null,
+      unit: "credits",
+      status: "unknown",
+      baseStatus: "unknown",
+      resetType: "none",
+      resetAt: null,
+    })
+    setAllowances("resource-copilot", [shared, teamPool, override, unknown])
+    render(<ResourcesPage store={store} />)
+    await screen.findByRole("list", { name: "Resources" })
+    expect(screen.getAllByText("Expired").length).toBeGreaterThan(0)
+    expect(screen.getAllByText("Expiring").length).toBeGreaterThan(0)
+
+    await user.click(screen.getByRole("button", { name: "Open GitHub Copilot" }))
+    const detail = await screen.findByRole("article", {
+      name: "Resource detail: GitHub Copilot",
+    })
+    const sharedList = within(detail).getByRole("list", { name: "Shared allowances" })
+    expect(within(sharedList).getAllByRole("listitem")).toHaveLength(2)
+    expect(within(detail).getAllByText("Monthly quota").length).toBe(1)
+    expect(within(detail).getByText("Replaces shared allowance: Monthly quota")).toBeInTheDocument()
+    expect(within(detail).getByText("Inherits resource-shared: Team pool")).toBeInTheDocument()
+    expect(within(detail).getAllByText("No verification recorded").length).toBeGreaterThan(0)
+    expect(within(detail).getAllByText("Expected").length).toBeGreaterThan(0)
+    expect(within(detail).getAllByText("Unknown").length).toBeGreaterThan(0)
+    expect(within(detail).getAllByText("Expired").length).toBeGreaterThan(0)
+    expect(within(detail).getAllByText("0 credits").length).toBeGreaterThan(0)
+    const partnerCard = within(detail).getByRole("article", {
+      name: "Allowance Partner credits",
+    })
+    expect(within(partnerCard).getAllByText(/^Unknown/).length).toBeGreaterThan(0)
+    expect(detail.textContent).not.toMatch(/[$%]/)
+
+    await user.selectOptions(
+      within(detail).getByLabelText("Status for allowance Monthly quota"),
+      "stale",
+    )
+    expect(await screen.findByText("Allowance status changed to stale.")).toBeInTheDocument()
+    expect(store.setAllowanceStatus).toHaveBeenCalledWith(
+      "resource-copilot",
+      "allowance-shared",
+      "stale",
+    )
+  })
+
+  it("creates a shared allowance with a blank remaining amount as Unknown", async () => {
+    const user = userEvent.setup()
+    const { store } = fakeResourceStore([resource()])
+    render(<ResourcesPage store={store} />)
+    await screen.findByRole("list", { name: "Resources" })
+    await user.click(screen.getByRole("button", { name: "Open GitHub Copilot" }))
+    const detail = await screen.findByRole("article", {
+      name: "Resource detail: GitHub Copilot",
+    })
+
+    await user.click(within(detail).getByRole("button", { name: "Add allowance" }))
+    const dialog = screen.getByRole("dialog", { name: "Add allowance to GitHub Copilot" })
+    await user.type(within(dialog).getByLabelText("Allowance name"), "Weekly quota")
+    await user.type(within(dialog).getByLabelText("Unit"), "requests")
+    await user.type(within(dialog).getByLabelText("Initial amount"), "100")
+    await user.type(within(dialog).getByLabelText("Remaining amount"), "0")
+    await user.click(within(dialog).getByRole("button", { name: "Create allowance" }))
+    expect(await screen.findByText("Allowance created.")).toBeInTheDocument()
+    expect(store.createAllowance).toHaveBeenCalledWith(
+      "resource-copilot",
+      expect.objectContaining({
+        name: "Weekly quota",
+        scope: "resource_shared",
+        initialAmount: "100",
+        consumedAmount: null,
+        remainingAmount: "0",
+        unit: "requests",
+        status: "expected",
+      }),
+    )
+    expect(within(detail).getByText("Weekly quota")).toBeInTheDocument()
+
+    await user.click(within(detail).getByRole("button", { name: "Add allowance" }))
+    const secondDialog = screen.getByRole("dialog", { name: "Add allowance to GitHub Copilot" })
+    await user.type(within(secondDialog).getByLabelText("Allowance name"), "Unstated balance")
+    await user.type(within(secondDialog).getByLabelText("Unit"), "credits")
+    await user.click(within(secondDialog).getByRole("button", { name: "Create allowance" }))
+    expect(await screen.findByText("Allowance created.")).toBeInTheDocument()
+    expect(store.createAllowance).toHaveBeenLastCalledWith(
+      "resource-copilot",
+      expect.objectContaining({ remainingAmount: null, initialAmount: null }),
+    )
+  })
+
+  it("filters the list by allowance status and expiring", async () => {
+    const user = userEvent.setup()
+    const { store } = fakeResourceStore([
+      resource({
+        allowanceSummary: {
+          sharedCount: 1,
+          accountSpecificCount: 0,
+          statuses: ["expected"],
+          expiring: true,
+        },
+      }),
+      resource({
+        id: "resource-api",
+        name: "OpenAI API",
+        category: "llm_api",
+        allowanceSummary: {
+          sharedCount: 0,
+          accountSpecificCount: 1,
+          statuses: ["expired"],
+          expiring: false,
+        },
+      }),
+    ])
+    render(<ResourcesPage store={store} />)
+    await screen.findByRole("list", { name: "Resources" })
+
+    expect(screen.getByText("Expiring")).toBeInTheDocument()
+    const filter = screen.getByLabelText("Filter by allowance status")
+    await user.selectOptions(filter, "expired")
+    expect(screen.getByRole("button", { name: "Open OpenAI API" })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Open GitHub Copilot" })).toBeNull()
+
+    await user.selectOptions(filter, "expiring")
+    expect(screen.getByRole("button", { name: "Open GitHub Copilot" })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Open OpenAI API" })).toBeNull()
+
+    await user.selectOptions(filter, "unknown")
+    expect(
+      screen.getByText(/No resources match the current search and filters\./),
+    ).toBeInTheDocument()
+  })
+
+  it("shows an account expansion error without fabricating account records", async () => {
+    const user = userEvent.setup()
+    const { store } = fakeResourceStore([resource()])
+    store.get = vi.fn(async () => {
+      throw new Error("expansion failed")
+    })
+    render(<ResourcesPage store={store} />)
+    await screen.findByRole("list", { name: "Resources" })
+    await user.click(screen.getByRole("button", { name: "Show accounts for GitHub Copilot" }))
+    const region = screen.getByRole("region", { name: "Accounts for GitHub Copilot" })
+    expect(await within(region).findByRole("alert")).toHaveTextContent(
+      "Accounts could not be loaded.",
+    )
+    expect(within(region).queryByRole("list", { name: "Resource accounts" })).toBeNull()
   })
 })

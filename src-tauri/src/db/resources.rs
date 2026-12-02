@@ -312,7 +312,7 @@ fn reference_from_row(row: &Row<'_>) -> rusqlite::Result<ResourceReferenceRecord
     })
 }
 
-fn insert_history(
+pub(crate) fn insert_history(
     connection: &rusqlite::Connection,
     resource_id: &str,
     event: &NewHistoryEvent<'_>,
@@ -333,7 +333,7 @@ fn insert_history(
     Ok(())
 }
 
-fn validate_resource_id(resource_id: &str) -> Result<(), AppError> {
+pub(crate) fn validate_resource_id(resource_id: &str) -> Result<(), AppError> {
     let parsed = Uuid::parse_str(resource_id)
         .map_err(|_| AppError::new(AppErrorCode::InvalidResource, "invalid resource ID"))?;
     if parsed.to_string() != resource_id {

@@ -1,4 +1,6 @@
 pub mod activity;
+pub mod allowances;
+pub mod amount;
 pub mod date;
 pub mod docs;
 pub mod docs_attachments;
@@ -18,6 +20,8 @@ pub mod layout;
 pub mod milestones;
 pub mod project_lifecycle;
 pub mod projects;
+pub mod readiness;
+pub mod resource_accounts;
 pub mod resources;
 pub mod settings;
 pub mod todos;

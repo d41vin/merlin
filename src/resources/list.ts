@@ -1,5 +1,6 @@
 import {
   RESOURCE_CATEGORIES,
+  type AllowanceStatusFilter,
   type ResourceCategory,
   type ResourceListQuery,
   type ResourceSummary,
@@ -11,6 +12,13 @@ function normalizedSearch(value: string): string {
   return value.trim().toLowerCase()
 }
 
+function matchesAllowanceStatus(resource: ResourceSummary, filter: AllowanceStatusFilter): boolean {
+  const summary = resource.allowanceSummary
+  if (!summary) return false
+  if (filter === "expiring") return summary.expiring
+  return summary.statuses.includes(filter)
+}
+
 export function matchesResourceFilters(
   resource: ResourceSummary,
   query: ResourceListQuery,
@@ -18,6 +26,9 @@ export function matchesResourceFilters(
   if (query.category !== "all" && resource.category !== query.category) return false
   if (query.ownership !== "all" && resource.ownership !== query.ownership) return false
   if (query.readiness !== "all" && resource.readiness !== query.readiness) return false
+  if (query.allowanceStatus !== "all" && !matchesAllowanceStatus(resource, query.allowanceStatus)) {
+    return false
+  }
   const search = normalizedSearch(query.search)
   if (!search) return true
   return [resource.name, resource.description, resource.productInfo].some((value) =>

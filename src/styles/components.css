@@ -964,7 +964,7 @@
 
 .merlin-resource-filters {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(180px, 220px) minmax(180px, 220px);
+  grid-template-columns: minmax(0, 1.4fr) repeat(3, minmax(160px, 220px));
   align-items: end;
   gap: var(--panel-padding);
   margin-bottom: var(--panel-padding);
@@ -1182,6 +1182,172 @@
   font-family: var(--font-mono);
   font-size: 10px;
   letter-spacing: var(--tracking-metadata);
+}
+
+.merlin-resource-badge[data-kind="account"][data-value="active"] {
+  border-color: var(--success);
+  color: var(--success);
+}
+
+.merlin-resource-badge[data-kind="account"][data-value="idle"],
+.merlin-resource-badge[data-kind="account"][data-value="unassigned"] {
+  border-color: var(--warning);
+  color: var(--warning);
+}
+
+.merlin-resource-badge[data-kind="account"][data-value="archived"] {
+  border-color: var(--text-tertiary);
+  color: var(--text-tertiary);
+}
+
+.merlin-resource-badge[data-kind="allowance"][data-value="verified"] {
+  border-color: var(--success);
+  color: var(--success);
+}
+
+.merlin-resource-badge[data-kind="allowance"][data-value="expected"] {
+  border-color: var(--warning);
+  color: var(--warning);
+}
+
+.merlin-resource-badge[data-kind="allowance"][data-value="stale"],
+.merlin-resource-badge[data-kind="allowance"][data-value="unknown"] {
+  border-color: var(--warning);
+  color: var(--warning);
+}
+
+.merlin-resource-badge[data-kind="allowance"][data-value="expired"],
+.merlin-resource-badge[data-kind="allowance"][data-value="expiring"] {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.merlin-account-list,
+.merlin-account-allowance-list,
+.merlin-allowance-list {
+  display: grid;
+  gap: 6px;
+  margin: var(--panel-padding) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.merlin-account,
+.merlin-allowance-card {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding: 8px 0;
+  border-bottom: var(--border-width) solid var(--border-hairline);
+}
+
+.merlin-account:last-child,
+.merlin-allowance-card:last-child {
+  border-bottom: 0;
+}
+
+.merlin-account-main,
+.merlin-account-allowance-header,
+.merlin-allowance-header,
+.merlin-allowance-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.merlin-account-label,
+.merlin-allowance-name {
+  color: var(--text-primary);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.merlin-account-email {
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.merlin-account-controls {
+  margin-left: auto;
+}
+
+.merlin-account-notes {
+  margin: 0;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.merlin-account-edit {
+  display: grid;
+  gap: 6px;
+  padding: 6px 0;
+}
+
+.merlin-account-edit > div,
+.merlin-allowance-form > div,
+.merlin-allowance-amount-grid > div {
+  display: grid;
+  gap: 4px;
+}
+
+.merlin-allowance-group {
+  margin-top: var(--panel-padding);
+}
+
+.merlin-allowance-group-title {
+  margin: 0 0 4px;
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.merlin-allowance-card {
+  padding: 8px;
+  border: var(--border-width) solid var(--border-hairline);
+  border-radius: var(--radius-control);
+  background: var(--bg-surface-2);
+}
+
+.merlin-allowance-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 4px 12px;
+  margin: 4px 0;
+}
+
+.merlin-allowance-facts dt {
+  color: var(--text-tertiary);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: var(--tracking-control);
+}
+
+.merlin-allowance-facts dd {
+  margin: 0;
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.merlin-allowance-form {
+  display: grid;
+  gap: 8px;
+}
+
+.merlin-allowance-amount-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 8px;
+}
+
+.merlin-resource-accounts-preview .merlin-surface {
+  padding: 0;
+  border: 0;
+  background: transparent;
 }
 
 @media (max-width: 900px) {

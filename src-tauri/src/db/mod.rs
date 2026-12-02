@@ -1,4 +1,5 @@
 pub mod activity;
+pub mod allowances;
 pub mod attachments;
 pub mod backups;
 pub mod conflicts;
@@ -10,6 +11,7 @@ pub mod path;
 pub mod projects;
 pub mod propagation;
 pub mod reconciliation;
+pub mod resource_accounts;
 pub mod resources;
 pub mod settings;
 pub mod sync;

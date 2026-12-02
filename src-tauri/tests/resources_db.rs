@@ -7,8 +7,8 @@ use merlin::commands::resources::{
 use merlin::db::AppDatabase;
 use merlin::error::AppErrorCode;
 use merlin::services::resources::{
-    derive_readiness, OwnershipStatus, ReadinessState, ResourceCategory, ResourceCreateInput,
-    ResourceCreateOutcome, ResourceListFilters, ResourceService, ResourceUpdateInput,
+    OwnershipStatus, ReadinessState, ResourceCategory, ResourceCreateInput, ResourceCreateOutcome,
+    ResourceListFilters, ResourceService, ResourceUpdateInput,
 };
 use refinery::Target;
 use rusqlite::{params, Connection};
@@ -64,7 +64,7 @@ fn create(
 }
 
 #[test]
-fn v17_database_upgrades_to_v18_and_reopens_idempotently() {
+fn v17_database_upgrades_to_current_tip_and_reopens_idempotently() {
     let directory = tempfile::tempdir().expect("temporary data directory");
     let database_path = directory.path().join("merlin.sqlite3");
     {
@@ -91,7 +91,7 @@ fn v17_database_upgrades_to_v18_and_reopens_idempotently() {
     }
     {
         let database = open_database(directory.path());
-        assert_eq!(migration_count(&database), 18, "history must not duplicate");
+        assert_eq!(migration_count(&database), 19, "history must not duplicate");
     }
 
     let connection = Connection::open(&database_path).expect("inspect upgraded database");
@@ -99,6 +99,8 @@ fn v17_database_upgrades_to_v18_and_reopens_idempotently() {
         "resources",
         "resource_references",
         "resource_history_events",
+        "resource_accounts",
+        "allowances",
     ] {
         let count: i64 = connection
             .query_row(
@@ -210,10 +212,7 @@ fn resource_round_trips_across_restart_without_accounts_or_allowances() {
         let owned = get_resource(&database, &owned_id).expect("get owned after restart");
         assert_eq!(owned.resource.category, ResourceCategory::AiCoding);
         assert_eq!(owned.resource.ownership, OwnershipStatus::Owned);
-        assert_eq!(
-            derive_readiness(owned.resource.ownership),
-            ReadinessState::Unknown
-        );
+        assert_eq!(owned.resource.readiness, ReadinessState::Unknown);
     }
 }
 

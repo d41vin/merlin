@@ -1,6 +1,12 @@
 import { invoke } from "@tauri-apps/api/core"
 
 import type {
+  AllowanceCreateInput,
+  AllowanceSummary,
+  AllowanceUpdateInput,
+  ResourceAccountCreateInput,
+  ResourceAccountSummary,
+  ResourceAccountUpdateInput,
   ResourceCreateInput,
   ResourceCreateResult,
   ResourceDetail,
@@ -19,6 +25,31 @@ export interface ResourceStore {
   claim(resourceId: string): Promise<ResourceSummary>
   addReference(resourceId: string, label: string, url: string): Promise<ResourceReferenceSummary>
   removeReference(resourceId: string, referenceId: string): Promise<void>
+  createAccount(
+    resourceId: string,
+    input: ResourceAccountCreateInput,
+  ): Promise<ResourceAccountSummary>
+  updateAccount(
+    resourceId: string,
+    accountId: string,
+    input: ResourceAccountUpdateInput,
+  ): Promise<ResourceAccountSummary>
+  setAccountStatus(
+    resourceId: string,
+    accountId: string,
+    status: ResourceAccountSummary["status"],
+  ): Promise<ResourceAccountSummary>
+  createAllowance(resourceId: string, input: AllowanceCreateInput): Promise<AllowanceSummary>
+  updateAllowance(
+    resourceId: string,
+    allowanceId: string,
+    input: AllowanceUpdateInput,
+  ): Promise<AllowanceSummary>
+  setAllowanceStatus(
+    resourceId: string,
+    allowanceId: string,
+    status: AllowanceCreateInput["status"],
+  ): Promise<AllowanceSummary>
 }
 
 export function createResourceStore(): ResourceStore {
@@ -35,6 +66,30 @@ export function createResourceStore(): ResourceStore {
         invoke<ResourceReferenceSummary>("resource_reference_add", { resourceId, label, url }),
       removeReference: (resourceId, referenceId) =>
         invoke<void>("resource_reference_remove", { resourceId, referenceId }),
+      createAccount: (resourceId, input) =>
+        invoke<ResourceAccountSummary>("resource_account_create", { resourceId, input }),
+      updateAccount: (resourceId, accountId, input) =>
+        invoke<ResourceAccountSummary>("resource_account_update", { resourceId, accountId, input }),
+      setAccountStatus: (resourceId, accountId, status) =>
+        invoke<ResourceAccountSummary>("resource_account_status", {
+          resourceId,
+          accountId,
+          status,
+        }),
+      createAllowance: (resourceId, input) =>
+        invoke<AllowanceSummary>("resource_allowance_create", { resourceId, input }),
+      updateAllowance: (resourceId, allowanceId, input) =>
+        invoke<AllowanceSummary>("resource_allowance_update", {
+          resourceId,
+          allowanceId,
+          input,
+        }),
+      setAllowanceStatus: (resourceId, allowanceId, status) =>
+        invoke<AllowanceSummary>("resource_allowance_status", {
+          resourceId,
+          allowanceId,
+          status,
+        }),
     }
   }
 
@@ -49,5 +104,11 @@ export function createResourceStore(): ResourceStore {
     claim: unavailable,
     addReference: unavailable,
     removeReference: unavailable,
+    createAccount: unavailable,
+    updateAccount: unavailable,
+    setAccountStatus: unavailable,
+    createAllowance: unavailable,
+    updateAllowance: unavailable,
+    setAllowanceStatus: unavailable,
   }
 }

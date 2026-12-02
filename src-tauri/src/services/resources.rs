@@ -1,13 +1,26 @@
 use serde::Serialize;
+use time::OffsetDateTime;
 use uuid::Uuid;
 
+use crate::db::allowances::AllowancesRepository;
+use crate::db::resource_accounts::{ResourceAccountRecord, ResourceAccountsRepository};
 use crate::db::resources::{
     NewHistoryEvent, ResourceHistoryEventRecord, ResourceRecord, ResourceReferenceRecord,
     ResourcesRepository,
 };
 use crate::db::{utc_timestamp, AppDatabase};
 use crate::error::{AppError, AppErrorCode};
+use crate::services::allowances::{
+    summarize_records, AllowanceCapacity, AllowanceScope, AllowanceStatusFilter, AllowanceSummary,
+    ResourceAllowanceListSummary,
+};
 use crate::services::launch::ValidatedHttpsUrl;
+use crate::services::readiness::{
+    combined_capacity, AccessRouteState, AccountReadiness, ReadinessInput,
+};
+use crate::services::resource_accounts::{AccountStatus, ResourceAccountSummary};
+
+pub use crate::services::readiness::derive_readiness;
 
 const MAX_NAME_LENGTH: usize = 120;
 const MAX_DESCRIPTION_LENGTH: usize = 10_000;
@@ -93,16 +106,6 @@ impl ReadinessState {
     }
 }
 
-/// M1 has no access routes, accounts, or allowances to evaluate. Ownership alone can
-/// establish that a resource is not available, but it can never establish availability.
-/// P4-M2 and P4-M10 extend this function with the route, account, and allowance inputs.
-pub fn derive_readiness(ownership: OwnershipStatus) -> ReadinessState {
-    match ownership {
-        OwnershipStatus::Potential | OwnershipStatus::Archived => ReadinessState::Unavailable,
-        OwnershipStatus::Owned => ReadinessState::Unknown,
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ResourceHistoryEventType {
@@ -111,6 +114,12 @@ pub enum ResourceHistoryEventType {
     ResourceClaimed,
     ReferenceAdded,
     ReferenceRemoved,
+    AccountCreated,
+    AccountUpdated,
+    AccountStatusChanged,
+    AllowanceCreated,
+    AllowanceUpdated,
+    AllowanceStatusChanged,
 }
 
 impl ResourceHistoryEventType {
@@ -121,6 +130,12 @@ impl ResourceHistoryEventType {
             EVENT_RESOURCE_CLAIMED => Some(Self::ResourceClaimed),
             EVENT_REFERENCE_ADDED => Some(Self::ReferenceAdded),
             EVENT_REFERENCE_REMOVED => Some(Self::ReferenceRemoved),
+            "account_created" => Some(Self::AccountCreated),
+            "account_updated" => Some(Self::AccountUpdated),
+            "account_status_changed" => Some(Self::AccountStatusChanged),
+            "allowance_created" => Some(Self::AllowanceCreated),
+            "allowance_updated" => Some(Self::AllowanceUpdated),
+            "allowance_status_changed" => Some(Self::AllowanceStatusChanged),
             _ => None,
         }
     }
@@ -132,6 +147,12 @@ impl ResourceHistoryEventType {
             Self::ResourceClaimed => EVENT_RESOURCE_CLAIMED,
             Self::ReferenceAdded => EVENT_REFERENCE_ADDED,
             Self::ReferenceRemoved => EVENT_REFERENCE_REMOVED,
+            Self::AccountCreated => "account_created",
+            Self::AccountUpdated => "account_updated",
+            Self::AccountStatusChanged => "account_status_changed",
+            Self::AllowanceCreated => "allowance_created",
+            Self::AllowanceUpdated => "allowance_updated",
+            Self::AllowanceStatusChanged => "allowance_status_changed",
         }
     }
 }
@@ -145,6 +166,7 @@ pub struct ResourceSummary {
     pub category: ResourceCategory,
     pub ownership: OwnershipStatus,
     pub readiness: ReadinessState,
+    pub allowance_summary: Option<ResourceAllowanceListSummary>,
     pub product_info: String,
     pub source_url: Option<String>,
     pub claimed_at: Option<String>,
@@ -178,6 +200,9 @@ pub struct ResourceHistorySummary {
 pub struct ResourceDetail {
     pub resource: ResourceSummary,
     pub references: Vec<ResourceReferenceSummary>,
+    pub accounts: Vec<ResourceAccountSummary>,
+    pub shared_allowances: Vec<AllowanceSummary>,
+    pub account_allowances: Vec<AllowanceSummary>,
     pub history: Vec<ResourceHistorySummary>,
 }
 
@@ -201,6 +226,7 @@ pub struct ResourceListFilters {
     pub category: Option<ResourceCategory>,
     pub ownership: Option<OwnershipStatus>,
     pub readiness: Option<ReadinessState>,
+    pub allowance_status: Option<AllowanceStatusFilter>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -224,22 +250,43 @@ pub struct ResourceUpdateInput {
 
 pub struct ResourceService<'a> {
     resources: ResourcesRepository<'a>,
+    accounts: ResourceAccountsRepository<'a>,
+    allowances: AllowancesRepository<'a>,
 }
 
 impl<'a> ResourceService<'a> {
     pub fn new(database: &'a AppDatabase) -> Self {
         Self {
             resources: ResourcesRepository::new(database),
+            accounts: ResourceAccountsRepository::new(database),
+            allowances: AllowancesRepository::new(database),
         }
     }
 
     pub fn list(&self, filters: &ResourceListFilters) -> Result<Vec<ResourceSummary>, AppError> {
-        let summaries = self
-            .resources
-            .list()?
-            .iter()
-            .map(ResourceSummary::from_record)
-            .collect::<Result<Vec<_>, _>>()?;
+        let records = self.resources.list()?;
+        let account_records = self.accounts.list_all()?;
+        let allowance_records = self.allowances.list_all()?;
+        let allowances = summarize_records(&allowance_records, OffsetDateTime::now_utc())?;
+        let mut summaries = Vec::with_capacity(records.len());
+        for record in &records {
+            let resource_allowances: Vec<AllowanceSummary> = allowances
+                .iter()
+                .filter(|allowance| allowance.resource_id == record.id)
+                .cloned()
+                .collect();
+            let resource_accounts: Vec<_> = account_records
+                .iter()
+                .filter(|account| account.resource_id == record.id)
+                .cloned()
+                .collect();
+            let readiness = readiness_for(record, &resource_allowances, &resource_accounts)?;
+            summaries.push(ResourceSummary::from_record(
+                record,
+                ResourceAllowanceListSummary::from_summaries(&resource_allowances),
+                readiness,
+            )?);
+        }
         Ok(summaries
             .into_iter()
             .filter(|resource| resource_matches_filters(resource, filters))
@@ -254,6 +301,25 @@ impl<'a> ResourceService<'a> {
             .iter()
             .map(ResourceReferenceSummary::from_record)
             .collect();
+        let account_records = self.accounts.list_for_resource(&resource.id)?;
+        let accounts = account_records
+            .iter()
+            .map(ResourceAccountSummary::from_record)
+            .collect::<Result<Vec<_>, _>>()?;
+        let allowance_records = self.allowances.list_for_resource(&resource.id)?;
+        let allowances = summarize_records(&allowance_records, OffsetDateTime::now_utc())?;
+        let allowance_summary = ResourceAllowanceListSummary::from_summaries(&allowances);
+        let readiness = readiness_for(&resource, &allowances, &account_records)?;
+        let shared_allowances = allowances
+            .iter()
+            .filter(|allowance| allowance.scope == AllowanceScope::ResourceShared)
+            .cloned()
+            .collect();
+        let account_allowances = allowances
+            .iter()
+            .filter(|allowance| allowance.scope == AllowanceScope::AccountSpecific)
+            .cloned()
+            .collect();
         let history = self
             .resources
             .list_history(&resource.id)?
@@ -261,8 +327,11 @@ impl<'a> ResourceService<'a> {
             .map(ResourceHistorySummary::from_record)
             .collect::<Result<Vec<_>, _>>()?;
         Ok(ResourceDetail {
-            resource: ResourceSummary::from_record(&resource)?,
+            resource: ResourceSummary::from_record(&resource, allowance_summary, readiness)?,
             references,
+            accounts,
+            shared_allowances,
+            account_allowances,
             history,
         })
     }
@@ -313,11 +382,15 @@ impl<'a> ResourceService<'a> {
         {
             Some(existing) => Ok(ResourceCreateResult {
                 outcome: ResourceCreateOutcome::Existing,
-                resource: ResourceSummary::from_record(&existing)?,
+                resource: self.summary_for_resource(&existing)?,
             }),
             None => Ok(ResourceCreateResult {
                 outcome: ResourceCreateOutcome::Created,
-                resource: ResourceSummary::from_record(&record)?,
+                resource: ResourceSummary::from_record(
+                    &record,
+                    None,
+                    derive_current_readiness(ownership),
+                )?,
             }),
         }
     }
@@ -368,7 +441,7 @@ impl<'a> ResourceService<'a> {
         {
             return Err(invalid_resource("resource could not be updated"));
         }
-        ResourceSummary::from_record(&record)
+        self.summary_for_resource(&record)
     }
 
     pub fn claim(&self, resource_id: &str) -> Result<ResourceSummary, AppError> {
@@ -396,7 +469,7 @@ impl<'a> ResourceService<'a> {
             return Err(invalid_resource("resource could not be claimed"));
         }
         let claimed = self.resource(&current.id)?;
-        ResourceSummary::from_record(&claimed)
+        self.summary_for_resource(&claimed)
     }
 
     pub fn add_reference(
@@ -446,6 +519,18 @@ impl<'a> ResourceService<'a> {
         Ok(())
     }
 
+    fn summary_for_resource(&self, resource: &ResourceRecord) -> Result<ResourceSummary, AppError> {
+        let account_records = self.accounts.list_for_resource(&resource.id)?;
+        let records = self.allowances.list_for_resource(&resource.id)?;
+        let allowances = summarize_records(&records, OffsetDateTime::now_utc())?;
+        let readiness = readiness_for(resource, &allowances, &account_records)?;
+        ResourceSummary::from_record(
+            resource,
+            ResourceAllowanceListSummary::from_summaries(&allowances),
+            readiness,
+        )
+    }
+
     fn resource(&self, resource_id: &str) -> Result<ResourceRecord, AppError> {
         self.resources
             .get(resource_id)?
@@ -463,7 +548,11 @@ impl<'a> ResourceService<'a> {
 }
 
 impl ResourceSummary {
-    fn from_record(record: &ResourceRecord) -> Result<Self, AppError> {
+    fn from_record(
+        record: &ResourceRecord,
+        allowance_summary: Option<ResourceAllowanceListSummary>,
+        readiness: ReadinessState,
+    ) -> Result<Self, AppError> {
         let category = ResourceCategory::parse(&record.category).ok_or_else(invalid_stored_data)?;
         let ownership =
             OwnershipStatus::parse(&record.ownership_status).ok_or_else(invalid_stored_data)?;
@@ -478,7 +567,8 @@ impl ResourceSummary {
             description: record.description.clone(),
             category,
             ownership,
-            readiness: derive_readiness(ownership),
+            readiness,
+            allowance_summary,
             product_info: record.product_info.clone(),
             source_url: record.source_url.clone(),
             claimed_at: record.claimed_at.clone(),
@@ -534,6 +624,14 @@ fn resource_matches_filters(resource: &ResourceSummary, filters: &ResourceListFi
     {
         return false;
     }
+    if filters.allowance_status.is_some_and(|filter| {
+        resource
+            .allowance_summary
+            .as_ref()
+            .is_none_or(|summary| !filter.matches_summary(summary))
+    }) {
+        return false;
+    }
     let Some(search) = filters
         .search
         .as_deref()
@@ -554,6 +652,67 @@ fn resource_matches_filters(resource: &ResourceSummary, filters: &ResourceListFi
 
 fn parse_category(value: &str) -> Result<ResourceCategory, AppError> {
     ResourceCategory::parse(value).ok_or_else(|| invalid_resource("resource category is invalid"))
+}
+
+fn derive_current_readiness(ownership: OwnershipStatus) -> ReadinessState {
+    derive_readiness(&ReadinessInput {
+        ownership,
+        access_routes: AccessRouteState::NotEvaluated,
+        allowance_required: true,
+        shared_capacity: AllowanceCapacity::Missing,
+        accounts: &[],
+    })
+}
+
+fn readiness_for(
+    record: &ResourceRecord,
+    allowances: &[AllowanceSummary],
+    accounts: &[ResourceAccountRecord],
+) -> Result<ReadinessState, AppError> {
+    let ownership = parse_stored_ownership(&record.ownership_status)?;
+    let shared: Vec<&AllowanceSummary> = allowances
+        .iter()
+        .filter(|allowance| allowance.scope == AllowanceScope::ResourceShared)
+        .collect();
+    let shared_capacity = combined_capacity(
+        &shared
+            .iter()
+            .map(|allowance| allowance.capacity())
+            .collect::<Vec<_>>(),
+    );
+    let mut account_readiness = Vec::with_capacity(accounts.len());
+    for account in accounts {
+        let status =
+            AccountStatus::parse(&account.account_status).ok_or_else(invalid_stored_data)?;
+        let account_specific: Vec<&AllowanceSummary> = allowances
+            .iter()
+            .filter(|allowance| allowance.account_id.as_deref() == Some(account.id.as_str()))
+            .collect();
+        let mut capacities = Vec::new();
+        for shared_allowance in &shared {
+            let effective = account_specific.iter().find(|allowance| {
+                allowance.overrides_allowance_id.as_deref() == Some(shared_allowance.id.as_str())
+            });
+            capacities.push(
+                effective
+                    .map(|allowance| allowance.capacity())
+                    .unwrap_or_else(|| shared_allowance.capacity()),
+            );
+        }
+        for allowance in &account_specific {
+            if allowance.overrides_allowance_id.is_none() {
+                capacities.push(allowance.capacity());
+            }
+        }
+        account_readiness.push(AccountReadiness::new(status, capacities));
+    }
+    Ok(derive_readiness(&ReadinessInput {
+        ownership,
+        access_routes: AccessRouteState::NotEvaluated,
+        allowance_required: !allowances.is_empty(),
+        shared_capacity,
+        accounts: &account_readiness,
+    }))
 }
 
 fn parse_ownership(value: &str) -> Result<OwnershipStatus, AppError> {
@@ -622,6 +781,20 @@ mod tests {
         derive_readiness, name_key, resource_matches_filters, OwnershipStatus, ReadinessState,
         ResourceCategory, ResourceListFilters, ResourceSummary,
     };
+    use crate::services::allowances::{
+        AllowanceCapacity, AllowanceStatus, AllowanceStatusFilter, ResourceAllowanceListSummary,
+    };
+    use crate::services::readiness::{AccessRouteState, ReadinessInput};
+
+    fn m2_readiness(ownership: OwnershipStatus) -> ReadinessState {
+        derive_readiness(&ReadinessInput {
+            ownership,
+            access_routes: AccessRouteState::NotEvaluated,
+            allowance_required: true,
+            shared_capacity: AllowanceCapacity::Missing,
+            accounts: &[],
+        })
+    }
 
     fn summary(
         name: &str,
@@ -635,7 +808,8 @@ mod tests {
             description: description.to_owned(),
             category,
             ownership,
-            readiness: derive_readiness(ownership),
+            readiness: m2_readiness(ownership),
+            allowance_summary: None,
             product_info: String::new(),
             source_url: None,
             claimed_at: None,
@@ -676,15 +850,15 @@ mod tests {
     #[test]
     fn readiness_never_claims_availability_without_evaluated_routes() {
         assert_eq!(
-            derive_readiness(OwnershipStatus::Potential),
+            m2_readiness(OwnershipStatus::Potential),
             ReadinessState::Unavailable
         );
         assert_eq!(
-            derive_readiness(OwnershipStatus::Archived),
+            m2_readiness(OwnershipStatus::Archived),
             ReadinessState::Unavailable
         );
         assert_eq!(
-            derive_readiness(OwnershipStatus::Owned),
+            m2_readiness(OwnershipStatus::Owned),
             ReadinessState::Unknown
         );
         for ownership in [
@@ -692,7 +866,7 @@ mod tests {
             OwnershipStatus::Owned,
             OwnershipStatus::Archived,
         ] {
-            assert_ne!(derive_readiness(ownership), ReadinessState::Available);
+            assert_ne!(m2_readiness(ownership), ReadinessState::Available);
         }
     }
 
@@ -794,6 +968,79 @@ mod tests {
                 .count(),
             1
         );
+    }
+
+    #[test]
+    fn list_filter_predicates_match_allowance_status_and_expiring() {
+        let mut expected = summary(
+            "Expected allowance",
+            ResourceCategory::LlmApi,
+            OwnershipStatus::Owned,
+            "",
+        );
+        expected.allowance_summary = Some(ResourceAllowanceListSummary {
+            shared_count: 1,
+            account_specific_count: 0,
+            statuses: vec![AllowanceStatus::Expected],
+            expiring: true,
+        });
+        let mut expired = summary(
+            "Expired allowance",
+            ResourceCategory::LlmApi,
+            OwnershipStatus::Owned,
+            "",
+        );
+        expired.allowance_summary = Some(ResourceAllowanceListSummary {
+            shared_count: 1,
+            account_specific_count: 0,
+            statuses: vec![AllowanceStatus::Expired],
+            expiring: false,
+        });
+        let mut stale = summary(
+            "Stale allowance",
+            ResourceCategory::LlmApi,
+            OwnershipStatus::Owned,
+            "",
+        );
+        stale.allowance_summary = Some(ResourceAllowanceListSummary {
+            shared_count: 0,
+            account_specific_count: 1,
+            statuses: vec![AllowanceStatus::Stale],
+            expiring: false,
+        });
+        let resources = [
+            expected,
+            expired,
+            stale,
+            summary(
+                "No allowance",
+                ResourceCategory::OtherDeveloper,
+                OwnershipStatus::Owned,
+                "",
+            ),
+        ];
+
+        for (filter, expected_name) in [
+            (AllowanceStatusFilter::Expected, Some("Expected allowance")),
+            (AllowanceStatusFilter::Expired, Some("Expired allowance")),
+            (AllowanceStatusFilter::Stale, Some("Stale allowance")),
+            (AllowanceStatusFilter::Unknown, None),
+            (AllowanceStatusFilter::Expiring, Some("Expected allowance")),
+        ] {
+            let filters = ResourceListFilters {
+                allowance_status: Some(filter),
+                ..ResourceListFilters::default()
+            };
+            assert_eq!(
+                resources
+                    .iter()
+                    .filter(|resource| resource_matches_filters(resource, &filters))
+                    .map(|resource| resource.name.as_str())
+                    .collect::<Vec<_>>(),
+                expected_name.into_iter().collect::<Vec<_>>(),
+                "{filter:?}"
+            );
+        }
     }
 
     #[test]

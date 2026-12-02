@@ -24,6 +24,7 @@ function resource(
     ownership,
     readiness:
       ownership === "owned" ? ("unknown" as ReadinessState) : ("unavailable" as ReadinessState),
+    allowanceSummary: null,
     productInfo,
     sourceUrl: null,
     claimedAt: null,
@@ -108,6 +109,7 @@ describe("resource list predicates", () => {
         category: "ai_coding",
         ownership: "owned",
         readiness: "unknown",
+        allowanceStatus: "all",
       }).map((item) => item.name),
     ).toEqual(["GitHub Copilot"])
 
@@ -132,5 +134,52 @@ describe("resource list predicates", () => {
       llm_api: 0,
       other_developer: 0,
     })
+  })
+
+  it("filters by derived allowance status and expiring without treating missing as a match", () => {
+    const withExpected: ResourceSummary = {
+      ...RESOURCES[0]!,
+      allowanceSummary: {
+        sharedCount: 1,
+        accountSpecificCount: 0,
+        statuses: ["expected"],
+        expiring: true,
+      },
+    }
+    const withExpired: ResourceSummary = {
+      ...RESOURCES[2]!,
+      allowanceSummary: {
+        sharedCount: 0,
+        accountSpecificCount: 1,
+        statuses: ["expired"],
+        expiring: false,
+      },
+    }
+    const resources = [withExpected, withExpired, RESOURCES[1]!]
+
+    expect(
+      filterResources(resources, {
+        ...EMPTY_RESOURCE_LIST_QUERY,
+        allowanceStatus: "expected",
+      }).map((item) => item.name),
+    ).toEqual(["GitHub Copilot"])
+    expect(
+      filterResources(resources, {
+        ...EMPTY_RESOURCE_LIST_QUERY,
+        allowanceStatus: "expiring",
+      }).map((item) => item.name),
+    ).toEqual(["GitHub Copilot"])
+    expect(
+      filterResources(resources, {
+        ...EMPTY_RESOURCE_LIST_QUERY,
+        allowanceStatus: "expired",
+      }).map((item) => item.name),
+    ).toEqual(["Local tooling"])
+    expect(
+      filterResources(resources, {
+        ...EMPTY_RESOURCE_LIST_QUERY,
+        allowanceStatus: "unknown",
+      }),
+    ).toEqual([])
   })
 })

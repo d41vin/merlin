@@ -6,8 +6,13 @@ import { Dialog } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
+import { AccountsSection, ResourceAccountsPreview } from "@/features/resources/AccountsSection"
+import { AllowancesSection } from "@/features/resources/AllowancesSection"
 import { filterResources, resourceCategoryCounts } from "@/resources/list"
 import {
+  ALLOWANCE_STATUS_FILTERS,
+  ALLOWANCE_STATUS_FILTER_LABELS,
+  ALLOWANCE_STATUS_LABELS,
   OWNERSHIP_STATUSES,
   OWNERSHIP_STATUS_LABELS,
   READINESS_LABELS,
@@ -16,8 +21,15 @@ import {
   RESOURCE_CATEGORIES,
   RESOURCE_CATEGORY_LABELS,
   RESOURCE_HISTORY_EVENT_LABELS,
+  type AccountStatus,
+  type AllowanceCreateInput,
+  type AllowanceStatus,
+  type AllowanceUpdateInput,
   type OwnershipStatus,
+  type ResourceAccountCreateInput,
+  type ResourceAccountUpdateInput,
   type ResourceCategory,
+  type ResourceAllowanceListSummary,
   type ResourceCreateInput,
   type ResourceDetail,
   type ResourceListQuery,
@@ -29,8 +41,20 @@ import { createResourceStore, type ResourceStore } from "@/resources/store"
 type LoadState = "loading" | "ready" | "error"
 type DetailState = "idle" | "loading" | "ready" | "error"
 
+interface AccountActions {
+  onCreate: (input: ResourceAccountCreateInput) => Promise<void>
+  onUpdate: (accountId: string, input: ResourceAccountUpdateInput) => Promise<void>
+  onStatus: (accountId: string, status: AccountStatus) => Promise<void>
+}
+
+interface AllowanceActions {
+  onCreate: (input: AllowanceCreateInput) => Promise<void>
+  onUpdate: (allowanceId: string, input: AllowanceUpdateInput) => Promise<void>
+  onStatus: (allowanceId: string, status: AllowanceCreateInput["status"]) => Promise<void>
+}
+
 const PAGE_DESCRIPTION =
-  "Track products and services by fixed category and ownership. Readiness is derived from real route, account, and allowance data and is never stored."
+  "Track products and services by fixed category, ownership, accounts, and allowances. Readiness is derived from real route, account, and allowance data and is never stored."
 
 export function ResourcesPage({ store }: { store?: ResourceStore } = {}) {
   const [resourceStore] = useState(() => store ?? createResourceStore())
@@ -56,6 +80,8 @@ function NativeResourcesPage({ store }: { store: ResourceStore }) {
   const [categoryFilter, setCategoryFilter] = useState<ResourceCategory | "all">("all")
   const [ownershipFilter, setOwnershipFilter] = useState<OwnershipStatus | "all">("all")
   const [readinessFilter, setReadinessFilter] = useState<ResourceListQuery["readiness"]>("all")
+  const [allowanceFilter, setAllowanceFilter] =
+    useState<ResourceListQuery["allowanceStatus"]>("all")
   const [expanded, setExpanded] = useState<string[]>([])
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [detail, setDetail] = useState<ResourceDetail | null>(null)
@@ -97,8 +123,9 @@ function NativeResourcesPage({ store }: { store: ResourceStore }) {
       category: categoryFilter,
       ownership: ownershipFilter,
       readiness: readinessFilter,
+      allowanceStatus: allowanceFilter,
     }),
-    [search, categoryFilter, ownershipFilter, readinessFilter],
+    [search, categoryFilter, ownershipFilter, readinessFilter, allowanceFilter],
   )
   const visibleResources = useMemo(
     () => filterResources(resources ?? [], listQuery),
@@ -363,6 +390,100 @@ function NativeResourcesPage({ store }: { store: ResourceStore }) {
     }
   }
 
+  async function refreshSelectedResource() {
+    if (!selectedId) return
+    const refreshed = await store.get(selectedId)
+    setDetail(refreshed)
+    reloadList()
+  }
+
+  async function handleCreateAccount(input: ResourceAccountCreateInput) {
+    if (!detail) return
+    setBusy(true)
+    setStatusMessage(null)
+    setActionError(null)
+    try {
+      await store.createAccount(detail.resource.id, input)
+      await refreshSelectedResource()
+      setStatusMessage("Account created.")
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleUpdateAccount(accountId: string, input: ResourceAccountUpdateInput) {
+    if (!detail) return
+    setBusy(true)
+    setStatusMessage(null)
+    setActionError(null)
+    try {
+      await store.updateAccount(detail.resource.id, accountId, input)
+      await refreshSelectedResource()
+      setStatusMessage("Account updated.")
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleAccountStatus(accountId: string, status: AccountStatus) {
+    if (!detail) return
+    setBusy(true)
+    setStatusMessage(null)
+    setActionError(null)
+    try {
+      await store.setAccountStatus(detail.resource.id, accountId, status)
+      await refreshSelectedResource()
+      setStatusMessage(`Account status changed to ${status}.`)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleCreateAllowance(input: AllowanceCreateInput) {
+    if (!detail) return
+    setBusy(true)
+    setStatusMessage(null)
+    setActionError(null)
+    try {
+      await store.createAllowance(detail.resource.id, input)
+      await refreshSelectedResource()
+      setStatusMessage("Allowance created.")
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleUpdateAllowance(allowanceId: string, input: AllowanceUpdateInput) {
+    if (!detail) return
+    setBusy(true)
+    setStatusMessage(null)
+    setActionError(null)
+    try {
+      await store.updateAllowance(detail.resource.id, allowanceId, input)
+      await refreshSelectedResource()
+      setStatusMessage("Allowance updated.")
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleAllowanceStatus(
+    allowanceId: string,
+    status: AllowanceCreateInput["status"],
+  ) {
+    if (!detail) return
+    setBusy(true)
+    setStatusMessage(null)
+    setActionError(null)
+    try {
+      await store.setAllowanceStatus(detail.resource.id, allowanceId, status)
+      await refreshSelectedResource()
+      setStatusMessage(`Allowance status changed to ${status}.`)
+    } finally {
+      setBusy(false)
+    }
+  }
+
   function toggleExpanded(resourceId: string) {
     setExpanded((current) =>
       current.includes(resourceId)
@@ -416,6 +537,16 @@ function NativeResourcesPage({ store }: { store: ResourceStore }) {
             referenceLabel={referenceLabel}
             referenceUrl={referenceUrl}
             referenceError={referenceError}
+            accountActions={{
+              onCreate: handleCreateAccount,
+              onUpdate: handleUpdateAccount,
+              onStatus: handleAccountStatus,
+            }}
+            allowanceActions={{
+              onCreate: handleCreateAllowance,
+              onUpdate: handleUpdateAllowance,
+              onStatus: handleAllowanceStatus,
+            }}
             onEditName={setEditName}
             onEditDescription={setEditDescription}
             onEditCategory={setEditCategory}
@@ -625,6 +756,26 @@ function NativeResourcesPage({ store }: { store: ResourceStore }) {
                       ))}
                     </select>
                   </div>
+                  <div>
+                    <Label htmlFor="resource-allowance-filter">Filter by allowance status</Label>
+                    <select
+                      id="resource-allowance-filter"
+                      className="merlin-select"
+                      value={allowanceFilter}
+                      onChange={(event) =>
+                        setAllowanceFilter(
+                          event.target.value as ResourceListQuery["allowanceStatus"],
+                        )
+                      }
+                    >
+                      <option value="all">All allowance states</option>
+                      {ALLOWANCE_STATUS_FILTERS.map((status) => (
+                        <option key={status} value={status}>
+                          {ALLOWANCE_STATUS_FILTER_LABELS[status]}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
                 <div
                   className="merlin-resource-category-filters"
@@ -695,6 +846,9 @@ function NativeResourcesPage({ store }: { store: ResourceStore }) {
                         >
                           {READINESS_LABELS[resource.readiness]}
                         </span>
+                        {resource.allowanceSummary ? (
+                          <AllowanceBadges summary={resource.allowanceSummary} />
+                        ) : null}
                         <Button
                           type="button"
                           size="sm"
@@ -717,10 +871,11 @@ function NativeResourcesPage({ store }: { store: ResourceStore }) {
                           role="region"
                           aria-label={`Accounts for ${resource.name}`}
                         >
-                          <p className="merlin-metadata">
-                            Account records are not available yet. Multiple accounts per resource
-                            arrive in the next Resources milestone.
-                          </p>
+                          <ResourceAccountsPreview
+                            store={store}
+                            resourceId={resource.id}
+                            resourceName={resource.name}
+                          />
                         </div>
                       ) : null}
                     </li>
@@ -732,6 +887,28 @@ function NativeResourcesPage({ store }: { store: ResourceStore }) {
         )}
       </section>
     </div>
+  )
+}
+
+function AllowanceBadges({ summary }: { summary: ResourceAllowanceListSummary }) {
+  return (
+    <>
+      {summary.statuses.map((status: AllowanceStatus) => (
+        <span
+          key={status}
+          className="merlin-resource-badge"
+          data-kind="allowance"
+          data-value={status}
+        >
+          {ALLOWANCE_STATUS_LABELS[status]}
+        </span>
+      ))}
+      {summary.expiring ? (
+        <span className="merlin-resource-badge" data-kind="allowance" data-value="expiring">
+          Expiring
+        </span>
+      ) : null}
+    </>
   )
 }
 
@@ -778,6 +955,8 @@ function ResourceDetailView({
   referenceLabel,
   referenceUrl,
   referenceError,
+  accountActions,
+  allowanceActions,
   onEditName,
   onEditDescription,
   onEditCategory,
@@ -802,6 +981,8 @@ function ResourceDetailView({
   referenceLabel: string
   referenceUrl: string
   referenceError: string | null
+  accountActions: AccountActions
+  allowanceActions: AllowanceActions
   onEditName: (value: string) => void
   onEditDescription: (value: string) => void
   onEditCategory: (value: ResourceCategory) => void
@@ -1084,25 +1265,27 @@ function ResourceDetailView({
         ) : null}
       </section>
 
-      <section className="merlin-surface" aria-labelledby="resource-accounts-title">
-        <h3 className="merlin-section-title" id="resource-accounts-title">
-          Accounts
-        </h3>
-        <p className="merlin-metadata">
-          Account records are not available yet. Multiple accounts per resource arrive in the next
-          Resources milestone. No account, balance, or usage value is inferred here.
-        </p>
-      </section>
+      <AccountsSection
+        resourceName={resource.name}
+        accounts={detail.accounts}
+        busy={busy}
+        editable={!archived}
+        onCreate={accountActions.onCreate}
+        onUpdate={accountActions.onUpdate}
+        onStatus={accountActions.onStatus}
+      />
 
-      <section className="merlin-surface" aria-labelledby="resource-allowances-title">
-        <h3 className="merlin-section-title" id="resource-allowances-title">
-          Allowances
-        </h3>
-        <p className="merlin-metadata">
-          Allowance tracking is not available yet. Merlin does not invent a balance, quota, or reset
-          schedule for this resource.
-        </p>
-      </section>
+      <AllowancesSection
+        resourceName={resource.name}
+        accounts={detail.accounts}
+        sharedAllowances={detail.sharedAllowances}
+        accountAllowances={detail.accountAllowances}
+        busy={busy}
+        editable={!archived}
+        onCreate={allowanceActions.onCreate}
+        onUpdate={allowanceActions.onUpdate}
+        onStatus={allowanceActions.onStatus}
+      />
 
       <section className="merlin-surface" aria-labelledby="resource-launch-title">
         <h3 className="merlin-section-title" id="resource-launch-title">
