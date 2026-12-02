@@ -1,5 +1,6 @@
 pub mod activity;
 pub mod allowances;
+pub mod api_keys;
 pub mod attachments;
 pub mod backups;
 pub mod conflicts;

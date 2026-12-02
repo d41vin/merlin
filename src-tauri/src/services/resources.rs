@@ -5,6 +5,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::db::allowances::AllowancesRepository;
+use crate::db::api_keys::ApiKeysRepository;
 use crate::db::resource_accounts::{ResourceAccountRecord, ResourceAccountsRepository};
 use crate::db::resources::{
     NewHistoryEvent, ResourceHistoryEventRecord, ResourceRecord, ResourceReferenceRecord,
@@ -18,6 +19,7 @@ use crate::services::allowances::{
     summarize_records, AllowanceCapacity, AllowanceScope, AllowanceStatusFilter, AllowanceSummary,
     ResourceAllowanceListSummary,
 };
+use crate::services::api_keys::ApiKeySummary;
 use crate::services::launch::ValidatedHttpsUrl;
 use crate::services::readiness::{
     combined_capacity, AccessRouteState, AccountReadiness, ReadinessInput,
@@ -127,6 +129,9 @@ pub enum ResourceHistoryEventType {
     AllowanceStatusChanged,
     UsageRecorded,
     AllowanceVerified,
+    CredentialCreated,
+    CredentialUpdated,
+    CredentialArchived,
 }
 
 impl ResourceHistoryEventType {
@@ -145,6 +150,9 @@ impl ResourceHistoryEventType {
             "allowance_status_changed" => Some(Self::AllowanceStatusChanged),
             "usage_recorded" => Some(Self::UsageRecorded),
             "allowance_verified" => Some(Self::AllowanceVerified),
+            "credential_created" => Some(Self::CredentialCreated),
+            "credential_updated" => Some(Self::CredentialUpdated),
+            "credential_archived" => Some(Self::CredentialArchived),
             _ => None,
         }
     }
@@ -164,6 +172,9 @@ impl ResourceHistoryEventType {
             Self::AllowanceStatusChanged => "allowance_status_changed",
             Self::UsageRecorded => "usage_recorded",
             Self::AllowanceVerified => "allowance_verified",
+            Self::CredentialCreated => "credential_created",
+            Self::CredentialUpdated => "credential_updated",
+            Self::CredentialArchived => "credential_archived",
         }
     }
 }
@@ -212,6 +223,7 @@ pub struct ResourceDetail {
     pub resource: ResourceSummary,
     pub references: Vec<ResourceReferenceSummary>,
     pub accounts: Vec<ResourceAccountSummary>,
+    pub api_keys: Vec<ApiKeySummary>,
     pub shared_allowances: Vec<AllowanceSummary>,
     pub account_allowances: Vec<AllowanceSummary>,
     pub usage_records: Vec<UsageRecordSummary>,
@@ -266,6 +278,7 @@ pub struct ResourceService<'a> {
     accounts: ResourceAccountsRepository<'a>,
     allowances: AllowancesRepository<'a>,
     usage: UsageRepository<'a>,
+    api_keys: ApiKeysRepository<'a>,
 }
 
 impl<'a> ResourceService<'a> {
@@ -275,6 +288,7 @@ impl<'a> ResourceService<'a> {
             accounts: ResourceAccountsRepository::new(database),
             allowances: AllowancesRepository::new(database),
             usage: UsageRepository::new(database),
+            api_keys: ApiKeysRepository::new(database),
         }
     }
 
@@ -326,6 +340,12 @@ impl<'a> ResourceService<'a> {
             .iter()
             .map(ResourceAccountSummary::from_record)
             .collect::<Result<Vec<_>, _>>()?;
+        let api_keys = self
+            .api_keys
+            .list_for_resource(&resource.id)?
+            .iter()
+            .map(ApiKeySummary::from_record)
+            .collect::<Result<Vec<_>, _>>()?;
         let allowance_records = self.allowances.list_for_resource(&resource.id)?;
         let usage_records = self.usage.list_for_resource(&resource.id)?;
         let allowances = summarize_records(
@@ -364,6 +384,7 @@ impl<'a> ResourceService<'a> {
             resource: ResourceSummary::from_record(&resource, allowance_summary, readiness)?,
             references,
             accounts,
+            api_keys,
             shared_allowances,
             account_allowances,
             usage_records,

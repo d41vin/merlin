@@ -1320,6 +1320,85 @@
   gap: 4px;
 }
 
+.merlin-api-keys {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: var(--border-width) dashed var(--border-hairline);
+}
+
+.merlin-api-key-title {
+  margin: 0 0 2px;
+  color: var(--text-tertiary);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: var(--tracking-control);
+  text-transform: uppercase;
+}
+
+.merlin-api-key-list {
+  display: grid;
+  gap: 4px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.merlin-api-key {
+  display: grid;
+  gap: 2px;
+  padding: 6px 8px;
+  border: var(--border-width) solid var(--border-hairline);
+  border-radius: var(--radius-control);
+  background: var(--bg-surface-2);
+}
+
+.merlin-api-key-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.merlin-api-key-label {
+  color: var(--text-primary);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.merlin-api-key-value {
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.merlin-api-key-value[data-revealed="true"] {
+  color: var(--text-primary);
+}
+
+.merlin-api-key-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.merlin-api-key-edit {
+  display: grid;
+  gap: 6px;
+  padding: 6px 0 0;
+}
+
+.merlin-api-key-edit > div {
+  display: grid;
+  gap: 4px;
+}
+
+.merlin-resource-badge[data-kind="api-key"][data-value="archived"] {
+  border-color: var(--border-hairline);
+  color: var(--text-secondary);
+}
+
 .merlin-allowance-group {
   margin-top: var(--panel-padding);
 }

@@ -10,6 +10,9 @@ import {
   type AllowanceSummary,
   type AllowanceUpdateInput,
   type AllowanceVerifyInput,
+  type ApiKeyCreateInput,
+  type ApiKeyReveal,
+  type ApiKeySummary,
   type ResourceAccountCreateInput,
   type ResourceAccountSummary,
   type ResourceAccountUpdateInput,
@@ -108,6 +111,8 @@ function fakeResourceStore(initial: ResourceSummary[]) {
   const allowances = new Map<string, AllowanceSummary[]>()
   const usage = new Map<string, UsageRecordSummary[]>()
   const aggregates = new Map<string, AllowanceAggregate[]>()
+  const apiKeys = new Map<string, ApiKeySummary[]>()
+  const apiSecrets = new Map<string, string>()
   let sequence = 0
 
   for (const item of resources) {
@@ -159,6 +164,7 @@ function fakeResourceStore(initial: ResourceSummary[]) {
         resource: withSummary(found),
         references: [...(references.get(resourceId) ?? [])],
         accounts: [...(accounts.get(resourceId) ?? [])],
+        apiKeys: [...(apiKeys.get(resourceId) ?? [])],
         sharedAllowances: resourceAllowances.filter((item) => item.scope === "resource_shared"),
         accountAllowances: resourceAllowances.filter((item) => item.scope === "account_specific"),
         usageRecords: [...(usage.get(resourceId) ?? [])],
@@ -426,6 +432,83 @@ function fakeResourceStore(initial: ResourceSummary[]) {
         return { ...updated }
       },
     ),
+    createApiKey: vi.fn(
+      async (
+        resourceId: string,
+        accountId: string,
+        input: ApiKeyCreateInput,
+      ): Promise<ApiKeySummary> => {
+        sequence += 1
+        const created: ApiKeySummary = {
+          id: `api-key-${sequence}`,
+          resourceId,
+          accountId,
+          label: input.label.trim(),
+          maskedIdentifier: input.maskedIdentifier,
+          lastUsedAt: null,
+          archivedAt: null,
+          createdAt: "2026-12-02T00:00:00Z",
+          updatedAt: "2026-12-02T00:00:00Z",
+        }
+        apiKeys.set(resourceId, [...(apiKeys.get(resourceId) ?? []), created])
+        apiSecrets.set(created.id, input.secret)
+        appendHistory(resourceId, "credential_created", "API key added")
+        return { ...created }
+      },
+    ),
+    updateApiKeyLabel: vi.fn(
+      async (
+        resourceId: string,
+        _accountId: string,
+        keyId: string,
+        label: string,
+      ): Promise<ApiKeySummary> => {
+        const list = apiKeys.get(resourceId) ?? []
+        const current = list.find((item) => item.id === keyId)
+        if (!current) throw new Error("missing API key")
+        const updated: ApiKeySummary = { ...current, label: label.trim() }
+        apiKeys.set(
+          resourceId,
+          list.map((item) => (item.id === keyId ? updated : item)),
+        )
+        appendHistory(resourceId, "credential_updated", "API key label updated")
+        return { ...updated }
+      },
+    ),
+    archiveApiKey: vi.fn(
+      async (resourceId: string, _accountId: string, keyId: string): Promise<ApiKeySummary> => {
+        const list = apiKeys.get(resourceId) ?? []
+        const current = list.find((item) => item.id === keyId)
+        if (!current) throw new Error("missing API key")
+        const updated: ApiKeySummary = {
+          ...current,
+          archivedAt: "2026-12-02T00:00:00Z",
+          updatedAt: "2026-12-02T00:00:00Z",
+        }
+        apiKeys.set(
+          resourceId,
+          list.map((item) => (item.id === keyId ? updated : item)),
+        )
+        appendHistory(resourceId, "credential_archived", "API key archived")
+        return { ...updated }
+      },
+    ),
+    listApiKeys: vi.fn(async (resourceId: string, accountId: string) =>
+      (apiKeys.get(resourceId) ?? []).filter((item) => item.accountId === accountId),
+    ),
+    revealApiKey: vi.fn(
+      async (resourceId: string, _accountId: string, keyId: string): Promise<ApiKeyReveal> => {
+        const key = (apiKeys.get(resourceId) ?? []).find((item) => item.id === keyId)
+        if (!key) throw new Error("missing API key")
+        return { key: { ...key }, secret: apiSecrets.get(keyId) ?? "" }
+      },
+    ),
+    hideApiKey: vi.fn(async (resourceId: string, _accountId: string, keyId: string) => {
+      const key = (apiKeys.get(resourceId) ?? []).find((item) => item.id === keyId)
+      if (!key) throw new Error("missing API key")
+      return { ...key }
+    }),
+    copyApiKey: vi.fn(async () => undefined),
   }
 
   return {
@@ -439,6 +522,7 @@ function fakeResourceStore(initial: ResourceSummary[]) {
     setUsage: (resourceId: string, list: UsageRecordSummary[]) => usage.set(resourceId, list),
     setAggregates: (resourceId: string, list: AllowanceAggregate[]) =>
       aggregates.set(resourceId, list),
+    setApiKeys: (resourceId: string, list: ApiKeySummary[]) => apiKeys.set(resourceId, list),
   }
 }
 
@@ -924,6 +1008,50 @@ describe("resources page", () => {
     )
     expect(within(detail).getByText("Promotional account")).toBeInTheDocument()
     expect(within(detail).getAllByText("Unassigned").length).toBeGreaterThan(0)
+  })
+
+  it("creates, masks, reveals, hides, and copies API keys through the resource detail", async () => {
+    const user = userEvent.setup()
+    const { store, setAccounts } = fakeResourceStore([resource()])
+    setAccounts("resource-copilot", [account()])
+    render(<ResourcesPage store={store} />)
+    await screen.findByRole("list", { name: "Resources" })
+    await user.click(screen.getByRole("button", { name: "Open GitHub Copilot" }))
+    const detail = await screen.findByRole("article", {
+      name: "Resource detail: GitHub Copilot",
+    })
+
+    await user.click(within(detail).getByRole("button", { name: "Add API key" }))
+    const dialog = screen.getByRole("dialog", { name: "Add API key to Primary account" })
+    await user.type(within(dialog).getByLabelText("API key label"), "Production key")
+    await user.type(
+      within(dialog).getByLabelText("Masked identifier hint (optional)"),
+      "sk-...abcd",
+    )
+    await user.type(within(dialog).getByLabelText("API key value"), "synthetic-key-value")
+    await user.click(within(dialog).getByRole("button", { name: "Create API key" }))
+
+    expect(await screen.findByText(/API key added\./)).toBeInTheDocument()
+    expect(store.createApiKey).toHaveBeenCalledWith("resource-copilot", "account-primary", {
+      label: "Production key",
+      maskedIdentifier: "sk-...abcd",
+      secret: "synthetic-key-value",
+    })
+    expect(within(detail).getByText("sk-...abcd")).toBeInTheDocument()
+    expect(within(detail).queryByText("synthetic-key-value")).toBeNull()
+
+    await user.click(within(detail).getByRole("button", { name: "Reveal API key Production key" }))
+    expect(await within(detail).findByText("synthetic-key-value")).toBeInTheDocument()
+    await user.click(within(detail).getByRole("button", { name: "Hide API key Production key" }))
+    await waitFor(() => expect(within(detail).queryByText("synthetic-key-value")).toBeNull())
+
+    await user.click(within(detail).getByRole("button", { name: "Copy API key Production key" }))
+    expect(await screen.findByText(/copied to the clipboard/)).toBeInTheDocument()
+    expect(store.copyApiKey).toHaveBeenCalledWith(
+      "resource-copilot",
+      "account-primary",
+      expect.any(String),
+    )
   })
 
   it("shows shared allowances once, labels overrides, and keeps Unknown distinct from zero", async () => {

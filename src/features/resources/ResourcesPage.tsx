@@ -8,6 +8,7 @@ import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { AccountsSection, ResourceAccountsPreview } from "@/features/resources/AccountsSection"
 import { AllowancesSection } from "@/features/resources/AllowancesSection"
+import type { ApiKeyActions } from "@/features/resources/ApiKeysSection"
 import { filterResources, resourceCategoryCounts } from "@/resources/list"
 import {
   ALLOWANCE_STATUS_FILTERS,
@@ -26,6 +27,7 @@ import {
   type AllowanceStatus,
   type AllowanceUpdateInput,
   type AllowanceVerifyInput,
+  type ApiKeyCreateInput,
   type OwnershipStatus,
   type ResourceAccountCreateInput,
   type ResourceAccountUpdateInput,
@@ -516,6 +518,54 @@ function NativeResourcesPage({ store }: { store: ResourceStore }) {
     }
   }
 
+  async function handleCreateApiKey(accountId: string, input: ApiKeyCreateInput) {
+    if (!detail) return
+    setBusy(true)
+    try {
+      await store.createApiKey(detail.resource.id, accountId, input)
+      await refreshSelectedResource()
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleUpdateApiKeyLabel(accountId: string, keyId: string, label: string) {
+    if (!detail) return
+    setBusy(true)
+    try {
+      await store.updateApiKeyLabel(detail.resource.id, accountId, keyId, label)
+      await refreshSelectedResource()
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleArchiveApiKey(accountId: string, keyId: string) {
+    if (!detail) return
+    setBusy(true)
+    try {
+      await store.archiveApiKey(detail.resource.id, accountId, keyId)
+      await refreshSelectedResource()
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleRevealApiKey(accountId: string, keyId: string) {
+    if (!detail) throw new Error("resource detail is unavailable")
+    return store.revealApiKey(detail.resource.id, accountId, keyId)
+  }
+
+  async function handleHideApiKey(accountId: string, keyId: string) {
+    if (!detail) throw new Error("resource detail is unavailable")
+    return store.hideApiKey(detail.resource.id, accountId, keyId)
+  }
+
+  async function handleCopyApiKey(accountId: string, keyId: string) {
+    if (!detail) throw new Error("resource detail is unavailable")
+    await store.copyApiKey(detail.resource.id, accountId, keyId)
+  }
+
   function toggleExpanded(resourceId: string) {
     setExpanded((current) =>
       current.includes(resourceId)
@@ -573,6 +623,14 @@ function NativeResourcesPage({ store }: { store: ResourceStore }) {
               onCreate: handleCreateAccount,
               onUpdate: handleUpdateAccount,
               onStatus: handleAccountStatus,
+            }}
+            apiKeyActions={{
+              onCreate: handleCreateApiKey,
+              onUpdateLabel: handleUpdateApiKeyLabel,
+              onArchive: handleArchiveApiKey,
+              onReveal: handleRevealApiKey,
+              onHide: handleHideApiKey,
+              onCopy: handleCopyApiKey,
             }}
             allowanceActions={{
               onCreate: handleCreateAllowance,
@@ -990,6 +1048,7 @@ function ResourceDetailView({
   referenceUrl,
   referenceError,
   accountActions,
+  apiKeyActions,
   allowanceActions,
   onEditName,
   onEditDescription,
@@ -1016,6 +1075,7 @@ function ResourceDetailView({
   referenceUrl: string
   referenceError: string | null
   accountActions: AccountActions
+  apiKeyActions: ApiKeyActions
   allowanceActions: AllowanceActions
   onEditName: (value: string) => void
   onEditDescription: (value: string) => void
@@ -1302,6 +1362,8 @@ function ResourceDetailView({
       <AccountsSection
         resourceName={resource.name}
         accounts={detail.accounts}
+        apiKeys={detail.apiKeys}
+        apiKeyActions={apiKeyActions}
         busy={busy}
         editable={!archived}
         onCreate={accountActions.onCreate}

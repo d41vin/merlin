@@ -32,6 +32,8 @@ pub enum AppErrorCode {
     Credential,
     CredentialNotFound,
     InvalidCredentialReference,
+    InvalidApiKey,
+    Clipboard,
     Crypto,
     UnsupportedPlatform,
     InvalidUrl,

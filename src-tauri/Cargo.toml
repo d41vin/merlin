@@ -22,7 +22,7 @@ refinery = { version = "=0.10.0", default-features = false, features = ["rusqlit
 notify = { version = "=9.0.0" }
 keyring = { version = "=4.2.0" }
 aes-gcm = { version = "=0.11.1", features = ["zeroize"] }
-zeroize = { version = "=1.9.2", features = ["derive"] }
+zeroize = { version = "=1.9.2", features = ["derive", "serde"] }
 sha2 = { version = "=0.11.1" }
 hex = { version = "=0.4.3" }
 uuid = { version = "=1.29.3", features = ["v4"] }
@@ -34,6 +34,7 @@ windows = { version = "=0.62.2", features = [
     "Win32_Security_Cryptography",
     "Win32_System_Memory",
     "Win32_Storage_FileSystem",
+    "Win32_System_DataExchange",
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }

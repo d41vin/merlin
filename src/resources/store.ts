@@ -5,6 +5,9 @@ import type {
   AllowanceSummary,
   AllowanceUpdateInput,
   AllowanceVerifyInput,
+  ApiKeyCreateInput,
+  ApiKeyReveal,
+  ApiKeySummary,
   ResourceAccountCreateInput,
   ResourceAccountSummary,
   ResourceAccountUpdateInput,
@@ -63,6 +66,22 @@ export interface ResourceStore {
     allowanceId: string,
     input: AllowanceVerifyInput,
   ): Promise<AllowanceSummary>
+  createApiKey(
+    resourceId: string,
+    accountId: string,
+    input: ApiKeyCreateInput,
+  ): Promise<ApiKeySummary>
+  updateApiKeyLabel(
+    resourceId: string,
+    accountId: string,
+    keyId: string,
+    label: string,
+  ): Promise<ApiKeySummary>
+  archiveApiKey(resourceId: string, accountId: string, keyId: string): Promise<ApiKeySummary>
+  listApiKeys(resourceId: string, accountId: string): Promise<ApiKeySummary[]>
+  revealApiKey(resourceId: string, accountId: string, keyId: string): Promise<ApiKeyReveal>
+  hideApiKey(resourceId: string, accountId: string, keyId: string): Promise<ApiKeySummary>
+  copyApiKey(resourceId: string, accountId: string, keyId: string): Promise<void>
 }
 
 export function createResourceStore(): ResourceStore {
@@ -115,6 +134,25 @@ export function createResourceStore(): ResourceStore {
           allowanceId,
           input,
         }),
+      createApiKey: (resourceId, accountId, input) =>
+        invoke<ApiKeySummary>("api_key_create", { resourceId, accountId, input }),
+      updateApiKeyLabel: (resourceId, accountId, keyId, label) =>
+        invoke<ApiKeySummary>("api_key_update_label", {
+          resourceId,
+          accountId,
+          keyId,
+          input: { label },
+        }),
+      archiveApiKey: (resourceId, accountId, keyId) =>
+        invoke<ApiKeySummary>("api_key_archive", { resourceId, accountId, keyId }),
+      listApiKeys: (resourceId, accountId) =>
+        invoke<ApiKeySummary[]>("api_key_list", { resourceId, accountId }),
+      revealApiKey: (resourceId, accountId, keyId) =>
+        invoke<ApiKeyReveal>("api_key_reveal", { resourceId, accountId, keyId }),
+      hideApiKey: (resourceId, accountId, keyId) =>
+        invoke<ApiKeySummary>("api_key_hide", { resourceId, accountId, keyId }),
+      copyApiKey: (resourceId, accountId, keyId) =>
+        invoke<void>("api_key_copy", { resourceId, accountId, keyId }),
     }
   }
 
@@ -137,5 +175,12 @@ export function createResourceStore(): ResourceStore {
     setAllowanceStatus: unavailable,
     createUsage: unavailable,
     verifyAllowance: unavailable,
+    createApiKey: unavailable,
+    updateApiKeyLabel: unavailable,
+    archiveApiKey: unavailable,
+    listApiKeys: unavailable,
+    revealApiKey: unavailable,
+    hideApiKey: unavailable,
+    copyApiKey: unavailable,
   }
 }

@@ -5,10 +5,12 @@ import { Dialog } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
+import { ApiKeysSection, type ApiKeyActions } from "@/features/resources/ApiKeysSection"
 import {
   ACCOUNT_STATUSES,
   ACCOUNT_STATUS_LABELS,
   type AccountStatus,
+  type ApiKeySummary,
   type ResourceAccountCreateInput,
   type ResourceAccountSummary,
   type ResourceAccountUpdateInput,
@@ -19,6 +21,8 @@ import type { ResourceStore } from "@/resources/store"
 interface AccountsSectionProps {
   resourceName: string
   accounts: ResourceAccountSummary[]
+  apiKeys: ApiKeySummary[]
+  apiKeyActions: ApiKeyActions
   busy: boolean
   editable: boolean
   showHeading?: boolean
@@ -30,6 +34,8 @@ interface AccountsSectionProps {
 export function AccountsSection({
   resourceName,
   accounts,
+  apiKeys,
+  apiKeyActions,
   busy,
   editable,
   showHeading = true,
@@ -199,6 +205,13 @@ export function AccountsSection({
                 </div>
               </div>
               {account.notes ? <p className="merlin-account-notes">{account.notes}</p> : null}
+              <ApiKeysSection
+                account={account}
+                keys={apiKeys.filter((key) => key.accountId === account.id)}
+                editable={editable}
+                busy={busy}
+                actions={apiKeyActions}
+              />
               {editingId === account.id ? (
                 <form
                   className="merlin-account-edit"
@@ -373,6 +386,19 @@ export function ResourceAccountsPreview({
       <AccountsSection
         resourceName={resourceName}
         accounts={detail.accounts}
+        apiKeys={detail.apiKeys}
+        apiKeyActions={{
+          onCreate: async () => undefined,
+          onUpdateLabel: async () => undefined,
+          onArchive: async () => undefined,
+          onReveal: async () => {
+            throw new Error("API keys are read-only in the preview")
+          },
+          onHide: async () => {
+            throw new Error("API keys are read-only in the preview")
+          },
+          onCopy: async () => undefined,
+        }}
         busy={false}
         editable={false}
         showHeading={false}

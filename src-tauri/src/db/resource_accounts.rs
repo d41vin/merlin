@@ -180,7 +180,7 @@ pub(crate) fn new_account_id() -> String {
     Uuid::new_v4().to_string()
 }
 
-fn validate_account_id(account_id: &str) -> Result<(), AppError> {
+pub(crate) fn validate_account_id(account_id: &str) -> Result<(), AppError> {
     let parsed = Uuid::parse_str(account_id)
         .map_err(|_| AppError::new(AppErrorCode::InvalidResource, "invalid account ID"))?;
     if parsed.to_string() != account_id {

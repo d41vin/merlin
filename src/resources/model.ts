@@ -42,6 +42,9 @@ export type ResourceHistoryEventType =
   | "allowance_status_changed"
   | "usage_recorded"
   | "allowance_verified"
+  | "credential_created"
+  | "credential_updated"
+  | "credential_archived"
 
 export const RESOURCE_HISTORY_EVENT_LABELS: Record<ResourceHistoryEventType, string> = {
   resource_created: "Created",
@@ -57,6 +60,9 @@ export const RESOURCE_HISTORY_EVENT_LABELS: Record<ResourceHistoryEventType, str
   allowance_status_changed: "Allowance status changed",
   usage_recorded: "Manual usage recorded",
   allowance_verified: "Allowance verified",
+  credential_created: "API key added",
+  credential_updated: "API key label updated",
+  credential_archived: "API key archived",
 }
 
 export const ACCOUNT_STATUSES = ["active", "idle", "unassigned", "archived"] as const
@@ -238,6 +244,29 @@ export interface ResourceAccountSummary {
   updatedAt: string
 }
 
+export interface ApiKeySummary {
+  id: string
+  resourceId: string
+  accountId: string
+  label: string
+  maskedIdentifier: string | null
+  lastUsedAt: string | null
+  archivedAt: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface ApiKeyCreateInput {
+  label: string
+  maskedIdentifier: string | null
+  secret: string
+}
+
+export interface ApiKeyReveal {
+  key: ApiKeySummary
+  secret: string
+}
+
 export interface AllowanceSummary {
   id: string
   resourceId: string
@@ -309,6 +338,7 @@ export interface ResourceDetail {
   resource: ResourceSummary
   references: ResourceReferenceSummary[]
   accounts: ResourceAccountSummary[]
+  apiKeys: ApiKeySummary[]
   sharedAllowances: AllowanceSummary[]
   accountAllowances: AllowanceSummary[]
   usageRecords: UsageRecordSummary[]

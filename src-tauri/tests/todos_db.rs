@@ -95,7 +95,7 @@ fn v13_database_upgrades_to_v14_and_reopens_idempotently() {
             .expect("reopen applies migrations idempotently");
         assert_eq!(
             database_error_count(&database),
-            20,
+            21,
             "migration history must not duplicate"
         );
     }
@@ -106,7 +106,7 @@ fn v13_database_upgrades_to_v14_and_reopens_idempotently() {
             row.get(0)
         })
         .expect("count migrations");
-    assert_eq!(migration_count, 20);
+    assert_eq!(migration_count, 21);
     let project_name: String = connection
         .query_row(
             "SELECT name FROM projects WHERE id = '11111111-1111-4111-8111-111111111111'",
