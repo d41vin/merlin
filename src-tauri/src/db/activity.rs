@@ -70,7 +70,7 @@ impl<'a> ActivityRepository<'a> {
     }
 }
 
-fn insert_event(
+pub(crate) fn insert_event(
     connection: &rusqlite::Connection,
     event: &ActivityEventRecord,
 ) -> Result<usize, AppError> {

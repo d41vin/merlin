@@ -988,6 +988,22 @@ describe("resources page", () => {
     )
   })
 
+  it("opens the requested canonical resource ID from typed navigation", async () => {
+    const { store } = fakeResourceStore([
+      resource({ id: "resource-requested", name: "Requested resource" }),
+    ])
+    render(<ResourcesPage store={store} requestedResourceId="resource-requested" />)
+
+    const detail = await screen.findByRole("article", {
+      name: "Resource detail: Requested resource",
+    })
+    await waitFor(() => expect(detail).toHaveFocus())
+    expect(store.get).toHaveBeenCalledWith("resource-requested")
+    expect(screen.getByRole("button", { name: "Back to resources" })).toBeInTheDocument()
+    expect(window.localStorage.length).toBe(0)
+    expect(window.sessionStorage.length).toBe(0)
+  })
+
   it("shows overview, references, honest missing sections, and non-secret history", async () => {
     const user = userEvent.setup()
     const { store } = fakeResourceStore([resource({ sourceUrl: "https://example.com/source" })])

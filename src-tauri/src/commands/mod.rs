@@ -27,8 +27,9 @@ pub use projects::{
     project_get, projects_list, repository_connect,
 };
 pub use resources::{
-    resource_claim, resource_create, resource_get, resource_reference_add,
-    resource_reference_remove, resource_update, resources_list,
+    project_resource_allocations_list, resource_allocation_allocate, resource_allocation_remove,
+    resource_claim, resource_create, resource_get, resource_project_allocations_list,
+    resource_reference_add, resource_reference_remove, resource_update, resources_list,
 };
 pub use settings::{
     settings_get, settings_set_density, settings_set_reduce_motion, settings_set_theme,

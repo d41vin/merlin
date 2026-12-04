@@ -13,6 +13,11 @@ import { createDocsStore } from "@/docs/store"
 import type { ActivityEvent, ActivityRefreshResult } from "@/activity/model"
 import type { ActivityStore } from "@/activity/store"
 import type { ProjectSummary } from "@/projects/model"
+import {
+  createResourceAllocationStore,
+  type ResourceAllocationStore,
+} from "@/resources/allocation-store"
+import { createResourceStore, type ResourceStore } from "@/resources/store"
 import type { TodoDetail, TodoSummary } from "@/todos/model"
 import type { TodoStore } from "@/todos/store"
 
@@ -42,6 +47,7 @@ function project(overrides: Partial<ProjectSummary> = {}): ProjectSummary {
     nextMilestone: null,
     projectStorePath: `C:/data/project-store/${id}`,
     projectStoreReady: true,
+    resourcesAllocated: 0,
     ...overrides,
   }
 }
@@ -100,6 +106,21 @@ function fakeActivityStore(
   }
 }
 
+function nativeResourceStore(): ResourceStore {
+  return { ...createResourceStore(), kind: "native", list: vi.fn(async () => []) }
+}
+
+function nativeAllocationStore(): ResourceAllocationStore {
+  return {
+    ...createResourceAllocationStore(),
+    kind: "native",
+    listProject: vi.fn(async () => []),
+    listResource: vi.fn(async () => []),
+    allocate: vi.fn(),
+    unallocate: vi.fn(),
+  }
+}
+
 function workbench(
   store: LayoutStore,
   overrides: Partial<ProjectSummary> = {},
@@ -113,6 +134,8 @@ function workbench(
   }> = {},
   todoStore: TodoStore = fakeTodoStore(),
   activityStore: ActivityStore = fakeActivityStore(),
+  resourceStore: ResourceStore = nativeResourceStore(),
+  allocationStore: ResourceAllocationStore = nativeAllocationStore(),
 ) {
   const summary = project(overrides)
   return (
@@ -125,8 +148,11 @@ function workbench(
       docsRevision={0}
       docsFocusRequest={null}
       projects={[summary]}
+      resourceStore={resourceStore}
+      allocationStore={allocationStore}
       detailsOpen={false}
       busy={false}
+      onOpenResource={vi.fn()}
       onToggleDetails={handlers.onToggleDetails ?? vi.fn()}
       onOpenDetails={handlers.onOpenDetails ?? vi.fn()}
       onRestore={handlers.onRestore ?? vi.fn()}
@@ -356,22 +382,24 @@ describe("project workbench panels", () => {
     expect(await screen.findByText("No todos yet.")).toBeInTheDocument()
     expect(await screen.findByText("No activity yet.")).toBeInTheDocument()
     expect(screen.getByText(/Earliest Git commit/)).toBeInTheDocument()
-    expect(screen.getByText(/Resources are not available until Phase 4/)).toBeInTheDocument()
+    expect(
+      await screen.findByText(/No resources are allocated to this project/),
+    ).toBeInTheDocument()
     expect(screen.queryByText(/\b0\b.*(todos?|resources?|accounts?|activity)/i)).toBeNull()
     expect(screen.getByRole("region", { name: "Docs" })).toBeInTheDocument()
   }, 30_000)
 
-  it("keeps the Resources panel honestly empty until Phase 4", async () => {
+  it("keeps the Resources panel honestly empty without fabricated usage or balances", async () => {
     const { store } = fakeLayoutStore()
     render(workbench(store))
     await screen.findByText("Panel layout is global across projects.")
 
     const resources = screen.getByRole("region", { name: "Resources" })
     expect(
-      within(resources).getByText(/Resources are not available until Phase 4/),
+      await within(resources).findByText(/No resources are allocated to this project/),
     ).toBeInTheDocument()
     expect(
-      within(resources).getByText(/No accounts, allocations, usage, or balances are shown/),
+      within(resources).getByText(/records no usage, balance, or consumption/),
     ).toBeInTheDocument()
     expect(within(resources).queryByText(/\b0\b/)).toBeNull()
     expect(within(resources).queryByText(/[$%]/)).toBeNull()

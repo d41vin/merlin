@@ -51,6 +51,7 @@ export type ResourceHistoryEventType =
   | "model_association_added"
   | "model_association_updated"
   | "model_association_removed"
+  | "resource_unallocated"
 
 export const RESOURCE_HISTORY_EVENT_LABELS: Record<ResourceHistoryEventType, string> = {
   resource_created: "Created",
@@ -75,6 +76,7 @@ export const RESOURCE_HISTORY_EVENT_LABELS: Record<ResourceHistoryEventType, str
   model_association_added: "Project association added",
   model_association_updated: "Project association updated",
   model_association_removed: "Project association removed",
+  resource_unallocated: "Project allocation removed",
 }
 
 export const ACCOUNT_STATUSES = ["active", "idle", "unassigned", "archived"] as const
@@ -345,6 +347,31 @@ export type ModelAssociationOutcome = "created" | "existing"
 export interface ModelAssociationResult {
   outcome: ModelAssociationOutcome
   association: ModelProjectAssociationSummary
+}
+
+export interface AllocatedResourceSummary {
+  id: string
+  name: string
+  category: ResourceCategory
+  ownership: OwnershipStatus
+}
+
+export interface ProjectResourceAllocationSummary {
+  id: string
+  projectId: string
+  allocatedAt: string
+  notes: string
+  resource: AllocatedResourceSummary
+  accounts: ResourceAccountSummary[]
+}
+
+export interface ResourceProjectAllocationSummary {
+  id: string
+  resourceId: string
+  projectId: string
+  projectName: string
+  allocatedAt: string
+  notes: string
 }
 
 export interface AllowanceSummary {

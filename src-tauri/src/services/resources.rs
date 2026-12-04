@@ -141,6 +141,7 @@ pub enum ResourceHistoryEventType {
     ModelAssociationAdded,
     ModelAssociationUpdated,
     ModelAssociationRemoved,
+    ResourceUnallocated,
 }
 
 impl ResourceHistoryEventType {
@@ -168,6 +169,7 @@ impl ResourceHistoryEventType {
             "model_association_added" => Some(Self::ModelAssociationAdded),
             "model_association_updated" => Some(Self::ModelAssociationUpdated),
             "model_association_removed" => Some(Self::ModelAssociationRemoved),
+            "resource_unallocated" => Some(Self::ResourceUnallocated),
             _ => None,
         }
     }
@@ -196,6 +198,7 @@ impl ResourceHistoryEventType {
             Self::ModelAssociationAdded => "model_association_added",
             Self::ModelAssociationUpdated => "model_association_updated",
             Self::ModelAssociationRemoved => "model_association_removed",
+            Self::ResourceUnallocated => "resource_unallocated",
         }
     }
 }

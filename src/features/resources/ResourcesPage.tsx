@@ -71,7 +71,10 @@ interface AllowanceActions {
 const PAGE_DESCRIPTION =
   "Track products and services by fixed category, ownership, accounts, and allowances. Readiness is derived from real route, account, and allowance data and is never stored."
 
-export function ResourcesPage({ store }: { store?: ResourceStore } = {}) {
+export function ResourcesPage({
+  store,
+  requestedResourceId,
+}: { store?: ResourceStore; requestedResourceId?: string | null } = {}) {
   const [resourceStore] = useState(() => store ?? createResourceStore())
   if (resourceStore.kind === "browser-unavailable") {
     return (
@@ -84,10 +87,16 @@ export function ResourcesPage({ store }: { store?: ResourceStore } = {}) {
       </div>
     )
   }
-  return <NativeResourcesPage store={resourceStore} />
+  return <NativeResourcesPage store={resourceStore} requestedResourceId={requestedResourceId} />
 }
 
-function NativeResourcesPage({ store }: { store: ResourceStore }) {
+function NativeResourcesPage({
+  store,
+  requestedResourceId,
+}: {
+  store: ResourceStore
+  requestedResourceId?: string | null
+}) {
   const [resources, setResources] = useState<ResourceSummary[] | null>(null)
   const [loadState, setLoadState] = useState<LoadState>("loading")
   const [listReloadKey, setListReloadKey] = useState(0)
@@ -98,7 +107,7 @@ function NativeResourcesPage({ store }: { store: ResourceStore }) {
   const [allowanceFilter, setAllowanceFilter] =
     useState<ResourceListQuery["allowanceStatus"]>("all")
   const [expanded, setExpanded] = useState<string[]>([])
-  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [selectedId, setSelectedId] = useState<string | null>(requestedResourceId ?? null)
   const [detail, setDetail] = useState<ResourceDetail | null>(null)
   const [detailState, setDetailState] = useState<DetailState>("idle")
   const [statusMessage, setStatusMessage] = useState<string | null>(null)
@@ -150,6 +159,17 @@ function NativeResourcesPage({ store }: { store: ResourceStore }) {
     () => resourceCategoryCounts(resources ?? [], listQuery),
     [resources, listQuery],
   )
+
+  useEffect(() => {
+    if (!requestedResourceId) {
+      setSelectedId(null)
+      return
+    }
+    focusDetailOnReady.current = true
+    setStatusMessage(null)
+    setActionError(null)
+    setSelectedId(requestedResourceId)
+  }, [requestedResourceId])
 
   useEffect(() => {
     let active = true

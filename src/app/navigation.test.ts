@@ -5,10 +5,13 @@ import {
   DESTINATIONS,
   DESTINATION_LABELS,
   INITIAL_DESTINATION,
+  INITIAL_NAVIGATION,
   initialSidebarLayout,
   isDestinationId,
   MAX_SIDEBAR_WIDTH,
   MIN_SIDEBAR_WIDTH,
+  navigationForDestination,
+  navigationForResource,
   SIDEBAR_RESIZE_HANDLE_WIDTH,
 } from "./navigation"
 
@@ -25,6 +28,20 @@ describe("navigation model", () => {
 
   it("starts on Overview", () => {
     expect(INITIAL_DESTINATION).toBe("overview")
+    expect(INITIAL_NAVIGATION).toEqual({ destination: "overview", selectedResourceId: null })
+  })
+
+  it("keeps destination navigation separate from an optional selected resource id", () => {
+    for (const destination of DESTINATIONS) {
+      expect(navigationForDestination(destination)).toEqual({
+        destination,
+        selectedResourceId: null,
+      })
+    }
+    expect(navigationForResource("resource-id")).toEqual({
+      destination: "resources",
+      selectedResourceId: "resource-id",
+    })
   })
 
   it("uses the approved 240px default sidebar width within 200–320px bounds", () => {

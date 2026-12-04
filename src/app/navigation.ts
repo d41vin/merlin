@@ -4,6 +4,24 @@ export type DestinationId = (typeof DESTINATIONS)[number]
 
 export const INITIAL_DESTINATION: DestinationId = "overview"
 
+export interface NavigationState {
+  destination: DestinationId
+  selectedResourceId: string | null
+}
+
+export const INITIAL_NAVIGATION: NavigationState = {
+  destination: INITIAL_DESTINATION,
+  selectedResourceId: null,
+}
+
+export function navigationForDestination(destination: DestinationId): NavigationState {
+  return { destination, selectedResourceId: null }
+}
+
+export function navigationForResource(resourceId: string): NavigationState {
+  return { destination: "resources", selectedResourceId: resourceId }
+}
+
 export const DEFAULT_SIDEBAR_WIDTH = 240
 export const MIN_SIDEBAR_WIDTH = 200
 export const MAX_SIDEBAR_WIDTH = 320

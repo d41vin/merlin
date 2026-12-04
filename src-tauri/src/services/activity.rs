@@ -42,7 +42,7 @@ impl ActivitySource {
         }
     }
 
-    fn as_str(self) -> &'static str {
+    pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::Git => "git",
             Self::Merlin => "merlin",
@@ -76,7 +76,7 @@ impl ActivityEventType {
         }
     }
 
-    fn as_str(self) -> &'static str {
+    pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::GitCommit => "git_commit",
             Self::TodoCompleted => "todo_completed",

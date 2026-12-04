@@ -6,12 +6,15 @@ import { ActivityPanel } from "@/features/activity/ActivityPanel"
 import { DocsPanel } from "@/features/docs/DocsPanel"
 import type { DocsFocusRequest } from "@/features/docs/DocsNavigation"
 import { TodosPanel } from "@/features/todos/TodosPanel"
+import { ProjectResourcesPanel } from "@/features/resources/ProjectResourcesPanel"
 import type { ActivityStore } from "@/activity/store"
 import type { DocsStore } from "@/docs/store"
 import { ORDERED_PANEL_IDS, PANEL_LABELS, toUiSdkLayout, type PanelId } from "@/layout/model"
 import type { LayoutStore } from "@/layout/store"
 import { usePanelLayout, type PanelLayoutState } from "@/layout/usePanelLayout"
 import { PROJECT_STATUS_LABELS, type ProjectSummary } from "@/projects/model"
+import type { ResourceAllocationStore } from "@/resources/allocation-store"
+import type { ResourceStore } from "@/resources/store"
 import type { TodoStore } from "@/todos/store"
 
 interface ProjectWorkbenchProps {
@@ -23,8 +26,11 @@ interface ProjectWorkbenchProps {
   docsRevision: number
   docsFocusRequest: DocsFocusRequest | null
   projects: ProjectSummary[]
+  resourceStore: ResourceStore
+  allocationStore: ResourceAllocationStore
   detailsOpen: boolean
   busy: boolean
+  onOpenResource(resourceId: string): void
   onToggleDetails(): void
   onOpenDetails(): void
   onRestore(): void
@@ -102,8 +108,11 @@ export function ProjectWorkbench({
   docsRevision,
   docsFocusRequest,
   projects,
+  resourceStore,
+  allocationStore,
   detailsOpen,
   busy,
+  onOpenResource,
   onToggleDetails,
   onOpenDetails,
   onRestore,
@@ -292,10 +301,15 @@ export function ProjectWorkbench({
                         readOnly={project.status === "archived"}
                       />
                     ) : (
-                      <p>
-                        Resources are not available until Phase 4. No accounts, allocations, usage,
-                        or balances are shown.
-                      </p>
+                      <ProjectResourcesPanel
+                        key={project.id}
+                        projectId={project.id}
+                        projectName={project.name}
+                        readOnly={project.status === "archived"}
+                        allocationStore={allocationStore}
+                        resourceStore={resourceStore}
+                        onOpenResource={onOpenResource}
+                      />
                     )}
                   </div>
                 </ResizablePanel>

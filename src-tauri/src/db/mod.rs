@@ -13,6 +13,7 @@ pub mod projects;
 pub mod propagation;
 pub mod reconciliation;
 pub mod resource_accounts;
+pub mod resource_allocations;
 pub mod resource_models;
 pub mod resources;
 pub mod settings;

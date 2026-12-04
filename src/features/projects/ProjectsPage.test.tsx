@@ -49,6 +49,7 @@ function project(overrides: Partial<ProjectSummary> = {}): ProjectSummary {
     nextMilestone: null,
     projectStorePath: `C:/data/project-store/${id}`,
     projectStoreReady: true,
+    resourcesAllocated: 0,
     ...overrides,
   }
 }
@@ -546,9 +547,28 @@ describe("projects page", () => {
     expect(screen.getByRole("columnheader", { name: "Project" })).toBeInTheDocument()
     expect(screen.getByRole("columnheader", { name: "Status" })).toBeInTheDocument()
     expect(screen.getByRole("columnheader", { name: "Next milestone" })).toBeInTheDocument()
+    expect(screen.getByRole("columnheader", { name: "Resources allocated" })).toBeInTheDocument()
     expect(screen.getByRole("columnheader", { name: "Repository state" })).toBeInTheDocument()
     expect(screen.getByRole("columnheader", { name: "Docs state" })).toBeInTheDocument()
     expect(screen.getByRole("rowheader", { name: "Apollo" })).toBeInTheDocument()
+  })
+
+  it("shows the allocation join count, never a usage total", async () => {
+    const { store } = createFakeStore([
+      project({ name: "Quiet project", resourcesAllocated: 0 }),
+      project({
+        id: "22222222-2222-4222-8222-222222222222",
+        name: "Allocated project",
+        resourcesAllocated: 2,
+      }),
+    ])
+    render(<ProjectsPage store={store} />)
+
+    const quiet = await screen.findByRole("row", { name: /Quiet project/ })
+    expect(within(quiet).getByText("0")).toBeInTheDocument()
+    const allocated = screen.getByRole("row", { name: /Allocated project/ })
+    expect(within(allocated).getByText("2")).toBeInTheDocument()
+    expect(within(allocated).queryByText(/usage|balance|consumption/i)).toBeNull()
   })
 
   it("shows the derived next milestone or an honest empty state for every row", async () => {

@@ -8,6 +8,7 @@ use crate::db::backups::DocsBackupRepository;
 use crate::db::docs::DocsFilesRepository;
 use crate::db::milestones::{next_upcoming_milestone, MilestonesRepository};
 use crate::db::projects::{DocsRootRecord, ProjectRecord, ProjectsRepository, RepositoryRecord};
+use crate::db::resource_allocations::ResourceAllocationsRepository;
 use crate::db::{utc_timestamp, AppDatabase};
 use crate::error::{AppError, AppErrorCode};
 use crate::filesystem::path::RegisteredRoot;
@@ -184,6 +185,7 @@ pub struct ProjectSummary {
     pub next_milestone: Option<NextMilestoneSummary>,
     pub project_store_path: String,
     pub project_store_ready: bool,
+    pub resources_allocated: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -229,6 +231,7 @@ pub struct ProjectService<'a> {
     files: DocsFilesRepository<'a>,
     backups: DocsBackupRepository<'a>,
     milestones: MilestonesRepository<'a>,
+    allocations: ResourceAllocationsRepository<'a>,
 }
 
 impl<'a> ProjectService<'a> {
@@ -239,6 +242,7 @@ impl<'a> ProjectService<'a> {
             files: DocsFilesRepository::new(database),
             backups: DocsBackupRepository::new(database),
             milestones: MilestonesRepository::new(database),
+            allocations: ResourceAllocationsRepository::new(database),
         }
     }
 
@@ -674,6 +678,7 @@ impl<'a> ProjectService<'a> {
         let project_store_path = self.project_store_path(&project.id)?;
         let project_store_ready = self.project_store_ready(&project_store_path);
         let next_milestone = self.next_milestone(&project.id)?;
+        let resources_allocated = self.allocations.count_for_project(&project.id)?;
 
         Ok(ProjectSummary {
             id: project.id.clone(),
@@ -694,6 +699,7 @@ impl<'a> ProjectService<'a> {
             next_milestone,
             project_store_path: path_string(&project_store_path)?,
             project_store_ready,
+            resources_allocated,
         })
     }
 

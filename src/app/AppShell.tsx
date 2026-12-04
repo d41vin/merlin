@@ -1,13 +1,16 @@
 import { Resizable, ResizableHandle, ResizablePanel } from "@ui-sdk/react/resizable"
-import { useEffect, useState, type ComponentType } from "react"
+import { useCallback, useEffect, useState } from "react"
 
 import {
   DEFAULT_SIDEBAR_WIDTH,
-  INITIAL_DESTINATION,
+  INITIAL_NAVIGATION,
   initialSidebarLayout,
   MAX_SIDEBAR_WIDTH,
   MIN_SIDEBAR_WIDTH,
+  navigationForDestination,
+  navigationForResource,
   type DestinationId,
+  type NavigationState,
 } from "@/app/navigation"
 import { StatusMessage } from "@/components/common/StatusMessage"
 import { PAGE_HEADING_ID } from "@/components/shell/PageHeader"
@@ -19,16 +22,10 @@ import { applyApplicationSettings } from "@/settings/apply"
 import { defaultApplicationSettings } from "@/settings/model"
 import { createApplicationSettingsStore } from "@/settings/store"
 
-const PAGES: Record<DestinationId, ComponentType> = {
-  overview: OverviewPage,
-  projects: ProjectsPage,
-  resources: ResourcesPage,
-}
-
 export function AppShell() {
   const [settingsStore] = useState(createApplicationSettingsStore)
   const [settingsFailed, setSettingsFailed] = useState(false)
-  const [destination, setDestination] = useState<DestinationId>(INITIAL_DESTINATION)
+  const [navigation, setNavigation] = useState<NavigationState>(INITIAL_NAVIGATION)
   const [sidebarLayout] = useState(() => initialSidebarLayout(window.innerWidth))
 
   useEffect(() => {
@@ -49,7 +46,13 @@ export function AppShell() {
     }
   }, [settingsStore])
 
-  const Page = PAGES[destination]
+  const navigate = useCallback((destination: DestinationId) => {
+    setNavigation(navigationForDestination(destination))
+  }, [])
+
+  const openResource = useCallback((resourceId: string) => {
+    setNavigation(navigationForResource(resourceId))
+  }, [])
 
   return (
     <Resizable className="merlin-shell" defaultLayout={sidebarLayout}>
@@ -62,14 +65,20 @@ export function AppShell() {
       >
         <aside className="merlin-shell-sidebar" aria-label="Sidebar">
           <p className="merlin-metadata merlin-shell-brand">Merlin</p>
-          <PrimaryNavigation activeDestination={destination} onNavigate={setDestination} />
+          <PrimaryNavigation activeDestination={navigation.destination} onNavigate={navigate} />
         </aside>
       </ResizablePanel>
       <ResizableHandle className="merlin-shell-resize-handle" aria-label="Resize sidebar" />
       <ResizablePanel className="merlin-shell-content-panel">
         <main className="merlin-shell-main" aria-labelledby={PAGE_HEADING_ID}>
           {settingsFailed ? <StatusMessage /> : null}
-          <Page />
+          {navigation.destination === "overview" ? (
+            <OverviewPage />
+          ) : navigation.destination === "projects" ? (
+            <ProjectsPage onOpenResource={openResource} />
+          ) : (
+            <ResourcesPage requestedResourceId={navigation.selectedResourceId} />
+          )}
         </main>
       </ResizablePanel>
     </Resizable>

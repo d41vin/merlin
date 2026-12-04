@@ -24,6 +24,7 @@ pub mod project_lifecycle;
 pub mod projects;
 pub mod readiness;
 pub mod resource_accounts;
+pub mod resource_allocations;
 pub mod resource_models;
 pub mod resources;
 pub mod settings;

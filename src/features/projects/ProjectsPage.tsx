@@ -37,6 +37,11 @@ import { createLayoutStore, type LayoutStore } from "@/layout/store"
 import { createMilestoneStore, type MilestoneStore } from "@/milestones/store"
 import { ProjectWorkbench } from "@/features/projects/ProjectWorkbench"
 import { TodosPanel } from "@/features/todos/TodosPanel"
+import {
+  createResourceAllocationStore,
+  type ResourceAllocationStore,
+} from "@/resources/allocation-store"
+import { createResourceStore, type ResourceStore } from "@/resources/store"
 import { createTodoStore, type TodoStore } from "@/todos/store"
 
 type DocsDialog = "confirm" | "create" | "choose" | null
@@ -48,6 +53,8 @@ type DocsView =
 
 type DocsEditorOrigin = "workbench" | "workspace"
 
+const NOOP_OPEN_RESOURCE = () => {}
+
 export function ProjectsPage({
   store,
   docsStore,
@@ -56,6 +63,9 @@ export function ProjectsPage({
   milestoneStore,
   activityStore,
   launchStore,
+  resourceStore,
+  allocationStore,
+  onOpenResource,
 }: {
   store?: ProjectStore
   docsStore?: DocsStore
@@ -64,6 +74,9 @@ export function ProjectsPage({
   milestoneStore?: MilestoneStore
   activityStore?: ActivityStore
   launchStore?: LaunchActionStore
+  resourceStore?: ResourceStore
+  allocationStore?: ResourceAllocationStore
+  onOpenResource?: (resourceId: string) => void
 } = {}) {
   const [projectStore] = useState(() => store ?? createProjectStore())
   if (projectStore.kind === "browser-unavailable") {
@@ -83,6 +96,9 @@ export function ProjectsPage({
       milestoneStore={milestoneStore}
       activityStore={activityStore}
       launchStore={launchStore}
+      resourceStore={resourceStore}
+      allocationStore={allocationStore}
+      onOpenResource={onOpenResource}
     />
   )
 }
@@ -95,6 +111,9 @@ function NativeProjectsPage({
   milestoneStore: providedMilestoneStore,
   activityStore: providedActivityStore,
   launchStore: providedLaunchStore,
+  resourceStore: providedResourceStore,
+  allocationStore: providedAllocationStore,
+  onOpenResource,
 }: {
   store: ProjectStore
   docsStore?: DocsStore
@@ -103,6 +122,9 @@ function NativeProjectsPage({
   milestoneStore?: MilestoneStore
   activityStore?: ActivityStore
   launchStore?: LaunchActionStore
+  resourceStore?: ResourceStore
+  allocationStore?: ResourceAllocationStore
+  onOpenResource?: (resourceId: string) => void
 }) {
   const [docs] = useState(() => docsStore ?? createDocsStore())
   const [layoutStore] = useState(() => providedLayoutStore ?? createLayoutStore())
@@ -110,6 +132,10 @@ function NativeProjectsPage({
   const [milestonesStore] = useState(() => providedMilestoneStore ?? createMilestoneStore())
   const [activityStore] = useState(() => providedActivityStore ?? createActivityStore())
   const [launchStore] = useState(() => providedLaunchStore ?? createLaunchActionStore())
+  const [resourceStore] = useState(() => providedResourceStore ?? createResourceStore())
+  const [allocationStore] = useState(
+    () => providedAllocationStore ?? createResourceAllocationStore(),
+  )
   const [projects, setProjects] = useState<ProjectSummary[] | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [query, setQuery] = useState("")
@@ -754,6 +780,7 @@ function NativeProjectsPage({
                         <th scope="col">Project</th>
                         <th scope="col">Status</th>
                         <th scope="col">Next milestone</th>
+                        <th scope="col">Resources allocated</th>
                         <th scope="col">Repository state</th>
                         <th scope="col">Docs state</th>
                       </tr>
@@ -775,6 +802,7 @@ function NativeProjectsPage({
                           <th scope="row">{project.name}</th>
                           <td>{PROJECT_STATUS_LABELS[project.status]}</td>
                           <td>{nextMilestoneLabel(project)}</td>
+                          <td>{project.resourcesAllocated}</td>
                           <td>{repositoryStateLabel(project)}</td>
                           <td>{docsRootLabel(project)}</td>
                         </tr>
@@ -821,6 +849,9 @@ function NativeProjectsPage({
                   projects={projects ?? []}
                   detailsOpen={detailsOpen}
                   busy={busy}
+                  resourceStore={resourceStore}
+                  allocationStore={allocationStore}
+                  onOpenResource={onOpenResource ?? NOOP_OPEN_RESOURCE}
                   onToggleDetails={toggleDetails}
                   onOpenDetails={openDetails}
                   onRestore={handleRestoreProject}

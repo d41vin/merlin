@@ -12,6 +12,9 @@ use crate::services::resource_accounts::{
     ResourceAccountCreateInput, ResourceAccountService, ResourceAccountSummary,
     ResourceAccountUpdateInput,
 };
+use crate::services::resource_allocations::{
+    ProjectResourceAllocationSummary, ResourceAllocationService, ResourceProjectAllocationSummary,
+};
 use crate::services::resource_models::{
     ModelAssociationCreateInput, ModelAssociationResult, ModelAssociationUpdateInput,
     ModelProjectAssociationSummary, ResourceModelCreateInput, ResourceModelService,
@@ -533,6 +536,37 @@ pub fn remove_resource_model_association(
     ResourceModelService::new(database).remove_association(resource_id, model_id, association_id)
 }
 
+pub fn allocate_resource(
+    database: &AppDatabase,
+    project_id: &str,
+    resource_id: &str,
+    notes: &str,
+) -> Result<ProjectResourceAllocationSummary, AppError> {
+    ResourceAllocationService::new(database).allocate(project_id, resource_id, notes)
+}
+
+pub fn remove_resource_allocation(
+    database: &AppDatabase,
+    project_id: &str,
+    resource_id: &str,
+) -> Result<(), AppError> {
+    ResourceAllocationService::new(database).unallocate(project_id, resource_id)
+}
+
+pub fn list_project_resource_allocations(
+    database: &AppDatabase,
+    project_id: &str,
+) -> Result<Vec<ProjectResourceAllocationSummary>, AppError> {
+    ResourceAllocationService::new(database).list_allocations_for_project(project_id)
+}
+
+pub fn list_resource_project_allocations(
+    database: &AppDatabase,
+    resource_id: &str,
+) -> Result<Vec<ResourceProjectAllocationSummary>, AppError> {
+    ResourceAllocationService::new(database).list_projects_for_resource(resource_id)
+}
+
 fn invalid_filter(message: &str) -> AppError {
     AppError::new(AppErrorCode::InvalidResource, message)
 }
@@ -778,6 +812,41 @@ pub fn resource_model_association_remove(
         &model_id.0,
         &association_id.0,
     )
+}
+
+#[tauri::command]
+pub fn resource_allocation_allocate(
+    project_id: ContentFreeString,
+    resource_id: ContentFreeString,
+    notes: ContentFreeString,
+    database: State<'_, AppDatabase>,
+) -> Result<ProjectResourceAllocationSummary, AppError> {
+    allocate_resource(database.inner(), &project_id.0, &resource_id.0, &notes.0)
+}
+
+#[tauri::command]
+pub fn resource_allocation_remove(
+    project_id: ContentFreeString,
+    resource_id: ContentFreeString,
+    database: State<'_, AppDatabase>,
+) -> Result<(), AppError> {
+    remove_resource_allocation(database.inner(), &project_id.0, &resource_id.0)
+}
+
+#[tauri::command]
+pub fn project_resource_allocations_list(
+    project_id: ContentFreeString,
+    database: State<'_, AppDatabase>,
+) -> Result<Vec<ProjectResourceAllocationSummary>, AppError> {
+    list_project_resource_allocations(database.inner(), &project_id.0)
+}
+
+#[tauri::command]
+pub fn resource_project_allocations_list(
+    resource_id: ContentFreeString,
+    database: State<'_, AppDatabase>,
+) -> Result<Vec<ResourceProjectAllocationSummary>, AppError> {
+    list_resource_project_allocations(database.inner(), &resource_id.0)
 }
 
 #[cfg(test)]

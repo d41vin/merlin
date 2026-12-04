@@ -44,6 +44,7 @@ export interface ProjectSummary {
   nextMilestone: NextMilestone | null
   projectStorePath: string
   projectStoreReady: boolean
+  resourcesAllocated: number
 }
 
 export interface DocsRootDetection {

@@ -396,7 +396,7 @@ fn docs_root_from_row(row: &Row<'_>) -> rusqlite::Result<DocsRootRecord> {
     })
 }
 
-fn validate_project_id(project_id: &str) -> Result<(), AppError> {
+pub(crate) fn validate_project_id(project_id: &str) -> Result<(), AppError> {
     let parsed = Uuid::parse_str(project_id).map_err(|_| {
         AppError::new(
             crate::error::AppErrorCode::InvalidProject,

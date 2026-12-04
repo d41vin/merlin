@@ -113,7 +113,7 @@ fn allowance_input(name: &str, initial: &str, remaining: &str) -> AllowanceCreat
 }
 
 #[test]
-fn v21_database_upgrades_to_v22_with_model_tables_and_preserved_history() {
+fn v21_database_upgrades_to_v23_with_model_tables_and_preserved_history() {
     let directory = tempfile::tempdir().expect("temporary data directory");
     let database_path = directory.path().join("merlin.sqlite3");
     {
@@ -147,7 +147,7 @@ fn v21_database_upgrades_to_v22_with_model_tables_and_preserved_history() {
     }
 
     let database = open_database(directory.path());
-    assert_eq!(migration_count(&database), 22, "history must not duplicate");
+    assert_eq!(migration_count(&database), 23, "history must not duplicate");
 
     let connection = Connection::open(&database_path).expect("inspect upgraded database");
     for table in ["resource_models", "resource_model_project_associations"] {
