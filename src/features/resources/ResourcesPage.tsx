@@ -9,6 +9,11 @@ import { Textarea } from "@/components/ui/textarea"
 import { AccountsSection, ResourceAccountsPreview } from "@/features/resources/AccountsSection"
 import { AllowancesSection } from "@/features/resources/AllowancesSection"
 import type { ApiKeyActions } from "@/features/resources/ApiKeysSection"
+import {
+  ModelCreateDialog,
+  ModelsSection,
+  type ModelActions,
+} from "@/features/resources/ModelsSection"
 import { filterResources, resourceCategoryCounts } from "@/resources/list"
 import {
   ALLOWANCE_STATUS_FILTERS,
@@ -28,6 +33,8 @@ import {
   type AllowanceUpdateInput,
   type AllowanceVerifyInput,
   type ApiKeyCreateInput,
+  type ModelAssociationCreateInput,
+  type ModelAssociationUpdateInput,
   type OwnershipStatus,
   type ResourceAccountCreateInput,
   type ResourceAccountUpdateInput,
@@ -36,6 +43,8 @@ import {
   type ResourceCreateInput,
   type ResourceDetail,
   type ResourceListQuery,
+  type ResourceModelCreateInput,
+  type ResourceModelUpdateInput,
   type ResourceSummary,
   type ResourceUpdateInput,
   type UsageRecordCreateInput,
@@ -566,6 +575,98 @@ function NativeResourcesPage({ store }: { store: ResourceStore }) {
     await store.copyApiKey(detail.resource.id, accountId, keyId)
   }
 
+  async function handleCreateModel(input: ResourceModelCreateInput) {
+    if (!detail) throw new Error("resource detail is unavailable")
+    setBusy(true)
+    setStatusMessage(null)
+    setActionError(null)
+    try {
+      await store.createModel(detail.resource.id, input)
+      await refreshSelectedResource()
+      setStatusMessage("Model created.")
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleUpdateModel(modelId: string, input: ResourceModelUpdateInput) {
+    if (!detail) throw new Error("resource detail is unavailable")
+    setBusy(true)
+    setStatusMessage(null)
+    setActionError(null)
+    try {
+      await store.updateModel(detail.resource.id, modelId, input)
+      await refreshSelectedResource()
+      setStatusMessage("Model updated.")
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleSetModelActive(modelId: string, active: boolean) {
+    if (!detail) throw new Error("resource detail is unavailable")
+    setBusy(true)
+    setStatusMessage(null)
+    setActionError(null)
+    try {
+      await store.setModelActive(detail.resource.id, modelId, active)
+      await refreshSelectedResource()
+      setStatusMessage(active ? "Model marked active." : "Model marked inactive.")
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleAddModelAssociation(modelId: string, input: ModelAssociationCreateInput) {
+    if (!detail) throw new Error("resource detail is unavailable")
+    setBusy(true)
+    setStatusMessage(null)
+    setActionError(null)
+    try {
+      const result = await store.addModelAssociation(detail.resource.id, modelId, input)
+      await refreshSelectedResource()
+      setStatusMessage(
+        result.outcome === "existing"
+          ? "That descriptive project association already exists."
+          : "Descriptive project association added.",
+      )
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleUpdateModelAssociation(
+    modelId: string,
+    associationId: string,
+    input: ModelAssociationUpdateInput,
+  ) {
+    if (!detail) throw new Error("resource detail is unavailable")
+    setBusy(true)
+    setStatusMessage(null)
+    setActionError(null)
+    try {
+      await store.updateModelAssociation(detail.resource.id, modelId, associationId, input)
+      await refreshSelectedResource()
+      setStatusMessage("Descriptive project association updated.")
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleRemoveModelAssociation(modelId: string, associationId: string) {
+    if (!detail) throw new Error("resource detail is unavailable")
+    setBusy(true)
+    setStatusMessage(null)
+    setActionError(null)
+    try {
+      await store.removeModelAssociation(detail.resource.id, modelId, associationId)
+      await refreshSelectedResource()
+      setStatusMessage("Descriptive project association removed.")
+    } finally {
+      setBusy(false)
+    }
+  }
+
   function toggleExpanded(resourceId: string) {
     setExpanded((current) =>
       current.includes(resourceId)
@@ -586,6 +687,13 @@ function NativeResourcesPage({ store }: { store: ResourceStore }) {
           <Button type="button" variant="outline" onClick={closeDetail}>
             Back to resources
           </Button>
+          {detailState === "ready" && detail && detail.resource.ownership !== "archived" ? (
+            <ModelCreateDialog
+              resourceName={detail.resource.name}
+              disabled={busy}
+              onCreate={handleCreateModel}
+            />
+          ) : null}
         </div>
         {statusMessage ? (
           <p className="merlin-status" data-kind="success" role="status">
@@ -638,6 +746,13 @@ function NativeResourcesPage({ store }: { store: ResourceStore }) {
               onStatus: handleAllowanceStatus,
               onRecordUsage: handleRecordUsage,
               onVerify: handleVerifyAllowance,
+            }}
+            modelActions={{
+              onUpdate: handleUpdateModel,
+              onSetActive: handleSetModelActive,
+              onAddAssociation: handleAddModelAssociation,
+              onUpdateAssociation: handleUpdateModelAssociation,
+              onRemoveAssociation: handleRemoveModelAssociation,
             }}
             onEditName={setEditName}
             onEditDescription={setEditDescription}
@@ -1050,6 +1165,7 @@ function ResourceDetailView({
   accountActions,
   apiKeyActions,
   allowanceActions,
+  modelActions,
   onEditName,
   onEditDescription,
   onEditCategory,
@@ -1077,6 +1193,7 @@ function ResourceDetailView({
   accountActions: AccountActions
   apiKeyActions: ApiKeyActions
   allowanceActions: AllowanceActions
+  modelActions: ModelActions
   onEditName: (value: string) => void
   onEditDescription: (value: string) => void
   onEditCategory: (value: ResourceCategory) => void
@@ -1386,6 +1503,17 @@ function ResourceDetailView({
         onRecordUsage={allowanceActions.onRecordUsage}
         onVerify={allowanceActions.onVerify}
       />
+
+      {detail.models.length > 0 ? (
+        <ModelsSection
+          resourceName={resource.name}
+          models={detail.models}
+          projects={detail.projects}
+          busy={busy}
+          editable={!archived}
+          actions={modelActions}
+        />
+      ) : null}
 
       <section className="merlin-surface" aria-labelledby="resource-launch-title">
         <h3 className="merlin-section-title" id="resource-launch-title">

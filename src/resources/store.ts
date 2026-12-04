@@ -8,6 +8,10 @@ import type {
   ApiKeyCreateInput,
   ApiKeyReveal,
   ApiKeySummary,
+  ModelAssociationCreateInput,
+  ModelAssociationResult,
+  ModelAssociationUpdateInput,
+  ModelProjectAssociationSummary,
   ResourceAccountCreateInput,
   ResourceAccountSummary,
   ResourceAccountUpdateInput,
@@ -15,6 +19,9 @@ import type {
   ResourceCreateResult,
   ResourceDetail,
   ResourceListFilters,
+  ResourceModelCreateInput,
+  ResourceModelSummary,
+  ResourceModelUpdateInput,
   ResourceReferenceSummary,
   ResourceSummary,
   ResourceUpdateInput,
@@ -82,6 +89,29 @@ export interface ResourceStore {
   revealApiKey(resourceId: string, accountId: string, keyId: string): Promise<ApiKeyReveal>
   hideApiKey(resourceId: string, accountId: string, keyId: string): Promise<ApiKeySummary>
   copyApiKey(resourceId: string, accountId: string, keyId: string): Promise<void>
+  createModel(resourceId: string, input: ResourceModelCreateInput): Promise<ResourceModelSummary>
+  updateModel(
+    resourceId: string,
+    modelId: string,
+    input: ResourceModelUpdateInput,
+  ): Promise<ResourceModelSummary>
+  setModelActive(
+    resourceId: string,
+    modelId: string,
+    active: boolean,
+  ): Promise<ResourceModelSummary>
+  addModelAssociation(
+    resourceId: string,
+    modelId: string,
+    input: ModelAssociationCreateInput,
+  ): Promise<ModelAssociationResult>
+  updateModelAssociation(
+    resourceId: string,
+    modelId: string,
+    associationId: string,
+    input: ModelAssociationUpdateInput,
+  ): Promise<ModelProjectAssociationSummary>
+  removeModelAssociation(resourceId: string, modelId: string, associationId: string): Promise<void>
 }
 
 export function createResourceStore(): ResourceStore {
@@ -153,6 +183,27 @@ export function createResourceStore(): ResourceStore {
         invoke<ApiKeySummary>("api_key_hide", { resourceId, accountId, keyId }),
       copyApiKey: (resourceId, accountId, keyId) =>
         invoke<void>("api_key_copy", { resourceId, accountId, keyId }),
+      createModel: (resourceId, input) =>
+        invoke<ResourceModelSummary>("resource_model_create", { resourceId, input }),
+      updateModel: (resourceId, modelId, input) =>
+        invoke<ResourceModelSummary>("resource_model_update", { resourceId, modelId, input }),
+      setModelActive: (resourceId, modelId, active) =>
+        invoke<ResourceModelSummary>("resource_model_active", { resourceId, modelId, active }),
+      addModelAssociation: (resourceId, modelId, input) =>
+        invoke<ModelAssociationResult>("resource_model_association_add", {
+          resourceId,
+          modelId,
+          input,
+        }),
+      updateModelAssociation: (resourceId, modelId, associationId, input) =>
+        invoke<ModelProjectAssociationSummary>("resource_model_association_update", {
+          resourceId,
+          modelId,
+          associationId,
+          input,
+        }),
+      removeModelAssociation: (resourceId, modelId, associationId) =>
+        invoke<void>("resource_model_association_remove", { resourceId, modelId, associationId }),
     }
   }
 
@@ -182,5 +233,11 @@ export function createResourceStore(): ResourceStore {
     revealApiKey: unavailable,
     hideApiKey: unavailable,
     copyApiKey: unavailable,
+    createModel: unavailable,
+    updateModel: unavailable,
+    setModelActive: unavailable,
+    addModelAssociation: unavailable,
+    updateModelAssociation: unavailable,
+    removeModelAssociation: unavailable,
   }
 }

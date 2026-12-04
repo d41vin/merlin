@@ -13,6 +13,11 @@ import {
   type ApiKeyCreateInput,
   type ApiKeyReveal,
   type ApiKeySummary,
+  type ModelAssociationCreateInput,
+  type ModelAssociationResult,
+  type ModelAssociationUpdateInput,
+  type ModelProjectAssociationSummary,
+  type ModelProjectChoice,
   type ResourceAccountCreateInput,
   type ResourceAccountSummary,
   type ResourceAccountUpdateInput,
@@ -20,6 +25,9 @@ import {
   type ResourceCreateInput,
   type ResourceDetail,
   type ResourceHistorySummary,
+  type ResourceModelCreateInput,
+  type ResourceModelSummary,
+  type ResourceModelUpdateInput,
   type ResourceReferenceSummary,
   type ResourceSummary,
   type ResourceUpdateInput,
@@ -103,6 +111,41 @@ function historyEvent(
   return { id, eventType, summary, occurredAt }
 }
 
+function model(overrides: Partial<ResourceModelSummary> = {}): ResourceModelSummary {
+  return {
+    id: "model-default",
+    resourceId: "resource-copilot",
+    name: "Default model",
+    description: "",
+    pricingNote: "",
+    active: true,
+    associations: [],
+    createdAt: "2026-12-01T00:00:00Z",
+    updatedAt: "2026-12-01T00:00:00Z",
+    ...overrides,
+  }
+}
+
+function association(
+  overrides: Partial<ModelProjectAssociationSummary> = {},
+): ModelProjectAssociationSummary {
+  return {
+    id: "association-1",
+    modelId: "model-default",
+    projectId: "project-merlin",
+    projectName: "Merlin",
+    relationship: "uses",
+    notes: "",
+    createdAt: "2026-12-01T00:00:00Z",
+    updatedAt: "2026-12-01T00:00:00Z",
+    ...overrides,
+  }
+}
+
+function projectChoice(overrides: Partial<ModelProjectChoice> = {}): ModelProjectChoice {
+  return { id: "project-merlin", name: "Merlin", ...overrides }
+}
+
 function fakeResourceStore(initial: ResourceSummary[]) {
   let resources = initial.map((item) => ({ ...item }))
   const references = new Map<string, ResourceReferenceSummary[]>()
@@ -113,6 +156,8 @@ function fakeResourceStore(initial: ResourceSummary[]) {
   const aggregates = new Map<string, AllowanceAggregate[]>()
   const apiKeys = new Map<string, ApiKeySummary[]>()
   const apiSecrets = new Map<string, string>()
+  const models = new Map<string, ResourceModelSummary[]>()
+  let projects: ModelProjectChoice[] = [projectChoice()]
   let sequence = 0
 
   for (const item of resources) {
@@ -169,6 +214,8 @@ function fakeResourceStore(initial: ResourceSummary[]) {
         accountAllowances: resourceAllowances.filter((item) => item.scope === "account_specific"),
         usageRecords: [...(usage.get(resourceId) ?? [])],
         allowanceAggregates: [...(aggregates.get(resourceId) ?? [])],
+        models: [...(models.get(resourceId) ?? [])],
+        projects: projects.map((project) => ({ ...project })),
         history: [...(history.get(resourceId) ?? [])],
       }
     }),
@@ -509,6 +556,145 @@ function fakeResourceStore(initial: ResourceSummary[]) {
       return { ...key }
     }),
     copyApiKey: vi.fn(async () => undefined),
+    createModel: vi.fn(
+      async (
+        resourceId: string,
+        input: ResourceModelCreateInput,
+      ): Promise<ResourceModelSummary> => {
+        sequence += 1
+        const created = model({
+          id: `model-${sequence}`,
+          resourceId,
+          name: input.name.trim(),
+          description: input.description,
+          pricingNote: input.pricingNote,
+          active: input.active,
+        })
+        models.set(resourceId, [...(models.get(resourceId) ?? []), created])
+        appendHistory(resourceId, "model_created", "Model created")
+        return { ...created }
+      },
+    ),
+    updateModel: vi.fn(
+      async (
+        resourceId: string,
+        modelId: string,
+        input: ResourceModelUpdateInput,
+      ): Promise<ResourceModelSummary> => {
+        const list = models.get(resourceId) ?? []
+        const current = list.find((item) => item.id === modelId)
+        if (!current) throw new Error("missing model")
+        const updated: ResourceModelSummary = {
+          ...current,
+          name: input.name.trim(),
+          description: input.description,
+          pricingNote: input.pricingNote,
+          updatedAt: "2026-12-02T00:00:00Z",
+        }
+        models.set(
+          resourceId,
+          list.map((item) => (item.id === modelId ? updated : item)),
+        )
+        appendHistory(resourceId, "model_updated", "Model updated")
+        return { ...updated }
+      },
+    ),
+    setModelActive: vi.fn(
+      async (
+        resourceId: string,
+        modelId: string,
+        active: boolean,
+      ): Promise<ResourceModelSummary> => {
+        const list = models.get(resourceId) ?? []
+        const current = list.find((item) => item.id === modelId)
+        if (!current) throw new Error("missing model")
+        const updated: ResourceModelSummary = { ...current, active }
+        models.set(
+          resourceId,
+          list.map((item) => (item.id === modelId ? updated : item)),
+        )
+        appendHistory(resourceId, "model_active_changed", "Model active state changed")
+        return { ...updated }
+      },
+    ),
+    addModelAssociation: vi.fn(
+      async (
+        resourceId: string,
+        modelId: string,
+        input: ModelAssociationCreateInput,
+      ): Promise<ModelAssociationResult> => {
+        const list = models.get(resourceId) ?? []
+        const current = list.find((item) => item.id === modelId)
+        if (!current) throw new Error("missing model")
+        const existing = current.associations.find((item) => item.projectId === input.projectId)
+        if (existing) return { outcome: "existing", association: { ...existing } }
+        const project = projects.find((item) => item.id === input.projectId)
+        sequence += 1
+        const created = association({
+          id: `association-${sequence}`,
+          modelId,
+          projectId: input.projectId,
+          projectName: project?.name ?? "",
+          relationship: input.relationship,
+          notes: input.notes,
+        })
+        const updated = { ...current, associations: [...current.associations, created] }
+        models.set(
+          resourceId,
+          list.map((item) => (item.id === modelId ? updated : item)),
+        )
+        appendHistory(resourceId, "model_association_added", "Model project association added")
+        return { outcome: "created", association: { ...created } }
+      },
+    ),
+    updateModelAssociation: vi.fn(
+      async (
+        resourceId: string,
+        modelId: string,
+        associationId: string,
+        input: ModelAssociationUpdateInput,
+      ): Promise<ModelProjectAssociationSummary> => {
+        const list = models.get(resourceId) ?? []
+        const current = list.find((item) => item.id === modelId)
+        if (!current) throw new Error("missing model")
+        const association = current.associations.find((item) => item.id === associationId)
+        if (!association) throw new Error("missing association")
+        const updated = {
+          ...association,
+          relationship: input.relationship,
+          notes: input.notes,
+          updatedAt: "2026-12-02T00:00:00Z",
+        }
+        const updatedModel = {
+          ...current,
+          associations: current.associations.map((item) =>
+            item.id === associationId ? updated : item,
+          ),
+        }
+        models.set(
+          resourceId,
+          list.map((item) => (item.id === modelId ? updatedModel : item)),
+        )
+        appendHistory(resourceId, "model_association_updated", "Model project association updated")
+        return { ...updated }
+      },
+    ),
+    removeModelAssociation: vi.fn(
+      async (resourceId: string, modelId: string, associationId: string) => {
+        const list = models.get(resourceId) ?? []
+        const current = list.find((item) => item.id === modelId)
+        if (!current) throw new Error("missing model")
+        const updated = {
+          ...current,
+          associations: current.associations.filter((item) => item.id !== associationId),
+        }
+        models.set(
+          resourceId,
+          list.map((item) => (item.id === modelId ? updated : item)),
+        )
+        appendHistory(resourceId, "model_association_removed", "Model project association removed")
+      },
+    ),
   }
 
   return {
@@ -523,6 +709,10 @@ function fakeResourceStore(initial: ResourceSummary[]) {
     setAggregates: (resourceId: string, list: AllowanceAggregate[]) =>
       aggregates.set(resourceId, list),
     setApiKeys: (resourceId: string, list: ApiKeySummary[]) => apiKeys.set(resourceId, list),
+    setModels: (resourceId: string, list: ResourceModelSummary[]) => models.set(resourceId, list),
+    setProjects: (list: ModelProjectChoice[]) => {
+      projects = list
+    },
   }
 }
 
@@ -827,6 +1017,48 @@ describe("resources page", () => {
     )
     expect(detail.textContent).not.toMatch(/[$%]/)
     expect(within(detail).queryByRole("link")).toBeNull()
+  })
+
+  it("shows the optional model list only when models exist and labels associations descriptive", async () => {
+    const user = userEvent.setup()
+    const { store, setModels } = fakeResourceStore([resource()])
+    render(<ResourcesPage store={store} />)
+    await screen.findByRole("list", { name: "Resources" })
+    await user.click(screen.getByRole("button", { name: "Open GitHub Copilot" }))
+    let detail = await screen.findByRole("article", {
+      name: "Resource detail: GitHub Copilot",
+    })
+    expect(within(detail).queryByRole("heading", { name: "API models" })).toBeNull()
+    expect(screen.getByRole("button", { name: "Add model" })).toBeInTheDocument()
+
+    setModels("resource-copilot", [
+      model({
+        name: "Claude Sonnet",
+        pricingNote: "$3 per million input tokens",
+        associations: [
+          association({ projectName: "Merlin", relationship: "prefers", notes: "Harness note" }),
+        ],
+      }),
+    ])
+    await user.click(screen.getByRole("button", { name: "Back to resources" }))
+    await screen.findByRole("list", { name: "Resources" })
+    await user.click(screen.getByRole("button", { name: "Open GitHub Copilot" }))
+    detail = await screen.findByRole("article", {
+      name: "Resource detail: GitHub Copilot",
+    })
+
+    expect(within(detail).getByRole("heading", { name: "API models" })).toBeInTheDocument()
+    expect(
+      within(detail).getByRole("list", { name: "Models for GitHub Copilot" }),
+    ).toHaveTextContent("Claude Sonnet")
+    expect(within(detail).getByText("Active")).toBeInTheDocument()
+    expect(within(detail).getByText("Pricing note (descriptive):")).toBeInTheDocument()
+    expect(
+      within(detail).getByRole("heading", { name: "Project associations (descriptive)" }),
+    ).toBeInTheDocument()
+    expect(within(detail).getByText("Descriptive")).toBeInTheDocument()
+    expect(within(detail).getByText("Prefers Merlin")).toBeInTheDocument()
+    expect(within(detail).getByText("Harness note")).toBeInTheDocument()
   })
 
   it("claims a potential resource without creating an availability claim", async () => {

@@ -1326,6 +1326,85 @@
   border-top: var(--border-width) dashed var(--border-hairline);
 }
 
+.merlin-model-list {
+  display: grid;
+  gap: 6px;
+  margin: var(--panel-padding) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.merlin-model {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding: 8px 0;
+  border-bottom: var(--border-width) solid var(--border-hairline);
+}
+
+.merlin-model:last-child {
+  border-bottom: 0;
+}
+
+.merlin-model-main,
+.merlin-model-controls,
+.merlin-model-association {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.merlin-model-controls {
+  margin-left: auto;
+}
+
+.merlin-model-name {
+  color: var(--text-primary);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.merlin-model-description,
+.merlin-model-pricing,
+.merlin-model-association-notes {
+  margin: 0;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.merlin-model-associations {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: var(--border-width) dashed var(--border-hairline);
+}
+
+.merlin-model-associations-title {
+  margin: 0 0 2px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.merlin-model-association-list {
+  display: grid;
+  gap: 4px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.merlin-resource-badge[data-kind="model-active"][data-value="active"] {
+  border-color: var(--success);
+  color: var(--success);
+}
+
+.merlin-resource-badge[data-kind="model-active"][data-value="inactive"],
+.merlin-resource-badge[data-kind="descriptive"] {
+  border-color: var(--text-tertiary);
+  color: var(--text-tertiary);
+}
+
 .merlin-api-key-title {
   margin: 0 0 2px;
   color: var(--text-tertiary);

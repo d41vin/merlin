@@ -45,6 +45,12 @@ export type ResourceHistoryEventType =
   | "credential_created"
   | "credential_updated"
   | "credential_archived"
+  | "model_created"
+  | "model_updated"
+  | "model_active_changed"
+  | "model_association_added"
+  | "model_association_updated"
+  | "model_association_removed"
 
 export const RESOURCE_HISTORY_EVENT_LABELS: Record<ResourceHistoryEventType, string> = {
   resource_created: "Created",
@@ -63,6 +69,12 @@ export const RESOURCE_HISTORY_EVENT_LABELS: Record<ResourceHistoryEventType, str
   credential_created: "API key added",
   credential_updated: "API key label updated",
   credential_archived: "API key archived",
+  model_created: "Model added",
+  model_updated: "Model updated",
+  model_active_changed: "Model active state changed",
+  model_association_added: "Project association added",
+  model_association_updated: "Project association updated",
+  model_association_removed: "Project association removed",
 }
 
 export const ACCOUNT_STATUSES = ["active", "idle", "unassigned", "archived"] as const
@@ -267,6 +279,74 @@ export interface ApiKeyReveal {
   secret: string
 }
 
+export const MODEL_RELATIONSHIPS = ["uses", "prefers"] as const
+
+export type ModelRelationship = (typeof MODEL_RELATIONSHIPS)[number]
+
+export const MODEL_RELATIONSHIP_LABELS: Record<ModelRelationship, string> = {
+  uses: "Uses",
+  prefers: "Prefers",
+}
+
+export interface ModelProjectAssociationSummary {
+  id: string
+  modelId: string
+  projectId: string
+  projectName: string
+  relationship: ModelRelationship
+  notes: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface ResourceModelSummary {
+  id: string
+  resourceId: string
+  name: string
+  description: string
+  pricingNote: string
+  active: boolean
+  associations: ModelProjectAssociationSummary[]
+  createdAt: string
+  updatedAt: string
+}
+
+export interface ModelProjectChoice {
+  id: string
+  name: string
+}
+
+export interface ResourceModelCreateInput {
+  name: string
+  description: string
+  pricingNote: string
+  active: boolean
+}
+
+export interface ResourceModelUpdateInput {
+  name: string
+  description: string
+  pricingNote: string
+}
+
+export interface ModelAssociationCreateInput {
+  projectId: string
+  relationship: ModelRelationship
+  notes: string
+}
+
+export interface ModelAssociationUpdateInput {
+  relationship: ModelRelationship
+  notes: string
+}
+
+export type ModelAssociationOutcome = "created" | "existing"
+
+export interface ModelAssociationResult {
+  outcome: ModelAssociationOutcome
+  association: ModelProjectAssociationSummary
+}
+
 export interface AllowanceSummary {
   id: string
   resourceId: string
@@ -343,6 +423,8 @@ export interface ResourceDetail {
   accountAllowances: AllowanceSummary[]
   usageRecords: UsageRecordSummary[]
   allowanceAggregates: AllowanceAggregate[]
+  models: ResourceModelSummary[]
+  projects: ModelProjectChoice[]
   history: ResourceHistorySummary[]
 }
 

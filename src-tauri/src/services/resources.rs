@@ -25,6 +25,9 @@ use crate::services::readiness::{
     combined_capacity, AccessRouteState, AccountReadiness, ReadinessInput,
 };
 use crate::services::resource_accounts::{AccountStatus, ResourceAccountSummary};
+use crate::services::resource_models::{
+    ModelProjectChoice, ResourceModelService, ResourceModelSummary,
+};
 use crate::services::usage::UsageRecordSummary;
 
 pub use crate::services::readiness::derive_readiness;
@@ -132,6 +135,12 @@ pub enum ResourceHistoryEventType {
     CredentialCreated,
     CredentialUpdated,
     CredentialArchived,
+    ModelCreated,
+    ModelUpdated,
+    ModelActiveChanged,
+    ModelAssociationAdded,
+    ModelAssociationUpdated,
+    ModelAssociationRemoved,
 }
 
 impl ResourceHistoryEventType {
@@ -153,6 +162,12 @@ impl ResourceHistoryEventType {
             "credential_created" => Some(Self::CredentialCreated),
             "credential_updated" => Some(Self::CredentialUpdated),
             "credential_archived" => Some(Self::CredentialArchived),
+            "model_created" => Some(Self::ModelCreated),
+            "model_updated" => Some(Self::ModelUpdated),
+            "model_active_changed" => Some(Self::ModelActiveChanged),
+            "model_association_added" => Some(Self::ModelAssociationAdded),
+            "model_association_updated" => Some(Self::ModelAssociationUpdated),
+            "model_association_removed" => Some(Self::ModelAssociationRemoved),
             _ => None,
         }
     }
@@ -175,6 +190,12 @@ impl ResourceHistoryEventType {
             Self::CredentialCreated => "credential_created",
             Self::CredentialUpdated => "credential_updated",
             Self::CredentialArchived => "credential_archived",
+            Self::ModelCreated => "model_created",
+            Self::ModelUpdated => "model_updated",
+            Self::ModelActiveChanged => "model_active_changed",
+            Self::ModelAssociationAdded => "model_association_added",
+            Self::ModelAssociationUpdated => "model_association_updated",
+            Self::ModelAssociationRemoved => "model_association_removed",
         }
     }
 }
@@ -228,6 +249,8 @@ pub struct ResourceDetail {
     pub account_allowances: Vec<AllowanceSummary>,
     pub usage_records: Vec<UsageRecordSummary>,
     pub allowance_aggregates: Vec<AllowanceAggregate>,
+    pub models: Vec<ResourceModelSummary>,
+    pub projects: Vec<ModelProjectChoice>,
     pub history: Vec<ResourceHistorySummary>,
 }
 
@@ -279,6 +302,7 @@ pub struct ResourceService<'a> {
     allowances: AllowancesRepository<'a>,
     usage: UsageRepository<'a>,
     api_keys: ApiKeysRepository<'a>,
+    models: ResourceModelService<'a>,
 }
 
 impl<'a> ResourceService<'a> {
@@ -289,6 +313,7 @@ impl<'a> ResourceService<'a> {
             allowances: AllowancesRepository::new(database),
             usage: UsageRepository::new(database),
             api_keys: ApiKeysRepository::new(database),
+            models: ResourceModelService::new(database),
         }
     }
 
@@ -374,6 +399,8 @@ impl<'a> ResourceService<'a> {
             .iter()
             .map(UsageRecordSummary::from_record)
             .collect::<Result<Vec<_>, _>>()?;
+        let models = self.models.summaries_for_resource(&resource.id)?;
+        let projects = self.models.project_choices()?;
         let history = self
             .resources
             .list_history(&resource.id)?
@@ -389,6 +416,8 @@ impl<'a> ResourceService<'a> {
             account_allowances,
             usage_records,
             allowance_aggregates,
+            models,
+            projects,
             history,
         })
     }

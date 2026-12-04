@@ -12,6 +12,11 @@ use crate::services::resource_accounts::{
     ResourceAccountCreateInput, ResourceAccountService, ResourceAccountSummary,
     ResourceAccountUpdateInput,
 };
+use crate::services::resource_models::{
+    ModelAssociationCreateInput, ModelAssociationResult, ModelAssociationUpdateInput,
+    ModelProjectAssociationSummary, ResourceModelCreateInput, ResourceModelService,
+    ResourceModelSummary, ResourceModelUpdateInput,
+};
 use crate::services::resources::{
     OwnershipStatus, ReadinessState, ResourceCategory, ResourceCreateInput, ResourceCreateResult,
     ResourceDetail, ResourceListFilters, ResourceReferenceSummary, ResourceService,
@@ -277,6 +282,78 @@ impl ResourceAllowanceVerifyArgs {
     }
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResourceModelCreateArgs {
+    name: ContentFreeString,
+    description: ContentFreeString,
+    pricing_note: ContentFreeString,
+    active: bool,
+}
+
+impl ResourceModelCreateArgs {
+    fn into_input(self) -> ResourceModelCreateInput {
+        ResourceModelCreateInput {
+            name: self.name.0,
+            description: self.description.0,
+            pricing_note: self.pricing_note.0,
+            active: self.active,
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResourceModelUpdateArgs {
+    name: ContentFreeString,
+    description: ContentFreeString,
+    pricing_note: ContentFreeString,
+}
+
+impl ResourceModelUpdateArgs {
+    fn into_input(self) -> ResourceModelUpdateInput {
+        ResourceModelUpdateInput {
+            name: self.name.0,
+            description: self.description.0,
+            pricing_note: self.pricing_note.0,
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResourceModelAssociationCreateArgs {
+    project_id: ContentFreeString,
+    relationship: ContentFreeString,
+    notes: ContentFreeString,
+}
+
+impl ResourceModelAssociationCreateArgs {
+    fn into_input(self) -> ModelAssociationCreateInput {
+        ModelAssociationCreateInput {
+            project_id: self.project_id.0,
+            relationship: self.relationship.0,
+            notes: self.notes.0,
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResourceModelAssociationUpdateArgs {
+    relationship: ContentFreeString,
+    notes: ContentFreeString,
+}
+
+impl ResourceModelAssociationUpdateArgs {
+    fn into_input(self) -> ModelAssociationUpdateInput {
+        ModelAssociationUpdateInput {
+            relationship: self.relationship.0,
+            notes: self.notes.0,
+        }
+    }
+}
+
 pub fn list_resources(
     database: &AppDatabase,
     filters: &ResourceListFilters,
@@ -395,6 +472,65 @@ pub fn verify_resource_allowance(
     input: &AllowanceVerifyInput,
 ) -> Result<AllowanceSummary, AppError> {
     UsageService::new(database).verify_allowance(resource_id, allowance_id, input)
+}
+
+pub fn create_resource_model(
+    database: &AppDatabase,
+    resource_id: &str,
+    input: &ResourceModelCreateInput,
+) -> Result<ResourceModelSummary, AppError> {
+    ResourceModelService::new(database).create(resource_id, input)
+}
+
+pub fn update_resource_model(
+    database: &AppDatabase,
+    resource_id: &str,
+    model_id: &str,
+    input: &ResourceModelUpdateInput,
+) -> Result<ResourceModelSummary, AppError> {
+    ResourceModelService::new(database).update(resource_id, model_id, input)
+}
+
+pub fn set_resource_model_active(
+    database: &AppDatabase,
+    resource_id: &str,
+    model_id: &str,
+    active: bool,
+) -> Result<ResourceModelSummary, AppError> {
+    ResourceModelService::new(database).set_active(resource_id, model_id, active)
+}
+
+pub fn add_resource_model_association(
+    database: &AppDatabase,
+    resource_id: &str,
+    model_id: &str,
+    input: &ModelAssociationCreateInput,
+) -> Result<ModelAssociationResult, AppError> {
+    ResourceModelService::new(database).add_association(resource_id, model_id, input)
+}
+
+pub fn update_resource_model_association(
+    database: &AppDatabase,
+    resource_id: &str,
+    model_id: &str,
+    association_id: &str,
+    input: &ModelAssociationUpdateInput,
+) -> Result<ModelProjectAssociationSummary, AppError> {
+    ResourceModelService::new(database).update_association(
+        resource_id,
+        model_id,
+        association_id,
+        input,
+    )
+}
+
+pub fn remove_resource_model_association(
+    database: &AppDatabase,
+    resource_id: &str,
+    model_id: &str,
+    association_id: &str,
+) -> Result<(), AppError> {
+    ResourceModelService::new(database).remove_association(resource_id, model_id, association_id)
 }
 
 fn invalid_filter(message: &str) -> AppError {
@@ -560,6 +696,87 @@ pub fn resource_allowance_verify(
         &resource_id.0,
         &allowance_id.0,
         &input.into_input(),
+    )
+}
+
+#[tauri::command]
+pub fn resource_model_create(
+    resource_id: ContentFreeString,
+    input: ResourceModelCreateArgs,
+    database: State<'_, AppDatabase>,
+) -> Result<ResourceModelSummary, AppError> {
+    create_resource_model(database.inner(), &resource_id.0, &input.into_input())
+}
+
+#[tauri::command]
+pub fn resource_model_update(
+    resource_id: ContentFreeString,
+    model_id: ContentFreeString,
+    input: ResourceModelUpdateArgs,
+    database: State<'_, AppDatabase>,
+) -> Result<ResourceModelSummary, AppError> {
+    update_resource_model(
+        database.inner(),
+        &resource_id.0,
+        &model_id.0,
+        &input.into_input(),
+    )
+}
+
+#[tauri::command]
+pub fn resource_model_active(
+    resource_id: ContentFreeString,
+    model_id: ContentFreeString,
+    active: bool,
+    database: State<'_, AppDatabase>,
+) -> Result<ResourceModelSummary, AppError> {
+    set_resource_model_active(database.inner(), &resource_id.0, &model_id.0, active)
+}
+
+#[tauri::command]
+pub fn resource_model_association_add(
+    resource_id: ContentFreeString,
+    model_id: ContentFreeString,
+    input: ResourceModelAssociationCreateArgs,
+    database: State<'_, AppDatabase>,
+) -> Result<ModelAssociationResult, AppError> {
+    add_resource_model_association(
+        database.inner(),
+        &resource_id.0,
+        &model_id.0,
+        &input.into_input(),
+    )
+}
+
+#[tauri::command]
+pub fn resource_model_association_update(
+    resource_id: ContentFreeString,
+    model_id: ContentFreeString,
+    association_id: ContentFreeString,
+    input: ResourceModelAssociationUpdateArgs,
+    database: State<'_, AppDatabase>,
+) -> Result<ModelProjectAssociationSummary, AppError> {
+    update_resource_model_association(
+        database.inner(),
+        &resource_id.0,
+        &model_id.0,
+        &association_id.0,
+        &input.into_input(),
+    )
+}
+
+#[tauri::command]
+pub fn resource_model_association_remove(
+    resource_id: ContentFreeString,
+    model_id: ContentFreeString,
+    association_id: ContentFreeString,
+    database: State<'_, AppDatabase>,
+) -> Result<(), AppError> {
+    remove_resource_model_association(
+        database.inner(),
+        &resource_id.0,
+        &model_id.0,
+        &association_id.0,
     )
 }
 
