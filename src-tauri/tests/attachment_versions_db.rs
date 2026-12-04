@@ -712,6 +712,68 @@ fn export_records_completed_copies_and_purge_removes_pending_staging_only() {
 }
 
 #[test]
+fn failed_export_completion_removes_the_partial_plaintext_copy() {
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let database = open(directory.path());
+    let resource = create_resource(&database, "Failed export resource");
+    let service = ResourceAttachmentService::new(&database);
+    let source = write_source(directory.path(), "export.txt", b"completion failure bytes");
+    let attachment_id = import_ok(&service, &resource.id, None, &source, Some("Export"));
+    let export_directory = directory.path().join("failed-exports");
+    fs::create_dir(&export_directory).expect("create export directory");
+    {
+        let connection = Connection::open(database.file_path()).expect("inspect database");
+        connection
+            .execute(
+                "CREATE TRIGGER fail_export_completion BEFORE UPDATE ON attachment_exports \
+                 WHEN NEW.status = 'completed' \
+                 BEGIN SELECT RAISE(ABORT, 'simulated export completion failure'); END",
+                [],
+            )
+            .expect("install export completion trigger");
+    }
+    let error = service
+        .export(
+            &resource.id,
+            None,
+            &attachment_id,
+            export_directory.to_str().expect("export path"),
+        )
+        .expect_err("completion metadata failure must fail the export");
+    assert!(!error.message.contains("completion failure bytes"));
+    assert_eq!(
+        fs::read_dir(&export_directory)
+            .expect("list export directory")
+            .count(),
+        0,
+        "a failed completion must remove the published plaintext copy and staging file"
+    );
+    let connection = Connection::open(database.file_path()).expect("inspect database");
+    let exports: i64 = connection
+        .query_row("SELECT count(*) FROM attachment_exports", [], |row| {
+            row.get(0)
+        })
+        .expect("export count");
+    assert_eq!(exports, 0);
+    connection
+        .execute("DROP TRIGGER fail_export_completion", [])
+        .expect("drop trigger");
+    drop(connection);
+    let export = service
+        .export(
+            &resource.id,
+            None,
+            &attachment_id,
+            export_directory.to_str().expect("export path"),
+        )
+        .expect("export succeeds after metadata is available");
+    assert_eq!(
+        fs::read(&export.export_path).expect("read export"),
+        b"completion failure bytes"
+    );
+}
+
+#[test]
 fn purge_removes_every_managed_class_and_reports_external_locations() {
     let directory = tempfile::tempdir().expect("temporary directory");
     let database = open(directory.path());
@@ -994,6 +1056,16 @@ fn resource_and_account_purge_include_attachment_inventory() {
         &attachment_id,
         &second_source,
     );
+    let export_directory = directory.path().join("resource-purge-exports");
+    fs::create_dir(&export_directory).expect("create export directory");
+    let export = service
+        .export(
+            &resource.id,
+            Some(&account.id),
+            &attachment_id,
+            export_directory.to_str().expect("export path"),
+        )
+        .expect("export before purge");
     lifecycle
         .archive_resource(&resource.id, None)
         .expect("archive resource");
@@ -1003,7 +1075,13 @@ fn resource_and_account_purge_include_attachment_inventory() {
         .expect("purge resource tree");
     assert_eq!(purge.counts.attachments, 1);
     assert_eq!(purge.counts.attachment_revisions, 1);
-    assert!(purge.external_locations.is_empty());
+    assert_eq!(purge.counts.attachment_external_exports, 1);
+    assert_eq!(purge.external_locations, vec![export.export_path.clone()]);
+    assert_eq!(
+        fs::read(&export.export_path).expect("completed external export remains"),
+        second,
+        "resource purge reports but never modifies a completed external export"
+    );
     assert!(store_files(&database, &resource.id).is_empty());
     let connection = Connection::open(database.file_path()).expect("inspect database");
     let attachments: i64 = connection

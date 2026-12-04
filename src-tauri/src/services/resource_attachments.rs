@@ -591,10 +591,18 @@ impl<'a> ResourceAttachmentService<'a> {
                 "the exported attachment did not verify; the managed copy was retained",
             ));
         }
-        if !self
+        let completion = self
             .attachments
-            .complete_export(&export_id, &utc_timestamp()?)?
-        {
+            .complete_export(&export_id, &utc_timestamp()?);
+        let completed = match completion {
+            Ok(completed) => completed,
+            Err(error) => {
+                let _ = std::fs::remove_file(&export_path);
+                let _ = self.attachments.delete_export(&export_id);
+                return Err(error);
+            }
+        };
+        if !completed {
             let _ = std::fs::remove_file(&export_path);
             let _ = self.attachments.delete_export(&export_id);
             return Err(AppError::new(

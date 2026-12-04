@@ -38,10 +38,10 @@
 - `powershell -NoProfile -File scripts/native.ps1 pnpm typecheck` exit 0.
 - `powershell -NoProfile -File scripts/native.ps1 pnpm lint` exit 0 (ESLint and both Clippy runs).
 - `powershell -NoProfile -File scripts/native.ps1 pnpm test:frontend` exit 0: 48 files, 365 tests.
-- `powershell -NoProfile -File scripts/native.ps1 pnpm test:rust` exit 0: 353 tests (99 unit,
-  254 integration), including 10 new `attachment_versions_db` tests.
-- `powershell -NoProfile -File scripts/native.ps1 pnpm test:rust:harness` exit 0: 356 tests
-  (99 unit, 257 integration).
+- `powershell -NoProfile -File scripts/native.ps1 pnpm test:rust` exit 0: 354 tests (99 unit,
+  255 integration), including 11 new `attachment_versions_db` tests.
+- `powershell -NoProfile -File scripts/native.ps1 pnpm test:rust:harness` exit 0: 357 tests
+  (99 unit, 258 integration).
 - `powershell -NoProfile -File scripts/native.ps1 cargo test --locked --manifest-path
   src-tauri/Cargo.toml --test docs_attachments --test attachment_envelope
   --test attachment_sensitive_data --test dpapi_aes_gcm --test credentials` exit 0: 25
