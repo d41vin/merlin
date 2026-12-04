@@ -873,6 +873,29 @@ function fakeResourceStore(initial: ResourceSummary[]) {
         },
       }
     }),
+    listResourceAttachments: vi.fn(async () => []),
+    listResourceAttachmentShareCandidates: vi.fn(async () => []),
+    importResourceAttachment: vi.fn(async () => {
+      throw new Error("resource attachment import is not part of this test fixture")
+    }),
+    addResourceAttachmentReference: vi.fn(async () => {
+      throw new Error("resource attachment references are not part of this test fixture")
+    }),
+    removeResourceAttachmentReference: vi.fn(async () => {
+      throw new Error("resource attachment references are not part of this test fixture")
+    }),
+    readResourceAttachment: vi.fn(async () => {
+      throw new Error("resource attachment preview is not part of this test fixture")
+    }),
+    exportResourceAttachment: vi.fn(async () => {
+      throw new Error("resource attachment export is not part of this test fixture")
+    }),
+    quarantineResourceAttachment: vi.fn(async () => {
+      throw new Error("resource attachment quarantine is not part of this test fixture")
+    }),
+    purgeResourceAttachment: vi.fn(async () => {
+      throw new Error("resource attachment purge is not part of this test fixture")
+    }),
   }
 
   return {
@@ -1980,5 +2003,26 @@ describe("resources page", () => {
     expect(
       within(detail).getByText(/This resource is archived and read-only\./),
     ).toBeInTheDocument()
+  })
+
+  it("shows resource and account attachment sections on resource detail", async () => {
+    const user = userEvent.setup()
+    const { store, setAccounts } = fakeResourceStore([resource()])
+    setAccounts("resource-copilot", [account()])
+    render(<ResourcesPage store={store} />)
+    await screen.findByRole("list", { name: "Resources" })
+    await user.click(screen.getByRole("button", { name: "Open GitHub Copilot" }))
+    const detail = await screen.findByRole("article", { name: "Resource detail: GitHub Copilot" })
+    expect(await within(detail).findAllByRole("heading", { name: "Attachments" })).toHaveLength(2)
+    expect(within(detail).getAllByText(/No attachments yet/)).toHaveLength(2)
+    expect(
+      within(detail).getAllByText(/Attachment versions and attachment trash are not available/)
+        .length,
+    ).toBeGreaterThan(0)
+    expect(store.listResourceAttachments).toHaveBeenCalledWith("resource-copilot", null)
+    expect(store.listResourceAttachments).toHaveBeenCalledWith(
+      "resource-copilot",
+      "account-primary",
+    )
   })
 })

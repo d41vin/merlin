@@ -605,5 +605,107 @@ export interface AllowanceVerifyInput {
   remainingAmount: string | null
 }
 
+export type ResourceAttachmentOwnerType = "resource" | "account"
+
+export type ResourceAttachmentState = "available" | "missing" | "removed"
+
+export const RESOURCE_ATTACHMENT_STATE_LABELS: Record<ResourceAttachmentState, string> = {
+  available: "Available",
+  missing: "Payload missing",
+  removed: "Removed",
+}
+
+export type ResourceAttachmentPreviewKind = "image" | "markdown" | "text" | "unsupported"
+
+export type ResourceAttachmentQuarantineState = "none" | "quarantined"
+
+export interface ResourceAttachmentReferenceSummary {
+  ownerType: ResourceAttachmentOwnerType
+  ownerId: string
+  label: string
+  isOrigin: boolean
+  removable: boolean
+}
+
+export interface ResourceAttachmentSummary {
+  id: string
+  displayName: string
+  contentHash: string
+  sizeBytes: number
+  mediaType: string
+  state: ResourceAttachmentState
+  encrypted: boolean
+  previewKind: ResourceAttachmentPreviewKind
+  previewable: boolean
+  quarantineState: ResourceAttachmentQuarantineState
+  quarantinedAt: string | null
+  purgedAt: string | null
+  createdAt: string
+  originLabel: string
+  ownedHere: boolean
+  referenceCount: number
+  references: ResourceAttachmentReferenceSummary[]
+}
+
+export interface ResourceAttachmentShareCandidate {
+  id: string
+  displayName: string
+  sizeBytes: number
+  mediaType: string
+  previewKind: ResourceAttachmentPreviewKind
+  originLabel: string
+}
+
+export interface SecretFinding {
+  category: "api_key" | "private_key" | "password" | "recovery_code"
+  count: number
+}
+
+export type ResourceAttachmentImportOutcome =
+  | {
+      status: "imported"
+      attachment: ResourceAttachmentSummary
+      deduplicated: boolean
+    }
+  | {
+      status: "refused"
+      findings: SecretFinding[]
+      reasons: string[]
+    }
+
+export interface ResourceAttachmentQuarantineResult {
+  attachment: ResourceAttachmentSummary
+  findings: SecretFinding[]
+  reasons: string[]
+}
+
+export interface ResourceAttachmentReferenceResult {
+  attachmentId: string
+  changed: boolean
+  referenceCount: number
+}
+
+export interface ResourceAttachmentExportResult {
+  attachmentId: string
+  exportPath: string
+  contentHash: string
+  sizeBytes: number
+}
+
+export interface ResourceAttachmentPurgeResult {
+  attachmentId: string
+  displayName: string
+  affectedAttachments: number
+  payloadRemoved: boolean
+  externalLocations: string[]
+  secureDeletionLimited: boolean
+}
+
+export function formatAttachmentSize(sizeBytes: number): string {
+  if (sizeBytes < 1024) return `${sizeBytes} B`
+  if (sizeBytes < 1024 * 1024) return `${(sizeBytes / 1024).toFixed(1)} KB`
+  return `${(sizeBytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
 export const RESOURCE_BROWSER_UNAVAILABLE_DESCRIPTION =
   "Resource records are only available in the Merlin desktop application. No browser storage is used."

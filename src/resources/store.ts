@@ -15,6 +15,13 @@ import type {
   ResourceAccountCreateInput,
   ResourceAccountSummary,
   ResourceAccountUpdateInput,
+  ResourceAttachmentExportResult,
+  ResourceAttachmentImportOutcome,
+  ResourceAttachmentPurgeResult,
+  ResourceAttachmentQuarantineResult,
+  ResourceAttachmentReferenceResult,
+  ResourceAttachmentShareCandidate,
+  ResourceAttachmentSummary,
   ResourceCreateInput,
   ResourceCreateResult,
   ResourceDetail,
@@ -127,6 +134,52 @@ export interface ResourceStore {
   purgeResource(resourceId: string, confirm: boolean): Promise<PurgeResult>
   purgeAccount(resourceId: string, accountId: string, confirm: boolean): Promise<PurgeResult>
   purgeAllowance(resourceId: string, allowanceId: string, confirm: boolean): Promise<PurgeResult>
+  listResourceAttachments(
+    resourceId: string,
+    accountId?: string | null,
+  ): Promise<ResourceAttachmentSummary[]>
+  listResourceAttachmentShareCandidates(
+    resourceId: string,
+    accountId?: string | null,
+  ): Promise<ResourceAttachmentShareCandidate[]>
+  importResourceAttachment(
+    resourceId: string,
+    accountId: string | null,
+    sourcePath: string,
+    displayName: string | null,
+    redactionConfirmed: boolean,
+  ): Promise<ResourceAttachmentImportOutcome>
+  addResourceAttachmentReference(
+    resourceId: string,
+    accountId: string | null,
+    attachmentId: string,
+  ): Promise<ResourceAttachmentReferenceResult>
+  removeResourceAttachmentReference(
+    resourceId: string,
+    accountId: string | null,
+    attachmentId: string,
+  ): Promise<ResourceAttachmentReferenceResult>
+  readResourceAttachment(
+    resourceId: string,
+    accountId: string | null,
+    attachmentId: string,
+  ): Promise<ArrayBuffer>
+  exportResourceAttachment(
+    resourceId: string,
+    accountId: string | null,
+    attachmentId: string,
+    destinationDirectory: string,
+  ): Promise<ResourceAttachmentExportResult>
+  quarantineResourceAttachment(
+    resourceId: string,
+    accountId: string | null,
+    attachmentId: string,
+  ): Promise<ResourceAttachmentQuarantineResult>
+  purgeResourceAttachment(
+    resourceId: string,
+    accountId: string | null,
+    attachmentId: string,
+  ): Promise<ResourceAttachmentPurgeResult>
 }
 
 export function createResourceStore(): ResourceStore {
@@ -239,6 +292,67 @@ export function createResourceStore(): ResourceStore {
         invoke<PurgeResult>("resource_account_purge", { resourceId, accountId, confirm }),
       purgeAllowance: (resourceId, allowanceId, confirm) =>
         invoke<PurgeResult>("resource_allowance_purge", { resourceId, allowanceId, confirm }),
+      listResourceAttachments: (resourceId, accountId) =>
+        invoke<ResourceAttachmentSummary[]>("resource_attachment_list", {
+          resourceId,
+          accountId: accountId ?? null,
+        }),
+      listResourceAttachmentShareCandidates: (resourceId, accountId) =>
+        invoke<ResourceAttachmentShareCandidate[]>("resource_attachment_share_candidates", {
+          resourceId,
+          accountId: accountId ?? null,
+        }),
+      importResourceAttachment: (
+        resourceId,
+        accountId,
+        sourcePath,
+        displayName,
+        redactionConfirmed,
+      ) =>
+        invoke<ResourceAttachmentImportOutcome>("resource_attachment_import", {
+          resourceId,
+          accountId,
+          sourcePath,
+          displayName,
+          redactionConfirmed,
+        }),
+      addResourceAttachmentReference: (resourceId, accountId, attachmentId) =>
+        invoke<ResourceAttachmentReferenceResult>("resource_attachment_reference_add", {
+          resourceId,
+          accountId,
+          attachmentId,
+        }),
+      removeResourceAttachmentReference: (resourceId, accountId, attachmentId) =>
+        invoke<ResourceAttachmentReferenceResult>("resource_attachment_reference_remove", {
+          resourceId,
+          accountId,
+          attachmentId,
+        }),
+      readResourceAttachment: (resourceId, accountId, attachmentId) =>
+        invoke<ArrayBuffer>("resource_attachment_read", {
+          resourceId,
+          accountId,
+          attachmentId,
+        }),
+      exportResourceAttachment: (resourceId, accountId, attachmentId, destinationDirectory) =>
+        invoke<ResourceAttachmentExportResult>("resource_attachment_export", {
+          resourceId,
+          accountId,
+          attachmentId,
+          destinationDirectory,
+        }),
+      quarantineResourceAttachment: (resourceId, accountId, attachmentId) =>
+        invoke<ResourceAttachmentQuarantineResult>("resource_attachment_quarantine", {
+          resourceId,
+          accountId,
+          attachmentId,
+        }),
+      purgeResourceAttachment: (resourceId, accountId, attachmentId) =>
+        invoke<ResourceAttachmentPurgeResult>("resource_attachment_purge", {
+          resourceId,
+          accountId,
+          attachmentId,
+        }),
     }
   }
 
@@ -283,5 +397,14 @@ export function createResourceStore(): ResourceStore {
     purgeResource: unavailable,
     purgeAccount: unavailable,
     purgeAllowance: unavailable,
+    listResourceAttachments: unavailable,
+    listResourceAttachmentShareCandidates: unavailable,
+    importResourceAttachment: unavailable,
+    addResourceAttachmentReference: unavailable,
+    removeResourceAttachmentReference: unavailable,
+    readResourceAttachment: unavailable,
+    exportResourceAttachment: unavailable,
+    quarantineResourceAttachment: unavailable,
+    purgeResourceAttachment: unavailable,
   }
 }

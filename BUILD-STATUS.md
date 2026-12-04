@@ -1,54 +1,55 @@
 # Merlin Build Status
 
-Last updated: 2026-12-05
-
 ## Now
 
-- P4-M7 is implemented and verified. V24 adds resource-account archive metadata, allowance trash
-  metadata, a 30-day retention window, override-resolution guards, a resource purge guard, and
-  lifecycle history event types.
-- Resource archive is reversible and stores prior ownership, reason, and timestamp. Restore uses the
-  stored status with a deterministic fallback. Archived resources leave the default active view but
-  remain available through the Archived filter and Trash.
-- Account archive/restore uses the existing `archived` account status plus archived-at and prior
-  status metadata. Archived accounts do not establish readiness or accept new API keys.
-- Allowances move to Trash without a new status enum and keep all source values and usage records.
-  A shared allowance with dependent overrides cannot be trashed until the override is resolved.
-- Permanent purge requires the archived/trashed state, explicit confirmation, a 30-day elapsed
-  window, and no project allocation. Resource purge deletes Credential Manager entries before the
-  atomic metadata deletion, treats an already-missing credential as success, and leaves projects and
-  project activity intact. No timer or background deletion exists.
-- Resource history includes allocation, archive, restore, trash, and restore events with fixed,
-  content-free summaries. The UI shows a Merlin source label and the Trash/retention view with
-  restore, disabled-purge reasons, confirmation, focus return, and announced results.
-- Migration-count assertions advanced from V23 to V24 across the Rust integration suites.
+- P4-M8 is implemented and verified. V25 generalizes the Phase 2 attachment model from
+  project-only ownership to explicit `project`, `resource`, and `account` owners without a
+  second attachment protocol. Existing project rows, document references, derivatives, and
+  security events migrate unchanged.
+- Resource and account attachments are private `MLATTCH1` payloads in the confined
+  `resource-store/<resource-id>/attachments` store with same-directory staging, atomic
+  publication, SHA-256 verification, and no plaintext fallback. Project attachments remain in
+  the Project Store.
+- `attachment_owner_references` are metadata links. An attachment can be referenced by multiple
+  resource/account records without copying the payload; removing one reference leaves the
+  payload and other references intact. Removing the last reference is blocked until attachment
+  removal arrives in P4-M9. No ordinary attachment removal or trash is offered yet.
+- Import requires the explicit redaction confirmation, reuses bounded local secret detection,
+  refuses detected full secrets, and records content-free audit categories. Quarantine blocks
+  preview, new references, export, and derivative paths; purge removes active managed copies only
+  and never modifies external files. Export warns and cleans failed staging/partial output.
+- Resource detail and inline account detail show a References/Attachments section with
+  import, preview, export, shared-reference add/remove, quarantine, and active-copy purge. Copy
+  does not claim attachment versions or attachment trash exist before P4-M9.
 
 ## Next
 
-Phase 4 P4-M8 — Resource/account attachment storage and shared references.
+- Phase 4 P4-M9 — encrypted attachment revisions, attachment trash with a 30-day window,
+  export cleanup, suspected-secret purge across every managed class, and purge integration.
 
 ## Blocked
 
-- Manual Windows 11 acceptance is pending, including packaged-installer smoke checks and real
-  resource archive/trash/purge and Credential Manager checks.
+- Manual Windows 11 acceptance remains pending, including packaged-installer smoke checks and
+  real resource/account attachment import, export, quarantine, and purge workflows.
 - Hosted CI for the pushed tip is unverified; GitHub CLI is unavailable locally.
-- The machine-wide pnpm launcher is broken; use `scripts/native.ps1` with the documented temporary
-  pnpm shim.
+- The machine-wide pnpm launcher is broken; use `scripts/native.ps1` with the documented
+  temporary pnpm shim.
 
 ## Last verified
 
-- 2026-12-05 — P4-M7 resource archive, 30-day trash/retention, purge, and history.
+- 2026-12-05 — P4-M8 resource/account attachment storage and shared references.
 - `powershell -NoProfile -File scripts/native.ps1 pnpm format:check` exit 0.
 - `powershell -NoProfile -File scripts/native.ps1 pnpm typecheck` exit 0.
 - `powershell -NoProfile -File scripts/native.ps1 pnpm lint` exit 0 (ESLint and both Clippy runs).
-- `powershell -NoProfile -File scripts/native.ps1 pnpm test:frontend` exit 0: 47 files, 350 tests.
-- `powershell -NoProfile -File scripts/native.ps1 pnpm test:rust` exit 0: 330 tests (95 unit, 235
-  integration), including 12 `resource_lifecycle_db` tests.
-- `powershell -NoProfile -File scripts/native.ps1 pnpm test:rust:harness` exit 0: 333 tests (95
-  unit, 238 integration).
+- `powershell -NoProfile -File scripts/native.ps1 pnpm test:frontend` exit 0: 48 files, 361 tests.
+- `powershell -NoProfile -File scripts/native.ps1 pnpm test:rust` exit 0: 341 tests (97 unit, 244
+  integration), including 9 new `resource_attachments_db` tests.
+- `powershell -NoProfile -File scripts/native.ps1 pnpm test:rust:harness` exit 0: 344 tests (97
+  unit, 247 integration).
 - `powershell -NoProfile -File scripts/native.ps1 cargo test --locked --manifest-path
-  src-tauri/Cargo.toml --test credentials` exit 0: 2 tests.
-- `powershell -NoProfile -File scripts/native.ps1 pnpm test:themes` exit 0: 74 contrast pairings and
-  78 token-consuming production sources.
+  src-tauri/Cargo.toml --test docs_attachments --test attachment_envelope
+  --test attachment_sensitive_data` exit 0: 21 Phase 2 attachment regression tests.
+- `powershell -NoProfile -File scripts/native.ps1 pnpm test:themes` exit 0: 74 contrast pairings
+  and 79 token-consuming production sources.
 - `git diff --check` exit 0.
 - Manual Windows 11 acceptance and hosted CI remain pending and are never inferred.

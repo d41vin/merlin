@@ -6,7 +6,8 @@ use crate::error::AppError;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct AttachmentRecord {
     pub(crate) id: String,
-    pub(crate) project_id: String,
+    pub(crate) owner_type: String,
+    pub(crate) owner_id: String,
     pub(crate) classification: String,
     pub(crate) display_name: String,
     pub(crate) storage_reference: String,
@@ -42,6 +43,14 @@ pub(crate) struct AttachmentReferenceRecord {
     pub(crate) document_path: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct AttachmentOwnerReferenceRecord {
+    pub(crate) attachment_id: String,
+    pub(crate) owner_type: String,
+    pub(crate) owner_id: String,
+    pub(crate) created_at: String,
+}
+
 pub(crate) struct DocsAttachmentsRepository<'a> {
     database: &'a AppDatabase,
 }
@@ -55,7 +64,8 @@ impl<'a> DocsAttachmentsRepository<'a> {
     pub(crate) fn insert(
         &self,
         id: &str,
-        project_id: &str,
+        owner_type: &str,
+        owner_id: &str,
         classification: &str,
         display_name: &str,
         storage_reference: &str,
@@ -66,15 +76,18 @@ impl<'a> DocsAttachmentsRepository<'a> {
         encryption_context: Option<&str>,
         created_at: &str,
     ) -> Result<(), AppError> {
-        let connection = self.database.lock()?;
-        connection.execute(
+        let mut connection = self.database.lock()?;
+        let transaction = connection.transaction()?;
+        transaction.execute(
             "INSERT INTO attachments (\
-                id, project_id, classification, display_name, storage_reference, content_hash, \
-                size_bytes, media_type, encryption_format, encryption_context, status, created_at\
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 'available', ?11)",
+                id, owner_type, owner_id, classification, display_name, storage_reference, \
+                content_hash, size_bytes, media_type, encryption_format, encryption_context, \
+                status, created_at\
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 'available', ?12)",
             params![
                 id,
-                project_id,
+                owner_type,
+                owner_id,
                 classification,
                 display_name,
                 storage_reference,
@@ -86,33 +99,89 @@ impl<'a> DocsAttachmentsRepository<'a> {
                 created_at,
             ],
         )?;
+        transaction.execute(
+            "INSERT INTO attachment_owner_references (\
+                id, attachment_id, owner_type, owner_id, created_at\
+             ) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![
+                uuid::Uuid::new_v4().to_string(),
+                id,
+                owner_type,
+                owner_id,
+                created_at,
+            ],
+        )?;
+        transaction.commit()?;
         Ok(())
     }
 
     pub(crate) fn get(
         &self,
-        project_id: &str,
+        owner_type: &str,
+        owner_id: &str,
         id: &str,
     ) -> Result<Option<AttachmentRecord>, AppError> {
         let connection = self.database.lock()?;
         Ok(connection
             .query_row(
                 &format!(
-                    "SELECT {ATTACHMENT_COLUMNS} FROM attachments WHERE project_id = ?1 AND id = ?2"
+                    "SELECT {ATTACHMENT_COLUMNS} FROM attachments \
+                     WHERE owner_type = ?1 AND owner_id = ?2 AND id = ?3"
                 ),
-                params![project_id, id],
+                params![owner_type, owner_id, id],
                 attachment_from_row,
             )
             .optional()?)
     }
 
-    pub(crate) fn list(&self, project_id: &str) -> Result<Vec<AttachmentRecord>, AppError> {
+    pub(crate) fn get_by_id(&self, id: &str) -> Result<Option<AttachmentRecord>, AppError> {
+        let connection = self.database.lock()?;
+        Ok(connection
+            .query_row(
+                &format!("SELECT {ATTACHMENT_COLUMNS} FROM attachments WHERE id = ?1"),
+                params![id],
+                attachment_from_row,
+            )
+            .optional()?)
+    }
+
+    pub(crate) fn list(
+        &self,
+        owner_type: &str,
+        owner_id: &str,
+    ) -> Result<Vec<AttachmentRecord>, AppError> {
         let connection = self.database.lock()?;
         let mut statement = connection.prepare(&format!(
-            "SELECT {ATTACHMENT_COLUMNS} FROM attachments WHERE project_id = ?1 \
-             ORDER BY created_at DESC, display_name COLLATE NOCASE"
+            "SELECT {ATTACHMENT_COLUMNS_QUALIFIED} FROM attachments a \
+             JOIN attachment_owner_references r ON r.attachment_id = a.id \
+             WHERE r.owner_type = ?1 AND r.owner_id = ?2 \
+             ORDER BY a.created_at DESC, a.display_name COLLATE NOCASE"
         ))?;
-        let rows = statement.query_map(params![project_id], attachment_from_row)?;
+        let rows = statement.query_map(params![owner_type, owner_id], attachment_from_row)?;
+        let mut attachments = Vec::new();
+        for attachment in rows {
+            attachments.push(attachment?);
+        }
+        Ok(attachments)
+    }
+
+    pub(crate) fn list_share_candidates(
+        &self,
+        owner_type: &str,
+        owner_id: &str,
+    ) -> Result<Vec<AttachmentRecord>, AppError> {
+        let connection = self.database.lock()?;
+        let mut statement = connection.prepare(&format!(
+            "SELECT {ATTACHMENT_COLUMNS_QUALIFIED} FROM attachments a \
+             WHERE a.owner_type IN ('resource', 'account') AND a.status = 'available' \
+               AND a.quarantine_state = 'none' \
+               AND NOT EXISTS (\
+                   SELECT 1 FROM attachment_owner_references r \
+                   WHERE r.attachment_id = a.id AND r.owner_type = ?1 AND r.owner_id = ?2\
+               ) \
+             ORDER BY a.created_at DESC, a.display_name COLLATE NOCASE"
+        ))?;
+        let rows = statement.query_map(params![owner_type, owner_id], attachment_from_row)?;
         let mut attachments = Vec::new();
         for attachment in rows {
             attachments.push(attachment?);
@@ -186,7 +255,8 @@ impl<'a> DocsAttachmentsRepository<'a> {
             .query_row(
                 &format!(
                     "SELECT {ATTACHMENT_COLUMNS} FROM attachments \
-                     WHERE project_id = ?1 AND classification = 'shared' \
+                     WHERE owner_type = 'project' AND owner_id = ?1 \
+                       AND classification = 'shared' \
                        AND storage_reference = ?2 AND status = 'available'"
                 ),
                 params![project_id, storage_reference],
@@ -197,7 +267,8 @@ impl<'a> DocsAttachmentsRepository<'a> {
 
     pub(crate) fn find_available_private_by_hash(
         &self,
-        project_id: &str,
+        owner_type: &str,
+        owner_id: &str,
         content_hash: &str,
     ) -> Result<Option<AttachmentRecord>, AppError> {
         let connection = self.database.lock()?;
@@ -205,11 +276,12 @@ impl<'a> DocsAttachmentsRepository<'a> {
             .query_row(
                 &format!(
                     "SELECT {ATTACHMENT_COLUMNS} FROM attachments \
-                     WHERE project_id = ?1 AND classification = 'private' AND status = 'available' \
-                       AND quarantine_state = 'none' AND content_hash = ?2 \
+                     WHERE owner_type = ?1 AND owner_id = ?2 AND classification = 'private' \
+                       AND status = 'available' AND quarantine_state = 'none' \
+                       AND content_hash = ?3 \
                      ORDER BY created_at LIMIT 1"
                 ),
-                params![project_id, content_hash],
+                params![owner_type, owner_id, content_hash],
                 attachment_from_row,
             )
             .optional()?)
@@ -253,7 +325,8 @@ impl<'a> DocsAttachmentsRepository<'a> {
 
     pub(crate) fn list_derivatives_for_payload(
         &self,
-        project_id: &str,
+        owner_type: &str,
+        owner_id: &str,
         storage_reference: &str,
     ) -> Result<Vec<AttachmentDerivativeRecord>, AppError> {
         let connection = self.database.lock()?;
@@ -263,11 +336,13 @@ impl<'a> DocsAttachmentsRepository<'a> {
                     d.encryption_context, d.created_at \
              FROM attachment_derivatives d \
              JOIN attachments a ON a.id = d.attachment_id \
-             WHERE d.project_id = ?1 AND a.project_id = ?1 AND a.storage_reference = ?2 \
+             WHERE a.owner_type = ?1 AND a.owner_id = ?2 AND a.storage_reference = ?3 \
              ORDER BY d.created_at",
         )?;
-        let rows =
-            statement.query_map(params![project_id, storage_reference], derivative_from_row)?;
+        let rows = statement.query_map(
+            params![owner_type, owner_id, storage_reference],
+            derivative_from_row,
+        )?;
         let mut derivatives = Vec::new();
         for derivative in rows {
             derivatives.push(derivative?);
@@ -280,7 +355,8 @@ impl<'a> DocsAttachmentsRepository<'a> {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn finalize_purge(
         &self,
-        project_id: &str,
+        owner_type: &str,
+        owner_id: &str,
         storage_reference: &str,
         attachment_id: &str,
         event_id: &str,
@@ -292,26 +368,29 @@ impl<'a> DocsAttachmentsRepository<'a> {
         let transaction = connection.transaction()?;
         let affected = transaction.execute(
             "UPDATE attachments SET status = 'removed', quarantine_state = 'quarantined', \
-                quarantined_at = COALESCE(quarantined_at, ?3), purged_at = ?3 \
-             WHERE project_id = ?1 AND storage_reference = ?2 AND status = 'available'",
-            params![project_id, storage_reference, purged_at],
+                quarantined_at = COALESCE(quarantined_at, ?4), purged_at = ?4 \
+             WHERE owner_type = ?1 AND owner_id = ?2 AND storage_reference = ?3 \
+               AND status = 'available'",
+            params![owner_type, owner_id, storage_reference, purged_at],
         )?;
         if affected > 0 {
             transaction.execute(
                 "DELETE FROM attachment_derivatives \
-                 WHERE project_id = ?1 AND attachment_id IN (\
+                 WHERE attachment_id IN (\
                      SELECT id FROM attachments \
-                     WHERE project_id = ?1 AND storage_reference = ?2\
+                     WHERE owner_type = ?1 AND owner_id = ?2 AND storage_reference = ?3\
                  )",
-                params![project_id, storage_reference],
+                params![owner_type, owner_id, storage_reference],
             )?;
             transaction.execute(
                 "INSERT INTO attachment_security_events (\
-                    id, project_id, attachment_id, event_kind, categories, detail, created_at\
-                 ) VALUES (?1, ?2, ?3, 'purged', ?4, ?5, ?6)",
+                    id, owner_type, owner_id, attachment_id, event_kind, categories, detail, \
+                    created_at\
+                 ) VALUES (?1, ?2, ?3, ?4, 'purged', ?5, ?6, ?7)",
                 params![
                     event_id,
-                    project_id,
+                    owner_type,
+                    owner_id,
                     attachment_id,
                     categories,
                     detail,
@@ -327,7 +406,8 @@ impl<'a> DocsAttachmentsRepository<'a> {
     pub(crate) fn insert_security_event(
         &self,
         id: &str,
-        project_id: &str,
+        owner_type: &str,
+        owner_id: &str,
         attachment_id: Option<&str>,
         event_kind: &str,
         categories: Option<&str>,
@@ -337,11 +417,13 @@ impl<'a> DocsAttachmentsRepository<'a> {
         let connection = self.database.lock()?;
         connection.execute(
             "INSERT INTO attachment_security_events (\
-                id, project_id, attachment_id, event_kind, categories, detail, created_at\
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                id, owner_type, owner_id, attachment_id, event_kind, categories, detail, \
+                created_at\
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
             params![
                 id,
-                project_id,
+                owner_type,
+                owner_id,
                 attachment_id,
                 event_kind,
                 categories,
@@ -354,14 +436,16 @@ impl<'a> DocsAttachmentsRepository<'a> {
 
     pub(crate) fn count_available_by_storage_reference(
         &self,
-        project_id: &str,
+        owner_type: &str,
+        owner_id: &str,
         storage_reference: &str,
     ) -> Result<i64, AppError> {
         let connection = self.database.lock()?;
         Ok(connection.query_row(
             "SELECT count(*) FROM attachments \
-             WHERE project_id = ?1 AND storage_reference = ?2 AND status = 'available'",
-            params![project_id, storage_reference],
+             WHERE owner_type = ?1 AND owner_id = ?2 AND storage_reference = ?3 \
+               AND status = 'available'",
+            params![owner_type, owner_id, storage_reference],
             |row| row.get(0),
         )?)
     }
@@ -433,7 +517,8 @@ impl<'a> DocsAttachmentsRepository<'a> {
             "DELETE FROM attachment_derivatives \
              WHERE project_id = ?1 AND attachment_id IN (\
                  SELECT id FROM attachments \
-                 WHERE project_id = ?1 AND storage_reference = ?2 AND status = 'removed'\
+                 WHERE owner_type = 'project' AND owner_id = ?1 \
+                   AND storage_reference = ?2 AND status = 'removed'\
              ) RETURNING storage_reference",
         )?;
         let rows = statement.query_map(params![project_id, storage_reference], |row| row.get(0))?;
@@ -443,30 +528,119 @@ impl<'a> DocsAttachmentsRepository<'a> {
         }
         Ok(removed)
     }
+
+    pub(crate) fn insert_owner_reference(
+        &self,
+        id: &str,
+        attachment_id: &str,
+        owner_type: &str,
+        owner_id: &str,
+        created_at: &str,
+    ) -> Result<bool, AppError> {
+        let connection = self.database.lock()?;
+        let affected = connection.execute(
+            "INSERT OR IGNORE INTO attachment_owner_references (\
+                id, attachment_id, owner_type, owner_id, created_at\
+             ) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![id, attachment_id, owner_type, owner_id, created_at],
+        )?;
+        Ok(affected == 1)
+    }
+
+    pub(crate) fn delete_owner_reference(
+        &self,
+        attachment_id: &str,
+        owner_type: &str,
+        owner_id: &str,
+    ) -> Result<bool, AppError> {
+        let connection = self.database.lock()?;
+        let affected = connection.execute(
+            "DELETE FROM attachment_owner_references \
+             WHERE attachment_id = ?1 AND owner_type = ?2 AND owner_id = ?3",
+            params![attachment_id, owner_type, owner_id],
+        )?;
+        Ok(affected == 1)
+    }
+
+    pub(crate) fn has_owner_reference(
+        &self,
+        attachment_id: &str,
+        owner_type: &str,
+        owner_id: &str,
+    ) -> Result<bool, AppError> {
+        let connection = self.database.lock()?;
+        let count: i64 = connection.query_row(
+            "SELECT count(*) FROM attachment_owner_references \
+             WHERE attachment_id = ?1 AND owner_type = ?2 AND owner_id = ?3",
+            params![attachment_id, owner_type, owner_id],
+            |row| row.get(0),
+        )?;
+        Ok(count > 0)
+    }
+
+    pub(crate) fn count_owner_references(&self, attachment_id: &str) -> Result<i64, AppError> {
+        let connection = self.database.lock()?;
+        Ok(connection.query_row(
+            "SELECT count(*) FROM attachment_owner_references WHERE attachment_id = ?1",
+            params![attachment_id],
+            |row| row.get(0),
+        )?)
+    }
+
+    pub(crate) fn list_owner_references(
+        &self,
+        attachment_id: &str,
+    ) -> Result<Vec<AttachmentOwnerReferenceRecord>, AppError> {
+        let connection = self.database.lock()?;
+        let mut statement = connection.prepare(
+            "SELECT attachment_id, owner_type, owner_id, created_at \
+             FROM attachment_owner_references WHERE attachment_id = ?1 \
+             ORDER BY owner_type, owner_id",
+        )?;
+        let rows = statement.query_map(params![attachment_id], |row| {
+            Ok(AttachmentOwnerReferenceRecord {
+                attachment_id: row.get(0)?,
+                owner_type: row.get(1)?,
+                owner_id: row.get(2)?,
+                created_at: row.get(3)?,
+            })
+        })?;
+        let mut references = Vec::new();
+        for reference in rows {
+            references.push(reference?);
+        }
+        Ok(references)
+    }
 }
 
 const ATTACHMENT_COLUMNS: &str =
-    "id, project_id, classification, display_name, storage_reference, \
+    "id, owner_type, owner_id, classification, display_name, storage_reference, \
     content_hash, size_bytes, media_type, encryption_format, encryption_context, status, \
     quarantine_state, quarantined_at, purged_at, created_at";
+
+const ATTACHMENT_COLUMNS_QUALIFIED: &str =
+    "a.id, a.owner_type, a.owner_id, a.classification, a.display_name, a.storage_reference, \
+    a.content_hash, a.size_bytes, a.media_type, a.encryption_format, a.encryption_context, \
+    a.status, a.quarantine_state, a.quarantined_at, a.purged_at, a.created_at";
 
 fn attachment_from_row(row: &Row<'_>) -> rusqlite::Result<AttachmentRecord> {
     Ok(AttachmentRecord {
         id: row.get(0)?,
-        project_id: row.get(1)?,
-        classification: row.get(2)?,
-        display_name: row.get(3)?,
-        storage_reference: row.get(4)?,
-        content_hash: row.get(5)?,
-        size_bytes: row.get(6)?,
-        media_type: row.get(7)?,
-        encryption_format: row.get(8)?,
-        encryption_context: row.get(9)?,
-        status: row.get(10)?,
-        quarantine_state: row.get(11)?,
-        quarantined_at: row.get(12)?,
-        purged_at: row.get(13)?,
-        created_at: row.get(14)?,
+        owner_type: row.get(1)?,
+        owner_id: row.get(2)?,
+        classification: row.get(3)?,
+        display_name: row.get(4)?,
+        storage_reference: row.get(5)?,
+        content_hash: row.get(6)?,
+        size_bytes: row.get(7)?,
+        media_type: row.get(8)?,
+        encryption_format: row.get(9)?,
+        encryption_context: row.get(10)?,
+        status: row.get(11)?,
+        quarantine_state: row.get(12)?,
+        quarantined_at: row.get(13)?,
+        purged_at: row.get(14)?,
+        created_at: row.get(15)?,
     })
 }
 

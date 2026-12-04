@@ -159,7 +159,7 @@ fn v20_adds_usage_records_and_verification_metadata_without_losing_v19_history()
     }
 
     let database = open_database(directory.path());
-    assert_eq!(migration_count(&database), 24, "history must not duplicate");
+    assert_eq!(migration_count(&database), 25, "history must not duplicate");
     let detail = get_resource(&database, "11111111-1111-4111-8111-111111111111")
         .expect("preserved resource");
     assert_eq!(detail.resource.name, "Preserved");

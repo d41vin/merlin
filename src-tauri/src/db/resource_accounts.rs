@@ -55,6 +55,23 @@ impl<'a> ResourceAccountsRepository<'a> {
             .optional()?)
     }
 
+    /// Resolves an account without knowing its resource first. Used only to locate the
+    /// canonical resource store for an attachment whose origin is an account.
+    pub(crate) fn get_by_id(
+        &self,
+        account_id: &str,
+    ) -> Result<Option<ResourceAccountRecord>, AppError> {
+        validate_account_id(account_id)?;
+        let connection = self.database.lock()?;
+        Ok(connection
+            .query_row(
+                &format!("SELECT {ACCOUNT_COLUMNS} FROM resource_accounts WHERE id = ?1"),
+                params![account_id],
+                account_from_row,
+            )
+            .optional()?)
+    }
+
     pub(crate) fn list_for_resource(
         &self,
         resource_id: &str,

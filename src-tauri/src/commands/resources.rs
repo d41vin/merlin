@@ -15,6 +15,11 @@ use crate::services::resource_accounts::{
 use crate::services::resource_allocations::{
     ProjectResourceAllocationSummary, ResourceAllocationService, ResourceProjectAllocationSummary,
 };
+use crate::services::resource_attachments::{
+    ResourceAttachmentExportResult, ResourceAttachmentImportOutcome, ResourceAttachmentPurgeResult,
+    ResourceAttachmentQuarantineResult, ResourceAttachmentReferenceResult,
+    ResourceAttachmentService, ResourceAttachmentShareCandidate, ResourceAttachmentSummary,
+};
 use crate::services::resource_lifecycle::{
     PurgeResult, ResourceLifecycleService, TrashEntrySummary,
 };
@@ -648,6 +653,103 @@ pub fn purge_resource_allowance(
     ResourceLifecycleService::new(database).purge_allowance(resource_id, allowance_id, confirmed)
 }
 
+pub fn list_resource_attachments(
+    database: &AppDatabase,
+    resource_id: &str,
+    account_id: Option<&str>,
+) -> Result<Vec<ResourceAttachmentSummary>, AppError> {
+    ResourceAttachmentService::new(database).list(resource_id, account_id)
+}
+
+pub fn list_resource_attachment_share_candidates(
+    database: &AppDatabase,
+    resource_id: &str,
+    account_id: Option<&str>,
+) -> Result<Vec<ResourceAttachmentShareCandidate>, AppError> {
+    ResourceAttachmentService::new(database).share_candidates(resource_id, account_id)
+}
+
+pub fn import_resource_attachment(
+    database: &AppDatabase,
+    resource_id: &str,
+    account_id: Option<&str>,
+    source_path: &str,
+    display_name: Option<&str>,
+    redaction_confirmed: bool,
+) -> Result<ResourceAttachmentImportOutcome, AppError> {
+    ResourceAttachmentService::new(database).import(
+        resource_id,
+        account_id,
+        source_path,
+        display_name,
+        redaction_confirmed,
+    )
+}
+
+pub fn add_resource_attachment_reference(
+    database: &AppDatabase,
+    resource_id: &str,
+    account_id: Option<&str>,
+    attachment_id: &str,
+) -> Result<ResourceAttachmentReferenceResult, AppError> {
+    ResourceAttachmentService::new(database).add_reference(resource_id, account_id, attachment_id)
+}
+
+pub fn remove_resource_attachment_reference(
+    database: &AppDatabase,
+    resource_id: &str,
+    account_id: Option<&str>,
+    attachment_id: &str,
+) -> Result<ResourceAttachmentReferenceResult, AppError> {
+    ResourceAttachmentService::new(database).remove_reference(
+        resource_id,
+        account_id,
+        attachment_id,
+    )
+}
+
+pub fn read_resource_attachment(
+    database: &AppDatabase,
+    resource_id: &str,
+    account_id: Option<&str>,
+    attachment_id: &str,
+) -> Result<crate::services::resource_attachments::ResourceAttachmentContent, AppError> {
+    ResourceAttachmentService::new(database).read(resource_id, account_id, attachment_id)
+}
+
+pub fn export_resource_attachment(
+    database: &AppDatabase,
+    resource_id: &str,
+    account_id: Option<&str>,
+    attachment_id: &str,
+    destination_directory: &str,
+) -> Result<ResourceAttachmentExportResult, AppError> {
+    ResourceAttachmentService::new(database).export(
+        resource_id,
+        account_id,
+        attachment_id,
+        destination_directory,
+    )
+}
+
+pub fn quarantine_resource_attachment(
+    database: &AppDatabase,
+    resource_id: &str,
+    account_id: Option<&str>,
+    attachment_id: &str,
+) -> Result<ResourceAttachmentQuarantineResult, AppError> {
+    ResourceAttachmentService::new(database).quarantine(resource_id, account_id, attachment_id)
+}
+
+pub fn purge_resource_attachment(
+    database: &AppDatabase,
+    resource_id: &str,
+    account_id: Option<&str>,
+    attachment_id: &str,
+) -> Result<ResourceAttachmentPurgeResult, AppError> {
+    ResourceAttachmentService::new(database).purge(resource_id, account_id, attachment_id)
+}
+
 fn invalid_filter(message: &str) -> AppError {
     AppError::new(AppErrorCode::InvalidResource, message)
 }
@@ -1027,6 +1129,144 @@ pub fn resource_allowance_purge(
     database: State<'_, AppDatabase>,
 ) -> Result<PurgeResult, AppError> {
     purge_resource_allowance(database.inner(), &resource_id.0, &allowance_id.0, confirm)
+}
+
+#[tauri::command]
+pub fn resource_attachment_list(
+    resource_id: ContentFreeString,
+    account_id: Option<ContentFreeString>,
+    database: State<'_, AppDatabase>,
+) -> Result<Vec<ResourceAttachmentSummary>, AppError> {
+    list_resource_attachments(
+        database.inner(),
+        &resource_id.0,
+        account_id.as_ref().map(|value| value.0.as_str()),
+    )
+}
+
+#[tauri::command]
+pub fn resource_attachment_share_candidates(
+    resource_id: ContentFreeString,
+    account_id: Option<ContentFreeString>,
+    database: State<'_, AppDatabase>,
+) -> Result<Vec<ResourceAttachmentShareCandidate>, AppError> {
+    list_resource_attachment_share_candidates(
+        database.inner(),
+        &resource_id.0,
+        account_id.as_ref().map(|value| value.0.as_str()),
+    )
+}
+
+#[tauri::command]
+pub fn resource_attachment_import(
+    resource_id: ContentFreeString,
+    account_id: Option<ContentFreeString>,
+    source_path: ContentFreeString,
+    display_name: Option<String>,
+    redaction_confirmed: bool,
+    database: State<'_, AppDatabase>,
+) -> Result<ResourceAttachmentImportOutcome, AppError> {
+    import_resource_attachment(
+        database.inner(),
+        &resource_id.0,
+        account_id.as_ref().map(|value| value.0.as_str()),
+        &source_path.0,
+        display_name.as_deref(),
+        redaction_confirmed,
+    )
+}
+
+#[tauri::command]
+pub fn resource_attachment_reference_add(
+    resource_id: ContentFreeString,
+    account_id: Option<ContentFreeString>,
+    attachment_id: ContentFreeString,
+    database: State<'_, AppDatabase>,
+) -> Result<ResourceAttachmentReferenceResult, AppError> {
+    add_resource_attachment_reference(
+        database.inner(),
+        &resource_id.0,
+        account_id.as_ref().map(|value| value.0.as_str()),
+        &attachment_id.0,
+    )
+}
+
+#[tauri::command]
+pub fn resource_attachment_reference_remove(
+    resource_id: ContentFreeString,
+    account_id: Option<ContentFreeString>,
+    attachment_id: ContentFreeString,
+    database: State<'_, AppDatabase>,
+) -> Result<ResourceAttachmentReferenceResult, AppError> {
+    remove_resource_attachment_reference(
+        database.inner(),
+        &resource_id.0,
+        account_id.as_ref().map(|value| value.0.as_str()),
+        &attachment_id.0,
+    )
+}
+
+#[tauri::command]
+pub fn resource_attachment_read(
+    resource_id: ContentFreeString,
+    account_id: Option<ContentFreeString>,
+    attachment_id: ContentFreeString,
+    database: State<'_, AppDatabase>,
+) -> Result<tauri::ipc::Response, AppError> {
+    let content = read_resource_attachment(
+        database.inner(),
+        &resource_id.0,
+        account_id.as_ref().map(|value| value.0.as_str()),
+        &attachment_id.0,
+    )?;
+    Ok(tauri::ipc::Response::new(content.bytes))
+}
+
+#[tauri::command]
+pub fn resource_attachment_export(
+    resource_id: ContentFreeString,
+    account_id: Option<ContentFreeString>,
+    attachment_id: ContentFreeString,
+    destination_directory: ContentFreeString,
+    database: State<'_, AppDatabase>,
+) -> Result<ResourceAttachmentExportResult, AppError> {
+    export_resource_attachment(
+        database.inner(),
+        &resource_id.0,
+        account_id.as_ref().map(|value| value.0.as_str()),
+        &attachment_id.0,
+        &destination_directory.0,
+    )
+}
+
+#[tauri::command]
+pub fn resource_attachment_quarantine(
+    resource_id: ContentFreeString,
+    account_id: Option<ContentFreeString>,
+    attachment_id: ContentFreeString,
+    database: State<'_, AppDatabase>,
+) -> Result<ResourceAttachmentQuarantineResult, AppError> {
+    quarantine_resource_attachment(
+        database.inner(),
+        &resource_id.0,
+        account_id.as_ref().map(|value| value.0.as_str()),
+        &attachment_id.0,
+    )
+}
+
+#[tauri::command]
+pub fn resource_attachment_purge(
+    resource_id: ContentFreeString,
+    account_id: Option<ContentFreeString>,
+    attachment_id: ContentFreeString,
+    database: State<'_, AppDatabase>,
+) -> Result<ResourceAttachmentPurgeResult, AppError> {
+    purge_resource_attachment(
+        database.inner(),
+        &resource_id.0,
+        account_id.as_ref().map(|value| value.0.as_str()),
+        &attachment_id.0,
+    )
 }
 
 #[cfg(test)]

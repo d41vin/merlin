@@ -124,7 +124,7 @@ fn v22_database_upgrades_to_v23_with_allocation_join_and_preserved_history() {
     }
 
     let database = open_database(directory.path());
-    assert_eq!(migration_count(&database), 24, "history must not duplicate");
+    assert_eq!(migration_count(&database), 25, "history must not duplicate");
 
     let connection = Connection::open(&database_path).expect("inspect upgraded database");
     let table_count: i64 = connection

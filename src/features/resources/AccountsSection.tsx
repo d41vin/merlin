@@ -7,6 +7,10 @@ import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { ApiKeysSection, type ApiKeyActions } from "@/features/resources/ApiKeysSection"
 import {
+  ResourceAttachmentsSection,
+  type ResourceAttachmentStore,
+} from "@/features/resources/ResourceAttachmentsSection"
+import {
   ACCOUNT_STATUSES,
   ACCOUNT_STATUS_LABELS,
   type AccountStatus,
@@ -23,6 +27,7 @@ interface AccountsSectionProps {
   accounts: ResourceAccountSummary[]
   apiKeys: ApiKeySummary[]
   apiKeyActions: ApiKeyActions
+  attachmentsStore?: ResourceAttachmentStore
   busy: boolean
   editable: boolean
   showHeading?: boolean
@@ -36,6 +41,7 @@ export function AccountsSection({
   accounts,
   apiKeys,
   apiKeyActions,
+  attachmentsStore,
   busy,
   editable,
   showHeading = true,
@@ -212,6 +218,16 @@ export function AccountsSection({
                 busy={busy}
                 actions={apiKeyActions}
               />
+              {attachmentsStore ? (
+                <ResourceAttachmentsSection
+                  resourceId={account.resourceId}
+                  accountId={account.id}
+                  ownerLabel={`account ${account.label} in ${resourceName}`}
+                  store={attachmentsStore}
+                  editable={editable}
+                  busy={busy}
+                />
+              ) : null}
               {editingId === account.id ? (
                 <form
                   className="merlin-account-edit"

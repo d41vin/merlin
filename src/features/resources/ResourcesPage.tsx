@@ -14,6 +14,7 @@ import {
   ModelsSection,
   type ModelActions,
 } from "@/features/resources/ModelsSection"
+import { ResourceAttachmentsSection } from "@/features/resources/ResourceAttachmentsSection"
 import { filterResources, resourceCategoryCounts } from "@/resources/list"
 import {
   ALLOWANCE_STATUS_FILTERS,
@@ -919,6 +920,7 @@ function NativeResourcesPage({
         ) : detail ? (
           <ResourceDetailView
             detail={detail}
+            store={store}
             regionRef={detailRegion}
             busy={busy}
             editName={editName}
@@ -1620,6 +1622,7 @@ function CategoryFilterButton({
 
 function ResourceDetailView({
   detail,
+  store,
   regionRef,
   busy,
   editName,
@@ -1648,6 +1651,7 @@ function ResourceDetailView({
   onRemoveReference,
 }: {
   detail: ResourceDetail
+  store: ResourceStore
   regionRef: RefObject<HTMLElement | null>
   busy: boolean
   editName: string
@@ -1946,11 +1950,20 @@ function ResourceDetailView({
         ) : null}
       </section>
 
+      <ResourceAttachmentsSection
+        resourceId={resource.id}
+        ownerLabel={resource.name}
+        store={store}
+        editable={!archived}
+        busy={busy}
+      />
+
       <AccountsSection
         resourceName={resource.name}
         accounts={detail.accounts}
         apiKeys={detail.apiKeys}
         apiKeyActions={apiKeyActions}
+        attachmentsStore={store}
         busy={busy}
         editable={!archived}
         onCreate={accountActions.onCreate}

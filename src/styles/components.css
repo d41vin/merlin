@@ -2743,3 +2743,95 @@
   margin: 0;
   padding-left: 18px;
 }
+
+.merlin-resource-attachment-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.merlin-resource-attachment-list {
+  display: grid;
+  gap: var(--panel-padding);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.merlin-resource-attachment {
+  display: grid;
+  gap: 6px;
+  padding: var(--panel-padding);
+  border-left: var(--active-indicator-width) solid var(--accent);
+  border-radius: var(--radius-control);
+  background: var(--bg-canvas);
+}
+
+.merlin-resource-attachment[data-state="missing"] {
+  border-left-color: var(--warning);
+}
+
+.merlin-resource-attachment[data-state="removed"] {
+  border-left-color: var(--text-tertiary);
+}
+
+.merlin-resource-attachment-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--panel-padding);
+  min-width: 0;
+}
+
+.merlin-resource-attachment-name {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.merlin-resource-attachment-references {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.merlin-resource-attachment-preview {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.merlin-resource-attachment-image {
+  max-width: 100%;
+  max-height: 360px;
+  border: var(--border-width) solid var(--border-hairline);
+  border-radius: var(--radius-control);
+  background: var(--bg-canvas);
+}
+
+.merlin-resource-attachment-text {
+  max-height: 280px;
+  overflow: auto;
+  margin: 0;
+  padding: var(--panel-padding);
+  border: var(--border-width) solid var(--border-hairline);
+  border-radius: var(--radius-control);
+  background: var(--bg-canvas);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.merlin-resource-badge[data-kind="danger"] {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.merlin-resource-badge[data-kind="muted"] {
+  color: var(--text-tertiary);
+}
