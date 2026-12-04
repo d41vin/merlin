@@ -24,7 +24,9 @@ import type {
   ResourceModelUpdateInput,
   ResourceReferenceSummary,
   ResourceSummary,
+  ResourceTrashEntry,
   ResourceUpdateInput,
+  PurgeResult,
   UsageRecordCreateInput,
   UsageRecordSummary,
 } from "@/resources/model"
@@ -112,6 +114,19 @@ export interface ResourceStore {
     input: ModelAssociationUpdateInput,
   ): Promise<ModelProjectAssociationSummary>
   removeModelAssociation(resourceId: string, modelId: string, associationId: string): Promise<void>
+  archiveResource(resourceId: string, reason: string | null): Promise<ResourceSummary>
+  restoreResource(resourceId: string): Promise<ResourceSummary>
+  restoreAccount(resourceId: string, accountId: string): Promise<ResourceAccountSummary>
+  trashAllowance(
+    resourceId: string,
+    allowanceId: string,
+    reason: string | null,
+  ): Promise<AllowanceSummary>
+  restoreAllowance(resourceId: string, allowanceId: string): Promise<AllowanceSummary>
+  listTrash(): Promise<ResourceTrashEntry[]>
+  purgeResource(resourceId: string, confirm: boolean): Promise<PurgeResult>
+  purgeAccount(resourceId: string, accountId: string, confirm: boolean): Promise<PurgeResult>
+  purgeAllowance(resourceId: string, allowanceId: string, confirm: boolean): Promise<PurgeResult>
 }
 
 export function createResourceStore(): ResourceStore {
@@ -204,6 +219,26 @@ export function createResourceStore(): ResourceStore {
         }),
       removeModelAssociation: (resourceId, modelId, associationId) =>
         invoke<void>("resource_model_association_remove", { resourceId, modelId, associationId }),
+      archiveResource: (resourceId, reason) =>
+        invoke<ResourceSummary>("resource_archive", { resourceId, reason }),
+      restoreResource: (resourceId) => invoke<ResourceSummary>("resource_restore", { resourceId }),
+      restoreAccount: (resourceId, accountId) =>
+        invoke<ResourceAccountSummary>("resource_account_restore", { resourceId, accountId }),
+      trashAllowance: (resourceId, allowanceId, reason) =>
+        invoke<AllowanceSummary>("resource_allowance_trash", {
+          resourceId,
+          allowanceId,
+          reason,
+        }),
+      restoreAllowance: (resourceId, allowanceId) =>
+        invoke<AllowanceSummary>("resource_allowance_restore", { resourceId, allowanceId }),
+      listTrash: () => invoke<ResourceTrashEntry[]>("resource_trash_list"),
+      purgeResource: (resourceId, confirm) =>
+        invoke<PurgeResult>("resource_purge", { resourceId, confirm }),
+      purgeAccount: (resourceId, accountId, confirm) =>
+        invoke<PurgeResult>("resource_account_purge", { resourceId, accountId, confirm }),
+      purgeAllowance: (resourceId, allowanceId, confirm) =>
+        invoke<PurgeResult>("resource_allowance_purge", { resourceId, allowanceId, confirm }),
     }
   }
 
@@ -239,5 +274,14 @@ export function createResourceStore(): ResourceStore {
     addModelAssociation: unavailable,
     updateModelAssociation: unavailable,
     removeModelAssociation: unavailable,
+    archiveResource: unavailable,
+    restoreResource: unavailable,
+    restoreAccount: unavailable,
+    trashAllowance: unavailable,
+    restoreAllowance: unavailable,
+    listTrash: unavailable,
+    purgeResource: unavailable,
+    purgeAccount: unavailable,
+    purgeAllowance: unavailable,
   }
 }

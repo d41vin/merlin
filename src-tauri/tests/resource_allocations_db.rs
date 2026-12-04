@@ -1,9 +1,9 @@
 use std::path::Path;
 
 use merlin::commands::resources::{
-    allocate_resource, create_resource, create_resource_account, create_resource_allowance,
-    get_resource, list_project_resource_allocations, list_resource_project_allocations,
-    record_resource_usage, remove_resource_allocation,
+    allocate_resource, archive_resource, create_resource, create_resource_account,
+    create_resource_allowance, get_resource, list_project_resource_allocations,
+    list_resource_project_allocations, record_resource_usage, remove_resource_allocation,
 };
 use merlin::db::AppDatabase;
 use merlin::error::AppErrorCode;
@@ -124,7 +124,7 @@ fn v22_database_upgrades_to_v23_with_allocation_join_and_preserved_history() {
     }
 
     let database = open_database(directory.path());
-    assert_eq!(migration_count(&database), 23, "history must not duplicate");
+    assert_eq!(migration_count(&database), 24, "history must not duplicate");
 
     let connection = Connection::open(&database_path).expect("inspect upgraded database");
     let table_count: i64 = connection
@@ -159,10 +159,15 @@ fn v22_database_upgrades_to_v23_with_allocation_join_and_preserved_history() {
     let detail = get_resource(&database, resource_id).expect("preserved resource");
     assert_eq!(
         detail.history.len(),
-        1,
-        "existing history must be preserved"
+        2,
+        "existing history must be preserved and allocation must append one event"
     );
     assert_eq!(detail.history[0].summary, "Model created");
+    assert_eq!(
+        detail.history[1].event_type,
+        ResourceHistoryEventType::ResourceAllocated
+    );
+    assert!(!detail.history[1].summary.contains(&project.name));
 }
 
 #[test]
@@ -511,7 +516,11 @@ fn removal_keeps_resource_project_and_accounts_and_records_only_resource_history
     let detail = get_resource(&reopened, &resource_id).expect("resource after restart");
     assert_eq!(detail.resource.ownership, OwnershipStatus::Owned);
     assert_eq!(detail.accounts.len(), 1);
-    assert_eq!(detail.history.len(), 3);
+    assert_eq!(detail.history.len(), 4);
+    assert!(detail
+        .history
+        .iter()
+        .any(|event| event.event_type == ResourceHistoryEventType::ResourceAllocated));
     assert!(detail
         .history
         .iter()
@@ -646,6 +655,7 @@ fn foreign_key_boundaries_remove_only_the_allocation_join() {
     .expect("create resource")
     .resource;
     allocate_resource(&database, &project.id, &resource.id, "").expect("allocate");
+    archive_resource(&database, &resource.id, None).expect("archive before purge");
 
     {
         let connection = Connection::open(database.file_path()).expect("deletion connection");
@@ -654,7 +664,7 @@ fn foreign_key_boundaries_remove_only_the_allocation_join() {
             .expect("enable foreign keys");
         connection
             .execute("DELETE FROM resources WHERE id = ?1", params![resource.id])
-            .expect("explicit parent deletion");
+            .expect("explicit parent deletion after archive");
     }
     assert_eq!(
         scalar_count(

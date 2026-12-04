@@ -277,9 +277,16 @@ impl<'a> UsageService<'a> {
         resource_id: &str,
         allowance_id: &str,
     ) -> Result<AllowanceRecord, AppError> {
-        self.allowances
+        let allowance = self
+            .allowances
             .get(resource_id, allowance_id)?
-            .ok_or_else(|| invalid_usage("allowance does not exist"))
+            .ok_or_else(|| invalid_usage("allowance does not exist"))?;
+        if allowance.trashed_at.is_some() {
+            return Err(invalid_usage(
+                "allowance is in Trash; restore it before recording usage or verification",
+            ));
+        }
+        Ok(allowance)
     }
 }
 

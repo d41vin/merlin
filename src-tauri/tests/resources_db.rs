@@ -91,7 +91,7 @@ fn v17_database_upgrades_to_current_tip_and_reopens_idempotently() {
     }
     {
         let database = open_database(directory.path());
-        assert_eq!(migration_count(&database), 23, "history must not duplicate");
+        assert_eq!(migration_count(&database), 24, "history must not duplicate");
     }
 
     let connection = Connection::open(&database_path).expect("inspect upgraded database");
@@ -475,17 +475,34 @@ fn archived_rows_are_searchable_filterable_and_read_only() {
         )
         .expect("insert archived fixture");
 
-    let all = list_resources(&database, &ResourceListFilters::default()).expect("list all");
-    assert_eq!(all.len(), 1);
-    assert_eq!(all[0].ownership, OwnershipStatus::Archived);
-    assert_eq!(all[0].readiness, ReadinessState::Unavailable);
-    assert_eq!(all[0].status_before_archive, Some(OwnershipStatus::Owned));
-    assert_eq!(all[0].archive_reason.as_deref(), Some("Retired"));
+    let all = list_resources(&database, &ResourceListFilters::default()).expect("list active");
+    assert!(
+        all.is_empty(),
+        "archived resources must stay out of the default active view"
+    );
+
+    let archived = list_resources(
+        &database,
+        &ResourceListFilters {
+            ownership: Some(OwnershipStatus::Archived),
+            ..ResourceListFilters::default()
+        },
+    )
+    .expect("list archived");
+    assert_eq!(archived.len(), 1);
+    assert_eq!(archived[0].ownership, OwnershipStatus::Archived);
+    assert_eq!(archived[0].readiness, ReadinessState::Unavailable);
+    assert_eq!(
+        archived[0].status_before_archive,
+        Some(OwnershipStatus::Owned)
+    );
+    assert_eq!(archived[0].archive_reason.as_deref(), Some("Retired"));
 
     let search = list_resources(
         &database,
         &ResourceListFilters {
             search: Some("legacy".to_owned()),
+            ownership: Some(OwnershipStatus::Archived),
             ..ResourceListFilters::default()
         },
     )

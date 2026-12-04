@@ -71,7 +71,7 @@ fn v2_database_upgrades_to_v3_and_preserves_settings_and_history() {
             row.get(0)
         })
         .expect("count migrations");
-    assert_eq!(migration_count, 23);
+    assert_eq!(migration_count, 24);
     let preserved: String = connection
         .query_row(
             "SELECT value_json FROM settings WHERE key = 'custom.setting'",
@@ -429,7 +429,7 @@ fn v12_database_upgrades_to_v13_and_preserves_existing_project_data() {
             row.get(0)
         })
         .expect("count migrations");
-    assert_eq!(migration_count, 23);
+    assert_eq!(migration_count, 24);
     let columns: i64 = connection
         .query_row(
             "SELECT count(*) FROM pragma_table_info('projects') \

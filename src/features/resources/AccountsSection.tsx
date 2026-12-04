@@ -307,7 +307,7 @@ export function AccountsSection({
               value={newStatus}
               onChange={(event) => setNewStatus(event.target.value as AccountStatus)}
             >
-              {ACCOUNT_STATUSES.map((status) => (
+              {ACCOUNT_STATUSES.filter((status) => status !== "archived").map((status) => (
                 <option key={status} value={status}>
                   {ACCOUNT_STATUS_LABELS[status]}
                 </option>

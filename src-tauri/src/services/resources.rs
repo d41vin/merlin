@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use serde::Serialize;
 use time::OffsetDateTime;
@@ -87,7 +87,7 @@ impl OwnershipStatus {
         }
     }
 
-    fn as_str(self) -> &'static str {
+    pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::Potential => "potential",
             Self::Owned => "owned",
@@ -122,14 +122,22 @@ pub enum ResourceHistoryEventType {
     ResourceCreated,
     ResourceUpdated,
     ResourceClaimed,
+    ResourceArchived,
+    ResourceRestored,
+    ResourceAllocated,
+    ResourceUnallocated,
     ReferenceAdded,
     ReferenceRemoved,
     AccountCreated,
     AccountUpdated,
     AccountStatusChanged,
+    AccountArchived,
+    AccountRestored,
     AllowanceCreated,
     AllowanceUpdated,
     AllowanceStatusChanged,
+    AllowanceTrashed,
+    AllowanceRestored,
     UsageRecorded,
     AllowanceVerified,
     CredentialCreated,
@@ -141,7 +149,6 @@ pub enum ResourceHistoryEventType {
     ModelAssociationAdded,
     ModelAssociationUpdated,
     ModelAssociationRemoved,
-    ResourceUnallocated,
 }
 
 impl ResourceHistoryEventType {
@@ -150,14 +157,22 @@ impl ResourceHistoryEventType {
             EVENT_RESOURCE_CREATED => Some(Self::ResourceCreated),
             EVENT_RESOURCE_UPDATED => Some(Self::ResourceUpdated),
             EVENT_RESOURCE_CLAIMED => Some(Self::ResourceClaimed),
+            "resource_archived" => Some(Self::ResourceArchived),
+            "resource_restored" => Some(Self::ResourceRestored),
+            "resource_allocated" => Some(Self::ResourceAllocated),
+            "resource_unallocated" => Some(Self::ResourceUnallocated),
             EVENT_REFERENCE_ADDED => Some(Self::ReferenceAdded),
             EVENT_REFERENCE_REMOVED => Some(Self::ReferenceRemoved),
             "account_created" => Some(Self::AccountCreated),
             "account_updated" => Some(Self::AccountUpdated),
             "account_status_changed" => Some(Self::AccountStatusChanged),
+            "account_archived" => Some(Self::AccountArchived),
+            "account_restored" => Some(Self::AccountRestored),
             "allowance_created" => Some(Self::AllowanceCreated),
             "allowance_updated" => Some(Self::AllowanceUpdated),
             "allowance_status_changed" => Some(Self::AllowanceStatusChanged),
+            "allowance_trashed" => Some(Self::AllowanceTrashed),
+            "allowance_restored" => Some(Self::AllowanceRestored),
             "usage_recorded" => Some(Self::UsageRecorded),
             "allowance_verified" => Some(Self::AllowanceVerified),
             "credential_created" => Some(Self::CredentialCreated),
@@ -169,7 +184,6 @@ impl ResourceHistoryEventType {
             "model_association_added" => Some(Self::ModelAssociationAdded),
             "model_association_updated" => Some(Self::ModelAssociationUpdated),
             "model_association_removed" => Some(Self::ModelAssociationRemoved),
-            "resource_unallocated" => Some(Self::ResourceUnallocated),
             _ => None,
         }
     }
@@ -179,14 +193,22 @@ impl ResourceHistoryEventType {
             Self::ResourceCreated => EVENT_RESOURCE_CREATED,
             Self::ResourceUpdated => EVENT_RESOURCE_UPDATED,
             Self::ResourceClaimed => EVENT_RESOURCE_CLAIMED,
+            Self::ResourceArchived => "resource_archived",
+            Self::ResourceRestored => "resource_restored",
+            Self::ResourceAllocated => "resource_allocated",
+            Self::ResourceUnallocated => "resource_unallocated",
             Self::ReferenceAdded => EVENT_REFERENCE_ADDED,
             Self::ReferenceRemoved => EVENT_REFERENCE_REMOVED,
             Self::AccountCreated => "account_created",
             Self::AccountUpdated => "account_updated",
             Self::AccountStatusChanged => "account_status_changed",
+            Self::AccountArchived => "account_archived",
+            Self::AccountRestored => "account_restored",
             Self::AllowanceCreated => "allowance_created",
             Self::AllowanceUpdated => "allowance_updated",
             Self::AllowanceStatusChanged => "allowance_status_changed",
+            Self::AllowanceTrashed => "allowance_trashed",
+            Self::AllowanceRestored => "allowance_restored",
             Self::UsageRecorded => "usage_recorded",
             Self::AllowanceVerified => "allowance_verified",
             Self::CredentialCreated => "credential_created",
@@ -198,7 +220,6 @@ impl ResourceHistoryEventType {
             Self::ModelAssociationAdded => "model_association_added",
             Self::ModelAssociationUpdated => "model_association_updated",
             Self::ModelAssociationRemoved => "model_association_removed",
-            Self::ResourceUnallocated => "resource_unallocated",
         }
     }
 }
@@ -398,8 +419,13 @@ impl<'a> ResourceService<'a> {
             .map(|account| (account.id.clone(), account.label.clone()))
             .collect();
         let allowance_aggregates = build_aggregates(&resource.id, &allowances, &account_labels);
+        let active_allowance_ids: HashSet<&str> = allowances
+            .iter()
+            .map(|allowance| allowance.id.as_str())
+            .collect();
         let usage_records = usage_records
             .iter()
+            .filter(|record| active_allowance_ids.contains(record.allowance_id.as_str()))
             .map(UsageRecordSummary::from_record)
             .collect::<Result<Vec<_>, _>>()?;
         let models = self.models.summaries_for_resource(&resource.id)?;
@@ -696,6 +722,11 @@ impl ResourceHistorySummary {
 }
 
 fn resource_matches_filters(resource: &ResourceSummary, filters: &ResourceListFilters) -> bool {
+    if filters.ownership.is_none() && resource.ownership == OwnershipStatus::Archived {
+        // Archived resources stay out of the default active view. They remain
+        // reachable through the explicit Archived filter and Trash.
+        return false;
+    }
     if filters
         .category
         .is_some_and(|category| resource.category != category)

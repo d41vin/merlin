@@ -18,6 +18,7 @@ use crate::services::resources::{OwnershipStatus, ResourceCategory};
 
 const MAX_NOTES_LENGTH: usize = 10_000;
 const ALLOCATION_ACTIVITY_SUMMARY: &str = "Resource allocated";
+const EVENT_RESOURCE_ALLOCATED: &str = "resource_allocated";
 const EVENT_RESOURCE_UNALLOCATED: &str = "resource_unallocated";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -121,7 +122,14 @@ impl<'a> ResourceAllocationService<'a> {
             metadata_json: allocation_activity_metadata(&resource.id, category)?,
             created_at: timestamp,
         };
-        let (stored, _) = self.allocations.allocate(&record, &activity)?;
+        let history_metadata = allocation_removal_metadata(&project.id)?;
+        let history = NewHistoryEvent {
+            event_type: EVENT_RESOURCE_ALLOCATED,
+            summary: "Resource allocated to a project",
+            metadata_json: &history_metadata,
+            occurred_at: &activity.created_at,
+        };
+        let (stored, _) = self.allocations.allocate(&record, &activity, &history)?;
         self.summary_for_record(&stored, &resource)
     }
 

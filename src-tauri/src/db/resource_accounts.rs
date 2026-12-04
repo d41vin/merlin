@@ -15,6 +15,15 @@ pub(crate) struct ResourceAccountRecord {
     pub(crate) account_status: String,
     pub(crate) created_at: String,
     pub(crate) updated_at: String,
+    pub(crate) archived_at: Option<String>,
+    pub(crate) status_before_archive: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) struct AccountPurgeCounts {
+    pub(crate) allowances: u64,
+    pub(crate) usage_records: u64,
+    pub(crate) api_keys: u64,
 }
 
 pub(crate) struct ResourceAccountsRepository<'a> {
@@ -78,6 +87,21 @@ impl<'a> ResourceAccountsRepository<'a> {
         Ok(accounts)
     }
 
+    pub(crate) fn list_archived(&self) -> Result<Vec<ResourceAccountRecord>, AppError> {
+        let connection = self.database.lock()?;
+        let mut statement = connection.prepare(&format!(
+            "SELECT {ACCOUNT_COLUMNS} FROM resource_accounts \
+             WHERE account_status = 'archived' AND archived_at IS NOT NULL \
+             ORDER BY archived_at, resource_id, label COLLATE NOCASE, id"
+        ))?;
+        let rows = statement.query_map([], account_from_row)?;
+        let mut accounts = Vec::new();
+        for account in rows {
+            accounts.push(account?);
+        }
+        Ok(accounts)
+    }
+
     pub(crate) fn create(
         &self,
         account: &ResourceAccountRecord,
@@ -89,8 +113,9 @@ impl<'a> ResourceAccountsRepository<'a> {
         let transaction = connection.transaction()?;
         transaction.execute(
             "INSERT INTO resource_accounts (\
-                id, resource_id, label, email, notes, account_status, created_at, updated_at\
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                id, resource_id, label, email, notes, account_status, created_at, updated_at, \
+                archived_at, status_before_archive\
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
             params![
                 account.id,
                 account.resource_id,
@@ -100,6 +125,8 @@ impl<'a> ResourceAccountsRepository<'a> {
                 account.account_status,
                 account.created_at,
                 account.updated_at,
+                account.archived_at,
+                account.status_before_archive,
             ],
         )?;
         insert_history(&transaction, &account.resource_id, event)?;
@@ -158,10 +185,103 @@ impl<'a> ResourceAccountsRepository<'a> {
         transaction.commit()?;
         Ok(affected == 1)
     }
+
+    /// Moves an ordinary account into the reversible archive state and records
+    /// the prior ordinary status for deterministic restore.
+    pub(crate) fn archive(
+        &self,
+        resource_id: &str,
+        account_id: &str,
+        archived_at: &str,
+        status_before_archive: &str,
+        event: &NewHistoryEvent<'_>,
+    ) -> Result<bool, AppError> {
+        validate_resource_id(resource_id)?;
+        validate_account_id(account_id)?;
+        let mut connection = self.database.lock()?;
+        let transaction = connection.transaction()?;
+        let affected = transaction.execute(
+            "UPDATE resource_accounts SET account_status = 'archived', archived_at = ?3, \
+                status_before_archive = ?4, updated_at = ?3 \
+             WHERE id = ?1 AND resource_id = ?2 AND account_status <> 'archived'",
+            params![account_id, resource_id, archived_at, status_before_archive],
+        )?;
+        if affected == 1 {
+            insert_history(&transaction, resource_id, event)?;
+        }
+        transaction.commit()?;
+        Ok(affected == 1)
+    }
+
+    pub(crate) fn restore(
+        &self,
+        resource_id: &str,
+        account_id: &str,
+        restored_status: &str,
+        restored_at: &str,
+        event: &NewHistoryEvent<'_>,
+    ) -> Result<bool, AppError> {
+        validate_resource_id(resource_id)?;
+        validate_account_id(account_id)?;
+        let mut connection = self.database.lock()?;
+        let transaction = connection.transaction()?;
+        let affected = transaction.execute(
+            "UPDATE resource_accounts SET account_status = ?3, archived_at = NULL, \
+                status_before_archive = NULL, updated_at = ?4 \
+             WHERE id = ?1 AND resource_id = ?2 AND account_status = 'archived'",
+            params![account_id, resource_id, restored_status, restored_at],
+        )?;
+        if affected == 1 {
+            insert_history(&transaction, resource_id, event)?;
+        }
+        transaction.commit()?;
+        Ok(affected == 1)
+    }
+
+    pub(crate) fn purge_with_counts(
+        &self,
+        resource_id: &str,
+        account_id: &str,
+    ) -> Result<Option<AccountPurgeCounts>, AppError> {
+        validate_resource_id(resource_id)?;
+        validate_account_id(account_id)?;
+        let mut connection = self.database.lock()?;
+        let transaction = connection.transaction()?;
+        let allowances: i64 = transaction.query_row(
+            "SELECT count(*) FROM allowances WHERE account_id = ?1 AND resource_id = ?2",
+            params![account_id, resource_id],
+            |row| row.get(0),
+        )?;
+        let usage_records: i64 = transaction.query_row(
+            "SELECT count(*) FROM usage_records WHERE resource_id = ?1 \
+             AND allowance_id IN (SELECT id FROM allowances WHERE account_id = ?2)",
+            params![resource_id, account_id],
+            |row| row.get(0),
+        )?;
+        let api_keys: i64 = transaction.query_row(
+            "SELECT count(*) FROM api_keys WHERE account_id = ?1 AND resource_id = ?2",
+            params![account_id, resource_id],
+            |row| row.get(0),
+        )?;
+        let affected = transaction.execute(
+            "DELETE FROM resource_accounts \
+             WHERE id = ?1 AND resource_id = ?2 AND account_status = 'archived'",
+            params![account_id, resource_id],
+        )?;
+        if affected != 1 {
+            return Ok(None);
+        }
+        transaction.commit()?;
+        Ok(Some(AccountPurgeCounts {
+            allowances: u64::try_from(allowances).unwrap_or(0),
+            usage_records: u64::try_from(usage_records).unwrap_or(0),
+            api_keys: u64::try_from(api_keys).unwrap_or(0),
+        }))
+    }
 }
 
-const ACCOUNT_COLUMNS: &str =
-    "id, resource_id, label, email, notes, account_status, created_at, updated_at";
+const ACCOUNT_COLUMNS: &str = "id, resource_id, label, email, notes, account_status, created_at, \
+    updated_at, archived_at, status_before_archive";
 
 fn account_from_row(row: &Row<'_>) -> rusqlite::Result<ResourceAccountRecord> {
     Ok(ResourceAccountRecord {
@@ -173,6 +293,8 @@ fn account_from_row(row: &Row<'_>) -> rusqlite::Result<ResourceAccountRecord> {
         account_status: row.get(5)?,
         created_at: row.get(6)?,
         updated_at: row.get(7)?,
+        archived_at: row.get(8)?,
+        status_before_archive: row.get(9)?,
     })
 }
 

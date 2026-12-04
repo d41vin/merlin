@@ -147,7 +147,7 @@ fn v21_database_upgrades_to_v23_with_model_tables_and_preserved_history() {
     }
 
     let database = open_database(directory.path());
-    assert_eq!(migration_count(&database), 23, "history must not duplicate");
+    assert_eq!(migration_count(&database), 24, "history must not duplicate");
 
     let connection = Connection::open(&database_path).expect("inspect upgraded database");
     for table in ["resource_models", "resource_model_project_associations"] {

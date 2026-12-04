@@ -15,6 +15,8 @@ const MAX_NOTES_LENGTH: usize = 10_000;
 const EVENT_ACCOUNT_CREATED: &str = "account_created";
 const EVENT_ACCOUNT_UPDATED: &str = "account_updated";
 const EVENT_ACCOUNT_STATUS_CHANGED: &str = "account_status_changed";
+const EVENT_ACCOUNT_ARCHIVED: &str = "account_archived";
+const EVENT_ACCOUNT_RESTORED: &str = "account_restored";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -107,6 +109,11 @@ impl<'a> ResourceAccountService<'a> {
         let notes = validate_optional_text(&input.notes, MAX_NOTES_LENGTH, "account notes")?;
         let status = AccountStatus::parse(&input.status)
             .ok_or_else(|| invalid_account("account status is invalid"))?;
+        if status == AccountStatus::Archived {
+            return Err(invalid_account(
+                "create an account with an ordinary status; archiving is a separate action",
+            ));
+        }
         let timestamp = utc_timestamp()?;
         let record = ResourceAccountRecord {
             id: new_account_id(),
@@ -117,6 +124,8 @@ impl<'a> ResourceAccountService<'a> {
             account_status: status.as_str().to_owned(),
             created_at: timestamp.clone(),
             updated_at: timestamp.clone(),
+            archived_at: None,
+            status_before_archive: None,
         };
         let event = NewHistoryEvent {
             event_type: EVENT_ACCOUNT_CREATED,
@@ -150,6 +159,8 @@ impl<'a> ResourceAccountService<'a> {
             account_status: current.account_status.clone(),
             created_at: current.created_at.clone(),
             updated_at: timestamp.clone(),
+            archived_at: current.archived_at.clone(),
+            status_before_archive: current.status_before_archive.clone(),
         };
         let event = NewHistoryEvent {
             event_type: EVENT_ACCOUNT_UPDATED,
@@ -169,11 +180,17 @@ impl<'a> ResourceAccountService<'a> {
         account_id: &str,
         status: &str,
     ) -> Result<ResourceAccountSummary, AppError> {
+        let status = AccountStatus::parse(status)
+            .ok_or_else(|| invalid_account("account status is invalid"))?;
+        if status == AccountStatus::Archived {
+            return self.archive(resource_id, account_id);
+        }
         let resource = self.resource(resource_id)?;
         ensure_resource_mutable(&resource)?;
         let current = self.account(resource_id, account_id)?;
-        let status = AccountStatus::parse(status)
-            .ok_or_else(|| invalid_account("account status is invalid"))?;
+        if current.account_status == AccountStatus::Archived.as_str() {
+            return self.restore_to(resource_id, &current, status);
+        }
         if current.account_status == status.as_str() {
             return ResourceAccountSummary::from_record(&current);
         }
@@ -184,7 +201,7 @@ impl<'a> ResourceAccountService<'a> {
                 AccountStatus::Active => "Account status changed to Active",
                 AccountStatus::Idle => "Account status changed to Idle",
                 AccountStatus::Unassigned => "Account status changed to Unassigned",
-                AccountStatus::Archived => "Account status changed to Archived",
+                AccountStatus::Archived => unreachable!("archive is handled above"),
             },
             metadata_json: "{}",
             occurred_at: &timestamp,
@@ -199,6 +216,89 @@ impl<'a> ResourceAccountService<'a> {
             return Err(invalid_account("account could not be updated"));
         }
         let updated = self.account(resource_id, account_id)?;
+        ResourceAccountSummary::from_record(&updated)
+    }
+
+    /// Moves an account into the existing archived status and records the prior
+    /// ordinary status for a deterministic restore.
+    pub fn archive(
+        &self,
+        resource_id: &str,
+        account_id: &str,
+    ) -> Result<ResourceAccountSummary, AppError> {
+        let resource = self.resource(resource_id)?;
+        ensure_resource_mutable(&resource)?;
+        let current = self.account(resource_id, account_id)?;
+        if current.account_status == AccountStatus::Archived.as_str() {
+            return ResourceAccountSummary::from_record(&current);
+        }
+        let prior =
+            AccountStatus::parse(&current.account_status).ok_or_else(invalid_stored_account)?;
+        if prior == AccountStatus::Archived {
+            return Err(invalid_stored_account());
+        }
+        let timestamp = utc_timestamp()?;
+        let event = NewHistoryEvent {
+            event_type: EVENT_ACCOUNT_ARCHIVED,
+            summary: "Account archived and moved to Trash",
+            metadata_json: "{}",
+            occurred_at: &timestamp,
+        };
+        if !self
+            .accounts
+            .archive(resource_id, account_id, &timestamp, prior.as_str(), &event)?
+        {
+            return Err(invalid_account("account could not be archived"));
+        }
+        let updated = self.account(resource_id, account_id)?;
+        ResourceAccountSummary::from_record(&updated)
+    }
+
+    /// Restores an archived account to its recorded prior ordinary status. A
+    /// missing or invalid prior value falls back deterministically to Unassigned.
+    pub fn restore(
+        &self,
+        resource_id: &str,
+        account_id: &str,
+    ) -> Result<ResourceAccountSummary, AppError> {
+        let resource = self.resource(resource_id)?;
+        ensure_resource_mutable(&resource)?;
+        let current = self.account(resource_id, account_id)?;
+        if current.account_status != AccountStatus::Archived.as_str() {
+            return ResourceAccountSummary::from_record(&current);
+        }
+        let status = restore_status(&current);
+        self.restore_to(resource_id, &current, status)
+    }
+
+    fn restore_to(
+        &self,
+        resource_id: &str,
+        current: &ResourceAccountRecord,
+        status: AccountStatus,
+    ) -> Result<ResourceAccountSummary, AppError> {
+        if status == AccountStatus::Archived {
+            return Err(invalid_account(
+                "restore must return the account to an ordinary status",
+            ));
+        }
+        let timestamp = utc_timestamp()?;
+        let event = NewHistoryEvent {
+            event_type: EVENT_ACCOUNT_RESTORED,
+            summary: "Account restored from Trash",
+            metadata_json: "{}",
+            occurred_at: &timestamp,
+        };
+        if !self.accounts.restore(
+            resource_id,
+            &current.id,
+            status.as_str(),
+            &timestamp,
+            &event,
+        )? {
+            return Err(invalid_account("account could not be restored"));
+        }
+        let updated = self.account(resource_id, &current.id)?;
         ResourceAccountSummary::from_record(&updated)
     }
 
@@ -252,6 +352,15 @@ pub(crate) fn ensure_resource_mutable(resource: &ResourceRecord) -> Result<(), A
         Some(OwnershipStatus::Potential | OwnershipStatus::Owned) => Ok(()),
         None => Err(invalid_stored_account()),
     }
+}
+
+fn restore_status(account: &ResourceAccountRecord) -> AccountStatus {
+    account
+        .status_before_archive
+        .as_deref()
+        .and_then(AccountStatus::parse)
+        .filter(|status| *status != AccountStatus::Archived)
+        .unwrap_or(AccountStatus::Unassigned)
 }
 
 fn validate_text(value: &str, max_length: usize, label: &str) -> Result<String, AppError> {
@@ -310,7 +419,45 @@ fn invalid_stored_account() -> AppError {
 
 #[cfg(test)]
 mod tests {
-    use super::{normalize_email, AccountStatus};
+    use super::{normalize_email, restore_status, AccountStatus, ResourceAccountRecord};
+
+    fn archived_record(status_before_archive: Option<&str>) -> ResourceAccountRecord {
+        ResourceAccountRecord {
+            id: "account".to_owned(),
+            resource_id: "resource".to_owned(),
+            label: "Account".to_owned(),
+            email: None,
+            notes: String::new(),
+            account_status: "archived".to_owned(),
+            created_at: "2026-12-01T00:00:00Z".to_owned(),
+            updated_at: "2026-12-01T00:00:00Z".to_owned(),
+            archived_at: Some("2026-12-01T00:00:00Z".to_owned()),
+            status_before_archive: status_before_archive.map(str::to_owned),
+        }
+    }
+
+    #[test]
+    fn account_restore_prior_status_falls_back_deterministically() {
+        assert_eq!(
+            restore_status(&archived_record(Some("active"))),
+            AccountStatus::Active
+        );
+        assert_eq!(
+            restore_status(&archived_record(Some("idle"))),
+            AccountStatus::Idle
+        );
+        assert_eq!(
+            restore_status(&archived_record(Some("unassigned"))),
+            AccountStatus::Unassigned
+        );
+        for invalid in [None, Some("archived"), Some("enabled"), Some("")] {
+            assert_eq!(
+                restore_status(&archived_record(invalid)),
+                AccountStatus::Unassigned,
+                "{invalid:?}"
+            );
+        }
+    }
 
     #[test]
     fn account_statuses_parse_exactly_and_only_active_establishes_readiness() {

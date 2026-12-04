@@ -32,14 +32,22 @@ export type ResourceHistoryEventType =
   | "resource_created"
   | "resource_updated"
   | "resource_claimed"
+  | "resource_archived"
+  | "resource_restored"
+  | "resource_allocated"
+  | "resource_unallocated"
   | "reference_added"
   | "reference_removed"
   | "account_created"
   | "account_updated"
   | "account_status_changed"
+  | "account_archived"
+  | "account_restored"
   | "allowance_created"
   | "allowance_updated"
   | "allowance_status_changed"
+  | "allowance_trashed"
+  | "allowance_restored"
   | "usage_recorded"
   | "allowance_verified"
   | "credential_created"
@@ -51,20 +59,27 @@ export type ResourceHistoryEventType =
   | "model_association_added"
   | "model_association_updated"
   | "model_association_removed"
-  | "resource_unallocated"
 
 export const RESOURCE_HISTORY_EVENT_LABELS: Record<ResourceHistoryEventType, string> = {
   resource_created: "Created",
   resource_updated: "Details updated",
   resource_claimed: "Claimed",
+  resource_archived: "Archived",
+  resource_restored: "Restored",
+  resource_allocated: "Project allocation added",
+  resource_unallocated: "Project allocation removed",
   reference_added: "Reference added",
   reference_removed: "Reference removed",
   account_created: "Account added",
   account_updated: "Account updated",
   account_status_changed: "Account status changed",
+  account_archived: "Account archived",
+  account_restored: "Account restored",
   allowance_created: "Allowance added",
   allowance_updated: "Allowance updated",
   allowance_status_changed: "Allowance status changed",
+  allowance_trashed: "Allowance moved to Trash",
+  allowance_restored: "Allowance restored",
   usage_recorded: "Manual usage recorded",
   allowance_verified: "Allowance verified",
   credential_created: "API key added",
@@ -76,7 +91,6 @@ export const RESOURCE_HISTORY_EVENT_LABELS: Record<ResourceHistoryEventType, str
   model_association_added: "Project association added",
   model_association_updated: "Project association updated",
   model_association_removed: "Project association removed",
-  resource_unallocated: "Project allocation removed",
 }
 
 export const ACCOUNT_STATUSES = ["active", "idle", "unassigned", "archived"] as const
@@ -372,6 +386,47 @@ export interface ResourceProjectAllocationSummary {
   projectName: string
   allocatedAt: string
   notes: string
+}
+
+export const TRASH_ENTRY_KINDS = ["resource", "account", "allowance"] as const
+
+export type TrashEntryKind = (typeof TRASH_ENTRY_KINDS)[number]
+
+export const TRASH_ENTRY_KIND_LABELS: Record<TrashEntryKind, string> = {
+  resource: "Resource",
+  account: "Account",
+  allowance: "Allowance",
+}
+
+export interface ResourceTrashEntry {
+  kind: TrashEntryKind
+  id: string
+  resourceId: string
+  resourceName: string
+  label: string
+  trashedAt: string
+  purgeAfter: string
+  purgeEligible: boolean
+  blockedReason: string | null
+}
+
+export interface PurgeCounts {
+  credentials: number
+  accounts: number
+  allowances: number
+  usageRecords: number
+  models: number
+  allocations: number
+  references: number
+  historyEvents: number
+}
+
+export interface PurgeResult {
+  kind: TrashEntryKind
+  id: string
+  resourceId: string
+  label: string
+  counts: PurgeCounts
 }
 
 export interface AllowanceSummary {

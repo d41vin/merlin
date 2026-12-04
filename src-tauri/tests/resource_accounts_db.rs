@@ -116,7 +116,7 @@ fn v18_database_upgrades_to_v19_and_preserves_resources_and_history() {
     }
 
     let database = open_database(directory.path());
-    assert_eq!(migration_count(&database), 23, "history must not duplicate");
+    assert_eq!(migration_count(&database), 24, "history must not duplicate");
     let detail = get_resource(&database, "11111111-1111-4111-8111-111111111111")
         .expect("preserved resource");
     assert_eq!(detail.resource.name, "Preserved");

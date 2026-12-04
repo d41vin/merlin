@@ -99,6 +99,7 @@ interface AllowancesSectionProps {
   onStatus: (allowanceId: string, status: AllowanceCreateInput["status"]) => Promise<void>
   onRecordUsage: (allowanceId: string, input: UsageRecordCreateInput) => Promise<void>
   onVerify: (allowanceId: string, input: AllowanceVerifyInput) => Promise<void>
+  onTrash: (allowanceId: string) => Promise<void>
 }
 
 export function AllowancesSection({
@@ -115,6 +116,7 @@ export function AllowancesSection({
   onStatus,
   onRecordUsage,
   onVerify,
+  onTrash,
 }: AllowancesSectionProps) {
   const [editor, setEditor] = useState<
     { mode: "create" } | { mode: "edit"; allowance: AllowanceSummary } | null
@@ -204,6 +206,18 @@ export function AllowancesSection({
     }
   }
 
+  async function moveToTrash(allowanceId: string) {
+    setPending(true)
+    setError(null)
+    try {
+      await onTrash(allowanceId)
+    } catch {
+      setError("Allowance could not be moved to Trash. Resolve dependent overrides or try again.")
+    } finally {
+      setPending(false)
+    }
+  }
+
   const hasAllowances = sharedAllowances.length > 0 || accountAllowances.length > 0
 
   return (
@@ -248,6 +262,7 @@ export function AllowancesSection({
                       onStatus={(status) => void changeStatus(allowance.id, status)}
                       onRecordUsage={() => setUsageEditor(allowance)}
                       onVerify={() => setVerifyEditor(allowance)}
+                      onTrash={() => void moveToTrash(allowance.id)}
                     />
                   </li>
                 ))}
@@ -308,6 +323,7 @@ export function AllowancesSection({
                                 onStatus={(status) => void changeStatus(allowance.id, status)}
                                 onRecordUsage={() => setUsageEditor(allowance)}
                                 onVerify={() => setVerifyEditor(allowance)}
+                                onTrash={() => void moveToTrash(allowance.id)}
                               />
                             </li>
                           ))}
@@ -439,6 +455,7 @@ function AllowanceCard({
   onStatus,
   onRecordUsage,
   onVerify,
+  onTrash,
 }: {
   allowance: AllowanceSummary
   accountLabel: string | null
@@ -449,6 +466,7 @@ function AllowanceCard({
   onStatus: (status: AllowanceCreateInput["status"]) => void
   onRecordUsage: () => void
   onVerify: () => void
+  onTrash: () => void
 }) {
   return (
     <article className="merlin-allowance-card" aria-label={`Allowance ${allowance.name}`}>
@@ -621,6 +639,9 @@ function AllowanceCard({
           </Button>
           <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={onVerify}>
             Verify allowance {allowance.name}
+          </Button>
+          <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={onTrash}>
+            Move allowance {allowance.name} to Trash
           </Button>
         </div>
       ) : null}

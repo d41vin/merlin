@@ -43,12 +43,14 @@ impl<'a> ResourceAllocationsRepository<'a> {
         Self { database }
     }
 
-    /// Inserts the join and its one factual allocation event atomically. A
-    /// duplicate pair returns the existing row without a second event.
+    /// Inserts the join, its one factual allocation activity event, and its
+    /// content-free resource-history event atomically. A duplicate pair returns
+    /// the existing row without a second event.
     pub(crate) fn allocate(
         &self,
         allocation: &ResourceAllocationRecord,
         activity: &ActivityEventRecord,
+        history: &NewHistoryEvent<'_>,
     ) -> Result<(ResourceAllocationRecord, bool), AppError> {
         validate_allocation(allocation)?;
         let mut connection = self.database.lock()?;
@@ -68,6 +70,7 @@ impl<'a> ResourceAllocationsRepository<'a> {
         )?;
         if inserted == 1 {
             insert_event(&transaction, activity)?;
+            insert_history(&transaction, &allocation.resource_id, history)?;
         }
         let stored = transaction.query_row(
             &format!(
@@ -194,6 +197,17 @@ impl<'a> ResourceAllocationsRepository<'a> {
         let count: i64 = connection.query_row(
             "SELECT count(*) FROM resource_project_allocations WHERE project_id = ?1",
             params![project_id],
+            |row| row.get(0),
+        )?;
+        Ok(usize::try_from(count).unwrap_or(usize::MAX))
+    }
+
+    pub(crate) fn count_for_resource(&self, resource_id: &str) -> Result<usize, AppError> {
+        validate_resource_id(resource_id)?;
+        let connection = self.database.lock()?;
+        let count: i64 = connection.query_row(
+            "SELECT count(*) FROM resource_project_allocations WHERE resource_id = ?1",
+            params![resource_id],
             |row| row.get(0),
         )?;
         Ok(usize::try_from(count).unwrap_or(usize::MAX))

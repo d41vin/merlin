@@ -18,11 +18,14 @@ const MAX_NAME_LENGTH: usize = 120;
 const MAX_UNIT_LENGTH: usize = 40;
 const MAX_NOTES_LENGTH: usize = 10_000;
 const MAX_GROUP_LENGTH: usize = 120;
+const MAX_TRASH_REASON_LENGTH: usize = 2000;
 const EXPIRING_WINDOW_DAYS: i64 = 7;
 
 const EVENT_ALLOWANCE_CREATED: &str = "allowance_created";
 const EVENT_ALLOWANCE_UPDATED: &str = "allowance_updated";
 const EVENT_ALLOWANCE_STATUS_CHANGED: &str = "allowance_status_changed";
+const EVENT_ALLOWANCE_TRASHED: &str = "allowance_trashed";
+const EVENT_ALLOWANCE_RESTORED: &str = "allowance_restored";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -397,6 +400,8 @@ impl<'a> AllowanceService<'a> {
             notes: validated.notes,
             created_at: timestamp.clone(),
             updated_at: timestamp.clone(),
+            trashed_at: None,
+            trash_reason: None,
         };
         let event = NewHistoryEvent {
             event_type: EVENT_ALLOWANCE_CREATED,
@@ -417,6 +422,7 @@ impl<'a> AllowanceService<'a> {
         let resource = self.resource(resource_id)?;
         ensure_resource_mutable(&resource)?;
         let current = self.allowance(resource_id, allowance_id)?;
+        ensure_allowance_live(&current)?;
         let validated = self.validate_fields(resource_id, input)?;
         let balance_changed = current.initial_amount != validated.initial_amount
             || current.consumed_amount != validated.consumed_amount
@@ -455,6 +461,8 @@ impl<'a> AllowanceService<'a> {
             notes: validated.notes,
             created_at: current.created_at.clone(),
             updated_at: timestamp.clone(),
+            trashed_at: current.trashed_at.clone(),
+            trash_reason: current.trash_reason.clone(),
         };
         let event = NewHistoryEvent {
             event_type: EVENT_ALLOWANCE_UPDATED,
@@ -481,6 +489,7 @@ impl<'a> AllowanceService<'a> {
         let resource = self.resource(resource_id)?;
         ensure_resource_mutable(&resource)?;
         let current = self.allowance(resource_id, allowance_id)?;
+        ensure_allowance_live(&current)?;
         let status =
             AllowanceBaseStatus::parse_writable(status).ok_or_else(invalid_allowance_status)?;
         if current.allowance_status == status.as_str() {
@@ -506,6 +515,77 @@ impl<'a> AllowanceService<'a> {
             &event,
         )? {
             return Err(invalid_allowance("allowance could not be updated"));
+        }
+        let updated = self.allowance(resource_id, allowance_id)?;
+        self.summary_for_record(&updated, OffsetDateTime::now_utc())
+    }
+
+    /// Moves an allowance to trash without changing any source value and without
+    /// deleting usage records. A shared allowance with dependent overrides is
+    /// refused until the user resolves them explicitly.
+    pub fn trash(
+        &self,
+        resource_id: &str,
+        allowance_id: &str,
+        reason: &str,
+    ) -> Result<AllowanceSummary, AppError> {
+        let resource = self.resource(resource_id)?;
+        ensure_resource_mutable(&resource)?;
+        let current = self.allowance(resource_id, allowance_id)?;
+        if current.trashed_at.is_some() {
+            return self.summary_for_record(&current, OffsetDateTime::now_utc());
+        }
+        if current.scope == AllowanceScope::ResourceShared.as_str()
+            && self.allowances.count_overrides(resource_id, allowance_id)? > 0
+        {
+            return Err(invalid_allowance(
+                "resolve dependent overrides before moving this shared allowance to Trash",
+            ));
+        }
+        let reason = validate_optional_text(reason, MAX_TRASH_REASON_LENGTH, "trash reason")?;
+        let timestamp = utc_timestamp()?;
+        let event = NewHistoryEvent {
+            event_type: EVENT_ALLOWANCE_TRASHED,
+            summary: "Allowance moved to Trash",
+            metadata_json: "{}",
+            occurred_at: &timestamp,
+        };
+        if !self.allowances.trash(
+            resource_id,
+            allowance_id,
+            &timestamp,
+            (!reason.is_empty()).then_some(reason.as_str()),
+            &event,
+        )? {
+            return Err(invalid_allowance("allowance could not be moved to trash"));
+        }
+        let updated = self.allowance(resource_id, allowance_id)?;
+        self.summary_for_record(&updated, OffsetDateTime::now_utc())
+    }
+
+    pub fn restore(
+        &self,
+        resource_id: &str,
+        allowance_id: &str,
+    ) -> Result<AllowanceSummary, AppError> {
+        let resource = self.resource(resource_id)?;
+        ensure_resource_mutable(&resource)?;
+        let current = self.allowance(resource_id, allowance_id)?;
+        if current.trashed_at.is_none() {
+            return self.summary_for_record(&current, OffsetDateTime::now_utc());
+        }
+        let timestamp = utc_timestamp()?;
+        let event = NewHistoryEvent {
+            event_type: EVENT_ALLOWANCE_RESTORED,
+            summary: "Allowance restored from Trash",
+            metadata_json: "{}",
+            occurred_at: &timestamp,
+        };
+        if !self
+            .allowances
+            .restore(resource_id, allowance_id, &timestamp, &event)?
+        {
+            return Err(invalid_allowance("allowance could not be restored"));
         }
         let updated = self.allowance(resource_id, allowance_id)?;
         self.summary_for_record(&updated, OffsetDateTime::now_utc())
@@ -585,9 +665,11 @@ impl<'a> AllowanceService<'a> {
                                 "the override target must be a resource-shared allowance on the same resource",
                             )
                         })?;
-                    if target.scope != AllowanceScope::ResourceShared.as_str() {
+                    if target.scope != AllowanceScope::ResourceShared.as_str()
+                        || target.trashed_at.is_some()
+                    {
                         return Err(invalid_allowance(
-                            "only a resource-shared allowance can be overridden",
+                            "only a live resource-shared allowance can be overridden",
                         ));
                     }
                 }
@@ -1297,6 +1379,15 @@ fn validate_optional_text(value: &str, max_length: usize, label: &str) -> Result
 
 fn invalid_allowance(message: impl Into<String>) -> AppError {
     AppError::new(AppErrorCode::InvalidResource, message)
+}
+
+fn ensure_allowance_live(allowance: &AllowanceRecord) -> Result<(), AppError> {
+    if allowance.trashed_at.is_some() {
+        return Err(invalid_allowance(
+            "allowance is in Trash; restore it before changing it",
+        ));
+    }
+    Ok(())
 }
 
 fn invalid_allowance_status() -> AppError {

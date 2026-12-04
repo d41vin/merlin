@@ -15,6 +15,9 @@ use crate::services::resource_accounts::{
 use crate::services::resource_allocations::{
     ProjectResourceAllocationSummary, ResourceAllocationService, ResourceProjectAllocationSummary,
 };
+use crate::services::resource_lifecycle::{
+    PurgeResult, ResourceLifecycleService, TrashEntrySummary,
+};
 use crate::services::resource_models::{
     ModelAssociationCreateInput, ModelAssociationResult, ModelAssociationUpdateInput,
     ModelProjectAssociationSummary, ResourceModelCreateInput, ResourceModelService,
@@ -567,6 +570,84 @@ pub fn list_resource_project_allocations(
     ResourceAllocationService::new(database).list_projects_for_resource(resource_id)
 }
 
+pub fn archive_resource(
+    database: &AppDatabase,
+    resource_id: &str,
+    reason: Option<&str>,
+) -> Result<ResourceSummary, AppError> {
+    ResourceLifecycleService::new(database).archive_resource(resource_id, reason)
+}
+
+pub fn restore_resource(
+    database: &AppDatabase,
+    resource_id: &str,
+) -> Result<ResourceSummary, AppError> {
+    ResourceLifecycleService::new(database).restore_resource(resource_id)
+}
+
+pub fn archive_resource_account(
+    database: &AppDatabase,
+    resource_id: &str,
+    account_id: &str,
+) -> Result<ResourceAccountSummary, AppError> {
+    ResourceLifecycleService::new(database).archive_account(resource_id, account_id)
+}
+
+pub fn restore_resource_account(
+    database: &AppDatabase,
+    resource_id: &str,
+    account_id: &str,
+) -> Result<ResourceAccountSummary, AppError> {
+    ResourceLifecycleService::new(database).restore_account(resource_id, account_id)
+}
+
+pub fn trash_resource_allowance(
+    database: &AppDatabase,
+    resource_id: &str,
+    allowance_id: &str,
+    reason: Option<&str>,
+) -> Result<AllowanceSummary, AppError> {
+    ResourceLifecycleService::new(database).trash_allowance(resource_id, allowance_id, reason)
+}
+
+pub fn restore_resource_allowance(
+    database: &AppDatabase,
+    resource_id: &str,
+    allowance_id: &str,
+) -> Result<AllowanceSummary, AppError> {
+    ResourceLifecycleService::new(database).restore_allowance(resource_id, allowance_id)
+}
+
+pub fn list_resource_trash(database: &AppDatabase) -> Result<Vec<TrashEntrySummary>, AppError> {
+    ResourceLifecycleService::new(database).trash()
+}
+
+pub fn purge_resource(
+    database: &AppDatabase,
+    resource_id: &str,
+    confirmed: bool,
+) -> Result<PurgeResult, AppError> {
+    ResourceLifecycleService::new(database).purge_resource(resource_id, confirmed)
+}
+
+pub fn purge_resource_account(
+    database: &AppDatabase,
+    resource_id: &str,
+    account_id: &str,
+    confirmed: bool,
+) -> Result<PurgeResult, AppError> {
+    ResourceLifecycleService::new(database).purge_account(resource_id, account_id, confirmed)
+}
+
+pub fn purge_resource_allowance(
+    database: &AppDatabase,
+    resource_id: &str,
+    allowance_id: &str,
+    confirmed: bool,
+) -> Result<PurgeResult, AppError> {
+    ResourceLifecycleService::new(database).purge_allowance(resource_id, allowance_id, confirmed)
+}
+
 fn invalid_filter(message: &str) -> AppError {
     AppError::new(AppErrorCode::InvalidResource, message)
 }
@@ -847,6 +928,105 @@ pub fn resource_project_allocations_list(
     database: State<'_, AppDatabase>,
 ) -> Result<Vec<ResourceProjectAllocationSummary>, AppError> {
     list_resource_project_allocations(database.inner(), &resource_id.0)
+}
+
+#[tauri::command]
+pub fn resource_archive(
+    resource_id: ContentFreeString,
+    reason: Option<ContentFreeString>,
+    database: State<'_, AppDatabase>,
+) -> Result<ResourceSummary, AppError> {
+    archive_resource(
+        database.inner(),
+        &resource_id.0,
+        reason.as_ref().map(|value| value.0.as_str()),
+    )
+}
+
+#[tauri::command]
+pub fn resource_restore(
+    resource_id: ContentFreeString,
+    database: State<'_, AppDatabase>,
+) -> Result<ResourceSummary, AppError> {
+    restore_resource(database.inner(), &resource_id.0)
+}
+
+#[tauri::command]
+pub fn resource_account_archive(
+    resource_id: ContentFreeString,
+    account_id: ContentFreeString,
+    database: State<'_, AppDatabase>,
+) -> Result<ResourceAccountSummary, AppError> {
+    archive_resource_account(database.inner(), &resource_id.0, &account_id.0)
+}
+
+#[tauri::command]
+pub fn resource_account_restore(
+    resource_id: ContentFreeString,
+    account_id: ContentFreeString,
+    database: State<'_, AppDatabase>,
+) -> Result<ResourceAccountSummary, AppError> {
+    restore_resource_account(database.inner(), &resource_id.0, &account_id.0)
+}
+
+#[tauri::command]
+pub fn resource_allowance_trash(
+    resource_id: ContentFreeString,
+    allowance_id: ContentFreeString,
+    reason: Option<ContentFreeString>,
+    database: State<'_, AppDatabase>,
+) -> Result<AllowanceSummary, AppError> {
+    trash_resource_allowance(
+        database.inner(),
+        &resource_id.0,
+        &allowance_id.0,
+        reason.as_ref().map(|value| value.0.as_str()),
+    )
+}
+
+#[tauri::command]
+pub fn resource_allowance_restore(
+    resource_id: ContentFreeString,
+    allowance_id: ContentFreeString,
+    database: State<'_, AppDatabase>,
+) -> Result<AllowanceSummary, AppError> {
+    restore_resource_allowance(database.inner(), &resource_id.0, &allowance_id.0)
+}
+
+#[tauri::command]
+pub fn resource_trash_list(
+    database: State<'_, AppDatabase>,
+) -> Result<Vec<TrashEntrySummary>, AppError> {
+    list_resource_trash(database.inner())
+}
+
+#[tauri::command]
+pub fn resource_purge(
+    resource_id: ContentFreeString,
+    confirm: bool,
+    database: State<'_, AppDatabase>,
+) -> Result<PurgeResult, AppError> {
+    purge_resource(database.inner(), &resource_id.0, confirm)
+}
+
+#[tauri::command]
+pub fn resource_account_purge(
+    resource_id: ContentFreeString,
+    account_id: ContentFreeString,
+    confirm: bool,
+    database: State<'_, AppDatabase>,
+) -> Result<PurgeResult, AppError> {
+    purge_resource_account(database.inner(), &resource_id.0, &account_id.0, confirm)
+}
+
+#[tauri::command]
+pub fn resource_allowance_purge(
+    resource_id: ContentFreeString,
+    allowance_id: ContentFreeString,
+    confirm: bool,
+    database: State<'_, AppDatabase>,
+) -> Result<PurgeResult, AppError> {
+    purge_resource_allowance(database.inner(), &resource_id.0, &allowance_id.0, confirm)
 }
 
 #[cfg(test)]

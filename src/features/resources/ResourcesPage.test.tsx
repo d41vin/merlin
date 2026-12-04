@@ -25,11 +25,13 @@ import {
   type ResourceCreateInput,
   type ResourceDetail,
   type ResourceHistorySummary,
+  type ResourceListFilters,
   type ResourceModelCreateInput,
   type ResourceModelSummary,
   type ResourceModelUpdateInput,
   type ResourceReferenceSummary,
   type ResourceSummary,
+  type ResourceTrashEntry,
   type ResourceUpdateInput,
   type UsageRecordCreateInput,
   type UsageRecordSummary,
@@ -146,6 +148,21 @@ function projectChoice(overrides: Partial<ModelProjectChoice> = {}): ModelProjec
   return { id: "project-merlin", name: "Merlin", ...overrides }
 }
 
+function trashEntry(overrides: Partial<ResourceTrashEntry> = {}): ResourceTrashEntry {
+  return {
+    kind: "resource",
+    id: "resource-copilot",
+    resourceId: "resource-copilot",
+    resourceName: "GitHub Copilot",
+    label: "GitHub Copilot",
+    trashedAt: "2026-11-01T00:00:00Z",
+    purgeAfter: "2026-12-01T00:00:00Z",
+    purgeEligible: true,
+    blockedReason: null,
+    ...overrides,
+  }
+}
+
 function fakeResourceStore(initial: ResourceSummary[]) {
   let resources = initial.map((item) => ({ ...item }))
   const references = new Map<string, ResourceReferenceSummary[]>()
@@ -158,6 +175,7 @@ function fakeResourceStore(initial: ResourceSummary[]) {
   const apiSecrets = new Map<string, string>()
   const models = new Map<string, ResourceModelSummary[]>()
   let projects: ModelProjectChoice[] = [projectChoice()]
+  let trash: ResourceTrashEntry[] = []
   let sequence = 0
 
   for (const item of resources) {
@@ -201,7 +219,12 @@ function fakeResourceStore(initial: ResourceSummary[]) {
 
   const store: ResourceStore = {
     kind: "native",
-    list: vi.fn(async () => resources.map(withSummary)),
+    list: vi.fn(async (filters?: ResourceListFilters) => {
+      const filtered = filters?.ownership
+        ? resources.filter((item) => item.ownership === filters.ownership)
+        : resources.filter((item) => item.ownership !== "archived")
+      return filtered.map(withSummary)
+    }),
     get: vi.fn(async (resourceId): Promise<ResourceDetail> => {
       const found = find(resourceId)
       const resourceAllowances = allowancesFor(resourceId)
@@ -695,6 +718,161 @@ function fakeResourceStore(initial: ResourceSummary[]) {
         appendHistory(resourceId, "model_association_removed", "Model project association removed")
       },
     ),
+    archiveResource: vi.fn(async (resourceId: string, reason: string | null) => {
+      const current = find(resourceId)
+      const prior =
+        current.ownership === "archived" ? current.statusBeforeArchive : current.ownership
+      const updated: ResourceSummary = {
+        ...current,
+        ownership: "archived",
+        readiness: "unavailable",
+        archivedAt: "2026-12-02T00:00:00Z",
+        archiveReason: reason,
+        statusBeforeArchive: prior === "archived" ? "owned" : prior,
+        updatedAt: "2026-12-02T00:00:00Z",
+      }
+      resources = resources.map((item) => (item.id === resourceId ? updated : item))
+      appendHistory(resourceId, "resource_archived", "Resource archived")
+      trash = [
+        ...trash.filter((entry) => !(entry.kind === "resource" && entry.id === resourceId)),
+        trashEntry({
+          id: resourceId,
+          resourceId,
+          resourceName: updated.name,
+          label: updated.name,
+          blockedReason: null,
+        }),
+      ]
+      return withSummary(updated)
+    }),
+    restoreResource: vi.fn(async (resourceId: string) => {
+      const current = find(resourceId)
+      if (current.ownership !== "archived") throw new Error("not archived")
+      const ownership = current.statusBeforeArchive ?? (current.claimedAt ? "owned" : "potential")
+      const restored: ResourceSummary = {
+        ...current,
+        ownership,
+        readiness: ownership === "owned" ? "unknown" : "unavailable",
+        archivedAt: null,
+        archiveReason: null,
+        statusBeforeArchive: null,
+        updatedAt: "2026-12-02T00:00:00Z",
+      }
+      resources = resources.map((item) => (item.id === resourceId ? restored : item))
+      trash = trash.filter((entry) => !(entry.kind === "resource" && entry.id === resourceId))
+      appendHistory(resourceId, "resource_restored", "Resource restored")
+      return withSummary(restored)
+    }),
+    restoreAccount: vi.fn(async (resourceId: string, accountId: string) => {
+      const list = accounts.get(resourceId) ?? []
+      const current = list.find((item) => item.id === accountId)
+      if (!current) throw new Error("missing account")
+      const restored: ResourceAccountSummary = { ...current, status: "active" }
+      accounts.set(
+        resourceId,
+        list.map((item) => (item.id === accountId ? restored : item)),
+      )
+      trash = trash.filter((entry) => !(entry.kind === "account" && entry.id === accountId))
+      appendHistory(resourceId, "account_restored", "Account restored")
+      return { ...restored }
+    }),
+    trashAllowance: vi.fn(
+      async (resourceId: string, allowanceId: string, reason: string | null) => {
+        void reason
+        const list = allowancesFor(resourceId)
+        const current = list.find((item) => item.id === allowanceId)
+        if (!current) throw new Error("missing allowance")
+        allowances.set(
+          resourceId,
+          list.filter((item) => item.id !== allowanceId),
+        )
+        trash = [
+          ...trash,
+          trashEntry({
+            kind: "allowance",
+            id: allowanceId,
+            resourceId,
+            resourceName: find(resourceId).name,
+            label: current.name,
+          }),
+        ]
+        appendHistory(resourceId, "allowance_trashed", "Allowance moved to Trash")
+        return { ...current }
+      },
+    ),
+    restoreAllowance: vi.fn(async (resourceId: string, allowanceId: string) => {
+      const entry = trash.find((item) => item.kind === "allowance" && item.id === allowanceId)
+      if (!entry) throw new Error("missing trash entry")
+      const restored = allowance({ id: allowanceId, resourceId, name: entry.label })
+      allowances.set(resourceId, [...allowancesFor(resourceId), restored])
+      trash = trash.filter((item) => !(item.kind === "allowance" && item.id === allowanceId))
+      appendHistory(resourceId, "allowance_restored", "Allowance restored")
+      return { ...restored }
+    }),
+    listTrash: vi.fn(async () => [...trash]),
+    purgeResource: vi.fn(async (resourceId: string) => {
+      resources = resources.filter((item) => item.id !== resourceId)
+      trash = trash.filter((entry) => !(entry.kind === "resource" && entry.id === resourceId))
+      return {
+        kind: "resource" as const,
+        id: resourceId,
+        resourceId,
+        label: "GitHub Copilot",
+        counts: {
+          credentials: 1,
+          accounts: 1,
+          allowances: 1,
+          usageRecords: 0,
+          models: 0,
+          allocations: 0,
+          references: 0,
+          historyEvents: 3,
+        },
+      }
+    }),
+    purgeAccount: vi.fn(async (resourceId: string, accountId: string) => {
+      const list = accounts.get(resourceId) ?? []
+      accounts.set(
+        resourceId,
+        list.filter((item) => item.id !== accountId),
+      )
+      trash = trash.filter((entry) => !(entry.kind === "account" && entry.id === accountId))
+      return {
+        kind: "account" as const,
+        id: accountId,
+        resourceId,
+        label: "Account",
+        counts: {
+          credentials: 0,
+          accounts: 1,
+          allowances: 0,
+          usageRecords: 0,
+          models: 0,
+          allocations: 0,
+          references: 0,
+          historyEvents: 0,
+        },
+      }
+    }),
+    purgeAllowance: vi.fn(async (resourceId: string, allowanceId: string) => {
+      trash = trash.filter((entry) => !(entry.kind === "allowance" && entry.id === allowanceId))
+      return {
+        kind: "allowance" as const,
+        id: allowanceId,
+        resourceId,
+        label: "Allowance",
+        counts: {
+          credentials: 0,
+          accounts: 0,
+          allowances: 1,
+          usageRecords: 0,
+          models: 0,
+          allocations: 0,
+          references: 0,
+          historyEvents: 0,
+        },
+      }
+    }),
   }
 
   return {
@@ -712,6 +890,9 @@ function fakeResourceStore(initial: ResourceSummary[]) {
     setModels: (resourceId: string, list: ResourceModelSummary[]) => models.set(resourceId, list),
     setProjects: (list: ModelProjectChoice[]) => {
       projects = list
+    },
+    setTrash: (list: ResourceTrashEntry[]) => {
+      trash = list
     },
   }
 }
@@ -1231,7 +1412,7 @@ describe("resources page", () => {
 
     const status = within(detail).getByLabelText("Status for Renamed account")
     await user.selectOptions(status, "idle")
-    expect(await screen.findByText("Account status changed to idle.")).toBeInTheDocument()
+    expect(await screen.findByText("Account status changed to Idle.")).toBeInTheDocument()
     expect(store.setAccountStatus).toHaveBeenCalledWith(
       "resource-copilot",
       "account-primary",
@@ -1664,5 +1845,140 @@ describe("resources page", () => {
       "Accounts could not be loaded.",
     )
     expect(within(region).queryByRole("list", { name: "Resource accounts" })).toBeNull()
+  })
+
+  it("archives and restores a resource with confirmation, retained-data messaging, and focus return", async () => {
+    const user = userEvent.setup()
+    const { store } = fakeResourceStore([resource()])
+    render(<ResourcesPage store={store} />)
+    await screen.findByRole("list", { name: "Resources" })
+    await user.click(screen.getByRole("button", { name: "Open GitHub Copilot" }))
+    await screen.findByRole("article", { name: "Resource detail: GitHub Copilot" })
+
+    await user.click(screen.getByRole("button", { name: "Archive resource" }))
+    const dialog = screen.getByRole("dialog", { name: "Archive GitHub Copilot?" })
+    expect(dialog.textContent).toContain("deletes nothing")
+    expect(dialog.textContent).toContain("history event is retained")
+    await user.type(within(dialog).getByLabelText("Archive reason (optional)"), "Retired")
+    await user.click(within(dialog).getByRole("button", { name: "Archive resource" }))
+
+    expect(store.archiveResource).toHaveBeenCalledWith("resource-copilot", "Retired")
+    const archivedMessage = await screen.findByText(
+      /Resource archived and moved to Trash\. Accounts, allowances, usage records/,
+    )
+    await waitFor(() => expect(archivedMessage).toHaveFocus())
+    expect(screen.getByText(/This resource is archived and read-only\./)).toBeInTheDocument()
+
+    await user.click(screen.getByRole("button", { name: "Restore resource" }))
+    expect(store.restoreResource).toHaveBeenCalledWith("resource-copilot")
+    const restoredMessage = await screen.findByText("Resource restored to Owned.")
+    await waitFor(() => expect(restoredMessage).toHaveFocus())
+    expect(screen.queryByText(/This resource is archived and read-only\./)).toBeNull()
+    await user.click(screen.getByRole("button", { name: "Back to resources" }))
+    await screen.findByRole("list", { name: "Resources" })
+    expect(screen.getByRole("button", { name: "Open GitHub Copilot" })).toBeInTheDocument()
+  })
+
+  it("moves an allowance to Trash with retained-source messaging and focus", async () => {
+    const user = userEvent.setup()
+    const { store, setAllowances } = fakeResourceStore([resource()])
+    setAllowances("resource-copilot", [allowance()])
+    render(<ResourcesPage store={store} />)
+    await screen.findByRole("list", { name: "Resources" })
+    await user.click(screen.getByRole("button", { name: "Open GitHub Copilot" }))
+    await screen.findByRole("article", { name: "Resource detail: GitHub Copilot" })
+
+    await user.click(screen.getByRole("button", { name: "Move allowance Monthly quota to Trash" }))
+    expect(store.trashAllowance).toHaveBeenCalledWith("resource-copilot", "allowance-shared", null)
+    const message = await screen.findByText(
+      "Allowance moved to Trash. Its source values and usage records were retained.",
+    )
+    await waitFor(() => expect(message).toHaveFocus())
+    expect(screen.queryByText("Monthly quota")).toBeNull()
+  })
+
+  it("shows Trash retention, refuses premature purge, and returns focus after cancel and purge", async () => {
+    const user = userEvent.setup()
+    const { store, setTrash } = fakeResourceStore([])
+    setTrash([
+      trashEntry({
+        kind: "account",
+        id: "account-archive-me",
+        label: "Archive me",
+        purgeEligible: true,
+        blockedReason: null,
+      }),
+      trashEntry({
+        id: "resource-recent",
+        resourceId: "resource-recent",
+        label: "Recent archive",
+        purgeEligible: false,
+        purgeAfter: "2027-01-01T00:00:00Z",
+        blockedReason: null,
+      }),
+      trashEntry({
+        id: "resource-allocated",
+        resourceId: "resource-allocated",
+        label: "Allocated archive",
+        purgeEligible: true,
+        blockedReason: "remove project allocations before permanent deletion",
+      }),
+    ])
+    render(<ResourcesPage store={store} />)
+    await screen.findByRole("list", { name: "Trash items" })
+
+    const recent = screen.getByRole("button", { name: "Permanently delete Recent archive" })
+    expect(recent).toBeDisabled()
+    const allocated = screen.getByRole("button", { name: "Permanently delete Allocated archive" })
+    expect(allocated).toBeDisabled()
+
+    const purge = screen.getByRole("button", { name: "Permanently delete Archive me" })
+    purge.focus()
+    await user.keyboard("{Enter}")
+    const dialog = screen.getByRole("dialog", { name: "Permanently delete Archive me?" })
+    expect(dialog.textContent).toContain("Credential Manager entries for this account are removed")
+    expect(dialog.textContent).toContain("Project records and project activity are retained")
+    expect(dialog.textContent).toContain("The resource and its other accounts remain")
+    await user.click(within(dialog).getByRole("button", { name: "Close" }))
+    await waitFor(() => expect(purge).toHaveFocus())
+
+    await user.click(purge)
+    const confirmDialog = screen.getByRole("dialog", { name: "Permanently delete Archive me?" })
+    await user.click(within(confirmDialog).getByRole("button", { name: "Delete permanently" }))
+    expect(store.purgeAccount).toHaveBeenCalledWith("resource-copilot", "account-archive-me", true)
+    const message = await screen.findByText(/Archive me permanently deleted\./)
+    await waitFor(() => expect(message).toHaveFocus())
+    expect(screen.queryByRole("button", { name: "Permanently delete Archive me" })).toBeNull()
+  })
+
+  it("loads archived resources through the archive filter and labels history as Merlin-sourced", async () => {
+    const user = userEvent.setup()
+    const { store } = fakeResourceStore([
+      resource(),
+      resource({
+        id: "resource-archived",
+        name: "Legacy tool",
+        ownership: "archived",
+        readiness: "unavailable",
+        archivedAt: "2026-11-01T00:00:00Z",
+        archiveReason: "Retired",
+        statusBeforeArchive: "owned",
+      }),
+    ])
+    render(<ResourcesPage store={store} />)
+    await screen.findByRole("list", { name: "Resources" })
+    expect(screen.queryByRole("button", { name: "Open Legacy tool" })).toBeNull()
+
+    await user.selectOptions(screen.getByLabelText("Filter by ownership"), "archived")
+    expect(store.list).toHaveBeenCalledWith({ ownership: "archived" })
+    const archivedRow = await screen.findByRole("button", { name: "Open Legacy tool" })
+    await user.click(archivedRow)
+    const detail = await screen.findByRole("article", { name: "Resource detail: Legacy tool" })
+    expect(within(detail).getByText("Merlin")).toBeInTheDocument()
+    const history = within(detail).getByRole("list", { name: "Recorded changes" })
+    expect(within(history).getByText("Created")).toBeInTheDocument()
+    expect(
+      within(detail).getByText(/This resource is archived and read-only\./),
+    ).toBeInTheDocument()
   })
 })

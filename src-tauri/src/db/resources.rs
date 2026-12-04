@@ -37,6 +37,17 @@ pub(crate) struct ResourceHistoryEventRecord {
     pub(crate) occurred_at: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) struct ResourcePurgeCounts {
+    pub(crate) accounts: u64,
+    pub(crate) allowances: u64,
+    pub(crate) usage_records: u64,
+    pub(crate) models: u64,
+    pub(crate) allocations: u64,
+    pub(crate) references: u64,
+    pub(crate) history_events: u64,
+}
+
 pub(crate) struct ResourcesRepository<'a> {
     database: &'a AppDatabase,
 }
@@ -74,6 +85,132 @@ impl<'a> ResourcesRepository<'a> {
                 resource_from_row,
             )
             .optional()?)
+    }
+
+    pub(crate) fn list_archived(&self) -> Result<Vec<ResourceRecord>, AppError> {
+        let connection = self.database.lock()?;
+        let mut statement = connection.prepare(&format!(
+            "SELECT {RESOURCE_COLUMNS} FROM resources WHERE ownership_status = 'archived' \
+             ORDER BY archived_at, name COLLATE NOCASE, id"
+        ))?;
+        let rows = statement.query_map([], resource_from_row)?;
+        let mut resources = Vec::new();
+        for resource in rows {
+            resources.push(resource?);
+        }
+        Ok(resources)
+    }
+
+    /// Moves an ordinary resource into the reversible archive state. The prior
+    /// ownership status is stored so restore is deterministic.
+    pub(crate) fn archive(
+        &self,
+        resource_id: &str,
+        archived_at: &str,
+        archive_reason: Option<&str>,
+        status_before_archive: &str,
+        event: &NewHistoryEvent<'_>,
+    ) -> Result<bool, AppError> {
+        validate_resource_id(resource_id)?;
+        let mut connection = self.database.lock()?;
+        let transaction = connection.transaction()?;
+        let affected = transaction.execute(
+            "UPDATE resources SET ownership_status = 'archived', archived_at = ?2, \
+                archive_reason = ?3, status_before_archive = ?4, updated_at = ?2 \
+             WHERE id = ?1 AND ownership_status IN ('potential', 'owned')",
+            params![
+                resource_id,
+                archived_at,
+                archive_reason,
+                status_before_archive
+            ],
+        )?;
+        if affected == 1 {
+            insert_history(&transaction, resource_id, event)?;
+        }
+        transaction.commit()?;
+        Ok(affected == 1)
+    }
+
+    pub(crate) fn restore(
+        &self,
+        resource_id: &str,
+        restored_status: &str,
+        restored_at: &str,
+        event: &NewHistoryEvent<'_>,
+    ) -> Result<bool, AppError> {
+        validate_resource_id(resource_id)?;
+        let mut connection = self.database.lock()?;
+        let transaction = connection.transaction()?;
+        let affected = transaction.execute(
+            "UPDATE resources SET ownership_status = ?2, archived_at = NULL, \
+                archive_reason = NULL, status_before_archive = NULL, updated_at = ?3 \
+             WHERE id = ?1 AND ownership_status = 'archived'",
+            params![resource_id, restored_status, restored_at],
+        )?;
+        if affected == 1 {
+            insert_history(&transaction, resource_id, event)?;
+        }
+        transaction.commit()?;
+        Ok(affected == 1)
+    }
+
+    /// Deletes one archived resource row and reports what the intended tree
+    /// removed. Foreign keys cascade the tree; the V24 trigger refuses any
+    /// non-archived row. Returns None when nothing matched.
+    pub(crate) fn purge_with_counts(
+        &self,
+        resource_id: &str,
+    ) -> Result<Option<ResourcePurgeCounts>, AppError> {
+        validate_resource_id(resource_id)?;
+        let mut connection = self.database.lock()?;
+        let transaction = connection.transaction()?;
+        let counts = ResourcePurgeCounts {
+            accounts: count_rows(
+                &transaction,
+                "SELECT count(*) FROM resource_accounts WHERE resource_id = ?1",
+                resource_id,
+            )?,
+            allowances: count_rows(
+                &transaction,
+                "SELECT count(*) FROM allowances WHERE resource_id = ?1",
+                resource_id,
+            )?,
+            usage_records: count_rows(
+                &transaction,
+                "SELECT count(*) FROM usage_records WHERE resource_id = ?1",
+                resource_id,
+            )?,
+            models: count_rows(
+                &transaction,
+                "SELECT count(*) FROM resource_models WHERE resource_id = ?1",
+                resource_id,
+            )?,
+            allocations: count_rows(
+                &transaction,
+                "SELECT count(*) FROM resource_project_allocations WHERE resource_id = ?1",
+                resource_id,
+            )?,
+            references: count_rows(
+                &transaction,
+                "SELECT count(*) FROM resource_references WHERE resource_id = ?1",
+                resource_id,
+            )?,
+            history_events: count_rows(
+                &transaction,
+                "SELECT count(*) FROM resource_history_events WHERE resource_id = ?1",
+                resource_id,
+            )?,
+        };
+        let affected = transaction.execute(
+            "DELETE FROM resources WHERE id = ?1 AND ownership_status = 'archived'",
+            params![resource_id],
+        )?;
+        if affected != 1 {
+            return Ok(None);
+        }
+        transaction.commit()?;
+        Ok(Some(counts))
     }
 
     /// Atomically checks the normalized name and inserts only when no resource uses it.
@@ -310,6 +447,15 @@ fn reference_from_row(row: &Row<'_>) -> rusqlite::Result<ResourceReferenceRecord
         url: row.get(2)?,
         created_at: row.get(3)?,
     })
+}
+
+fn count_rows(
+    connection: &rusqlite::Connection,
+    sql: &str,
+    resource_id: &str,
+) -> Result<u64, AppError> {
+    let count: i64 = connection.query_row(sql, params![resource_id], |row| row.get(0))?;
+    Ok(u64::try_from(count).unwrap_or(0))
 }
 
 pub(crate) fn insert_history(

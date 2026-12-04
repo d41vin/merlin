@@ -1025,6 +1025,51 @@
   min-width: 0;
 }
 
+.merlin-trash-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.merlin-trash-entry {
+  display: grid;
+  gap: 4px;
+  padding: 8px 0;
+  border-bottom: var(--border-width) solid var(--border-hairline);
+}
+
+.merlin-trash-entry:last-child {
+  border-bottom: 0;
+}
+
+.merlin-trash-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  min-width: 0;
+}
+
+.merlin-trash-main time {
+  color: var(--text-tertiary);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: var(--tracking-metadata);
+}
+
+.merlin-trash-label {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.merlin-trash-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
 .merlin-resource-name {
   justify-content: flex-start;
   text-align: left;
@@ -1070,6 +1115,16 @@
 }
 
 .merlin-resource-badge[data-kind="readiness"][data-value="unavailable"] {
+  border-color: var(--text-tertiary);
+  color: var(--text-tertiary);
+}
+
+.merlin-resource-badge[data-kind="trash"] {
+  border-color: var(--warning);
+  color: var(--warning);
+}
+
+.merlin-resource-badge[data-kind="source"] {
   border-color: var(--text-tertiary);
   color: var(--text-tertiary);
 }

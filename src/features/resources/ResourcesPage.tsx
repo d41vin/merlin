@@ -19,6 +19,7 @@ import {
   ALLOWANCE_STATUS_FILTERS,
   ALLOWANCE_STATUS_FILTER_LABELS,
   ALLOWANCE_STATUS_LABELS,
+  ACCOUNT_STATUS_LABELS,
   OWNERSHIP_STATUSES,
   OWNERSHIP_STATUS_LABELS,
   READINESS_LABELS,
@@ -27,6 +28,7 @@ import {
   RESOURCE_CATEGORIES,
   RESOURCE_CATEGORY_LABELS,
   RESOURCE_HISTORY_EVENT_LABELS,
+  TRASH_ENTRY_KIND_LABELS,
   type AccountStatus,
   type AllowanceCreateInput,
   type AllowanceStatus,
@@ -36,6 +38,7 @@ import {
   type ModelAssociationCreateInput,
   type ModelAssociationUpdateInput,
   type OwnershipStatus,
+  type PurgeCounts,
   type ResourceAccountCreateInput,
   type ResourceAccountUpdateInput,
   type ResourceCategory,
@@ -46,6 +49,7 @@ import {
   type ResourceModelCreateInput,
   type ResourceModelUpdateInput,
   type ResourceSummary,
+  type ResourceTrashEntry,
   type ResourceUpdateInput,
   type UsageRecordCreateInput,
 } from "@/resources/model"
@@ -66,6 +70,7 @@ interface AllowanceActions {
   onStatus: (allowanceId: string, status: AllowanceCreateInput["status"]) => Promise<void>
   onRecordUsage: (allowanceId: string, input: UsageRecordCreateInput) => Promise<void>
   onVerify: (allowanceId: string, input: AllowanceVerifyInput) => Promise<void>
+  onTrash: (allowanceId: string) => Promise<void>
 }
 
 const PAGE_DESCRIPTION =
@@ -113,6 +118,9 @@ function NativeResourcesPage({
   const [statusMessage, setStatusMessage] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [trash, setTrash] = useState<ResourceTrashEntry[] | null>(null)
+  const [trashState, setTrashState] = useState<LoadState>("loading")
+  const [trashReloadKey, setTrashReloadKey] = useState(0)
 
   const [createOpen, setCreateOpen] = useState(false)
   const [newName, setNewName] = useState("")
@@ -138,8 +146,22 @@ function NativeResourcesPage({
 
   const rowButtons = useRef(new Map<string, HTMLButtonElement>())
   const detailRegion = useRef<HTMLElement | null>(null)
+  const statusRegion = useRef<HTMLParagraphElement | null>(null)
+  const focusStatusOnUpdate = useRef(false)
   const focusDetailOnReady = useRef(false)
   const draftResourceId = useRef<string | null>(null)
+
+  useEffect(() => {
+    if (focusStatusOnUpdate.current) {
+      focusStatusOnUpdate.current = false
+      statusRegion.current?.focus()
+    }
+  }, [statusMessage])
+
+  function announce(message: string) {
+    focusStatusOnUpdate.current = true
+    setStatusMessage(message)
+  }
 
   const listQuery = useMemo<ResourceListQuery>(
     () => ({
@@ -174,8 +196,10 @@ function NativeResourcesPage({
   useEffect(() => {
     let active = true
     setLoadState("loading")
+    const filters: { ownership?: OwnershipStatus } | undefined =
+      ownershipFilter === "archived" ? { ownership: "archived" } : undefined
     store
-      .list()
+      .list(filters)
       .then((list) => {
         if (!active) return
         setResources(list)
@@ -189,7 +213,27 @@ function NativeResourcesPage({
     return () => {
       active = false
     }
-  }, [store, listReloadKey])
+  }, [store, listReloadKey, ownershipFilter])
+
+  useEffect(() => {
+    let active = true
+    setTrashState("loading")
+    store
+      .listTrash()
+      .then((entries) => {
+        if (!active) return
+        setTrash(entries)
+        setTrashState("ready")
+      })
+      .catch(() => {
+        if (!active) return
+        setTrash(null)
+        setTrashState("error")
+      })
+    return () => {
+      active = false
+    }
+  }, [store, trashReloadKey])
 
   useEffect(() => {
     if (!selectedId) {
@@ -256,6 +300,10 @@ function NativeResourcesPage({
 
   function reloadList() {
     setListReloadKey((key) => key + 1)
+  }
+
+  function reloadTrash() {
+    setTrashReloadKey((key) => key + 1)
   }
 
   function resetCreateForm() {
@@ -380,6 +428,47 @@ function NativeResourcesPage({
     }
   }
 
+  async function handleArchiveResource(reason: string) {
+    if (!detail) return
+    setBusy(true)
+    setStatusMessage(null)
+    setActionError(null)
+    try {
+      await store.archiveResource(detail.resource.id, reason.trim() || null)
+      const refreshed = await store.get(detail.resource.id)
+      setDetail(refreshed)
+      reloadList()
+      reloadTrash()
+      announce(
+        "Resource archived and moved to Trash. Accounts, allowances, usage records, API key metadata, models, references, allocations, and history were retained.",
+      )
+    } catch {
+      setActionError("Resource could not be archived.")
+      throw new Error("archive failed")
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleRestoreResource() {
+    if (!detail) return
+    setBusy(true)
+    setStatusMessage(null)
+    setActionError(null)
+    try {
+      const restored = await store.restoreResource(detail.resource.id)
+      const refreshed = await store.get(detail.resource.id)
+      setDetail(refreshed)
+      reloadList()
+      reloadTrash()
+      announce(`Resource restored to ${OWNERSHIP_STATUS_LABELS[restored.ownership]}.`)
+    } catch {
+      setActionError("Resource could not be restored.")
+    } finally {
+      setBusy(false)
+    }
+  }
+
   async function handleAddReference() {
     if (!detail) return
     if (!referenceLabel.trim()) {
@@ -430,6 +519,7 @@ function NativeResourcesPage({
     const refreshed = await store.get(selectedId)
     setDetail(refreshed)
     reloadList()
+    reloadTrash()
   }
 
   async function handleCreateAccount(input: ResourceAccountCreateInput) {
@@ -462,13 +552,24 @@ function NativeResourcesPage({
 
   async function handleAccountStatus(accountId: string, status: AccountStatus) {
     if (!detail) return
+    const previous = detail.accounts.find((account) => account.id === accountId)
     setBusy(true)
     setStatusMessage(null)
     setActionError(null)
     try {
-      await store.setAccountStatus(detail.resource.id, accountId, status)
+      const updated = await store.setAccountStatus(detail.resource.id, accountId, status)
       await refreshSelectedResource()
-      setStatusMessage(`Account status changed to ${status}.`)
+      if (status === "archived") {
+        announce(
+          "Account archived and moved to Trash. Its allowances, usage records, and API key metadata were retained.",
+        )
+      } else if (previous?.status === "archived") {
+        announce(`Account restored to ${ACCOUNT_STATUS_LABELS[updated.status]}.`)
+      } else {
+        setStatusMessage(`Account status changed to ${ACCOUNT_STATUS_LABELS[updated.status]}.`)
+      }
+    } catch {
+      setActionError("Account status could not be changed.")
     } finally {
       setBusy(false)
     }
@@ -542,6 +643,20 @@ function NativeResourcesPage({
       await store.verifyAllowance(detail.resource.id, allowanceId, input)
       await refreshSelectedResource()
       setStatusMessage("Verification recorded from your explicit action.")
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleTrashAllowance(allowanceId: string) {
+    if (!detail) return
+    setBusy(true)
+    setStatusMessage(null)
+    setActionError(null)
+    try {
+      await store.trashAllowance(detail.resource.id, allowanceId, null)
+      await refreshSelectedResource()
+      announce("Allowance moved to Trash. Its source values and usage records were retained.")
     } finally {
       setBusy(false)
     }
@@ -687,6 +802,50 @@ function NativeResourcesPage({
     }
   }
 
+  async function handleRestoreTrashEntry(entry: ResourceTrashEntry) {
+    setBusy(true)
+    setStatusMessage(null)
+    setActionError(null)
+    try {
+      if (entry.kind === "resource") {
+        await store.restoreResource(entry.resourceId)
+      } else if (entry.kind === "account") {
+        await store.restoreAccount(entry.resourceId, entry.id)
+      } else {
+        await store.restoreAllowance(entry.resourceId, entry.id)
+      }
+      reloadList()
+      reloadTrash()
+      announce(`${entry.label} restored from Trash.`)
+    } catch {
+      setActionError(`${entry.label} could not be restored.`)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handlePurgeTrashEntry(entry: ResourceTrashEntry) {
+    setBusy(true)
+    setStatusMessage(null)
+    setActionError(null)
+    try {
+      const result =
+        entry.kind === "resource"
+          ? await store.purgeResource(entry.resourceId, true)
+          : entry.kind === "account"
+            ? await store.purgeAccount(entry.resourceId, entry.id, true)
+            : await store.purgeAllowance(entry.resourceId, entry.id, true)
+      reloadList()
+      reloadTrash()
+      announce(purgeAnnouncement(entry, result.counts))
+    } catch {
+      setActionError(`${entry.label} could not be permanently deleted.`)
+      throw new Error("purge failed")
+    } finally {
+      setBusy(false)
+    }
+  }
+
   function toggleExpanded(resourceId: string) {
     setExpanded((current) =>
       current.includes(resourceId)
@@ -714,9 +873,33 @@ function NativeResourcesPage({
               onCreate={handleCreateModel}
             />
           ) : null}
+          {detailState === "ready" && detail ? (
+            detail.resource.ownership === "archived" ? (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => void handleRestoreResource()}
+                disabled={busy}
+              >
+                Restore resource
+              </Button>
+            ) : (
+              <ArchiveResourceDialog
+                resourceName={detail.resource.name}
+                disabled={busy}
+                onArchive={handleArchiveResource}
+              />
+            )
+          ) : null}
         </div>
         {statusMessage ? (
-          <p className="merlin-status" data-kind="success" role="status">
+          <p
+            ref={statusRegion}
+            tabIndex={-1}
+            className="merlin-status"
+            data-kind="success"
+            role="status"
+          >
             {statusMessage}
           </p>
         ) : null}
@@ -766,6 +949,7 @@ function NativeResourcesPage({
               onStatus: handleAllowanceStatus,
               onRecordUsage: handleRecordUsage,
               onVerify: handleVerifyAllowance,
+              onTrash: handleTrashAllowance,
             }}
             modelActions={{
               onUpdate: handleUpdateModel,
@@ -908,7 +1092,13 @@ function NativeResourcesPage({
       </div>
 
       {statusMessage ? (
-        <p className="merlin-status" data-kind="success" role="status">
+        <p
+          ref={statusRegion}
+          tabIndex={-1}
+          className="merlin-status"
+          data-kind="success"
+          role="status"
+        >
           {statusMessage}
         </p>
       ) : null}
@@ -1113,8 +1303,267 @@ function NativeResourcesPage({
           </>
         )}
       </section>
+
+      <TrashSection
+        entries={trash}
+        state={trashState}
+        busy={busy}
+        onRestore={handleRestoreTrashEntry}
+        onPurge={handlePurgeTrashEntry}
+      />
     </div>
   )
+}
+
+function ArchiveResourceDialog({
+  resourceName,
+  disabled,
+  onArchive,
+}: {
+  resourceName: string
+  disabled: boolean
+  onArchive: (reason: string) => Promise<void>
+}) {
+  const [open, setOpen] = useState(false)
+  const [reason, setReason] = useState("")
+  const [error, setError] = useState<string | null>(null)
+
+  async function submit() {
+    setError(null)
+    try {
+      await onArchive(reason)
+      setOpen(false)
+      setReason("")
+    } catch {
+      setError("Resource could not be archived.")
+    }
+  }
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(nextOpen) => {
+        setOpen(nextOpen)
+        if (!nextOpen) {
+          setReason("")
+          setError(null)
+        }
+      }}
+      trigger={
+        <Button type="button" variant="outline" disabled={disabled}>
+          Archive resource
+        </Button>
+      }
+      title={`Archive ${resourceName}?`}
+      description="Archiving is reversible and deletes nothing. Every account, allowance, usage record, API key metadata row, model, reference, project allocation, and history event is retained. The resource moves to Trash and can be restored."
+      footer={
+        <Button type="button" size="sm" onClick={() => void submit()} disabled={disabled}>
+          Archive resource
+        </Button>
+      }
+    >
+      <div>
+        <Label htmlFor="resource-archive-reason">Archive reason (optional)</Label>
+        <Textarea
+          id="resource-archive-reason"
+          rows={3}
+          value={reason}
+          onChange={(event) => setReason(event.target.value)}
+        />
+      </div>
+      {error ? (
+        <p className="merlin-status" data-kind="error" role="alert">
+          {error}
+        </p>
+      ) : null}
+    </Dialog>
+  )
+}
+
+function TrashSection({
+  entries,
+  state,
+  busy,
+  onRestore,
+  onPurge,
+}: {
+  entries: ResourceTrashEntry[] | null
+  state: LoadState
+  busy: boolean
+  onRestore: (entry: ResourceTrashEntry) => Promise<void>
+  onPurge: (entry: ResourceTrashEntry) => Promise<void>
+}) {
+  const [purgeTarget, setPurgeTarget] = useState<ResourceTrashEntry | null>(null)
+  const [purgeError, setPurgeError] = useState<string | null>(null)
+  const triggerRefs = useRef(new Map<string, HTMLButtonElement>())
+
+  const entryKey = (entry: ResourceTrashEntry) => `${entry.kind}:${entry.id}`
+
+  function closePurge() {
+    const previous = purgeTarget
+    setPurgeTarget(null)
+    setPurgeError(null)
+    if (previous) {
+      window.requestAnimationFrame(() => triggerRefs.current.get(entryKey(previous))?.focus())
+    }
+  }
+
+  async function confirmPurge() {
+    if (!purgeTarget) return
+    setPurgeError(null)
+    try {
+      await onPurge(purgeTarget)
+      setPurgeTarget(null)
+    } catch {
+      setPurgeError("This item could not be permanently deleted.")
+    }
+  }
+
+  return (
+    <section className="merlin-surface" aria-labelledby="resource-trash-title">
+      <h3 className="merlin-section-title" id="resource-trash-title">
+        Trash and retention
+      </h3>
+      <p className="merlin-metadata">
+        Archived resources, archived accounts, and trashed allowances stay recoverable until you
+        permanently delete them. Nothing is deleted automatically or on a timer. Permanent deletion
+        is available only after the 30-day window, requires confirmation, and never removes projects
+        or their activity.
+      </p>
+      {state === "loading" ? (
+        <p className="merlin-status" data-kind="pending" aria-live="polite">
+          Loading Trash
+        </p>
+      ) : state === "error" ? (
+        <p className="merlin-status" data-kind="error" role="alert">
+          Trash could not be loaded.
+        </p>
+      ) : !entries || entries.length === 0 ? (
+        <p className="merlin-reading">Trash is empty.</p>
+      ) : (
+        <ul className="merlin-trash-list" aria-label="Trash items">
+          {entries.map((entry) => {
+            const reasonId = `trash-reason-${entry.kind}-${entry.id}`
+            const blockedReason =
+              entry.blockedReason ??
+              (!entry.purgeEligible
+                ? `Permanent deletion is available after ${entry.purgeAfter}.`
+                : null)
+            return (
+              <li className="merlin-trash-entry" key={entryKey(entry)}>
+                <div className="merlin-trash-main">
+                  <span className="merlin-resource-badge" data-kind="trash">
+                    {TRASH_ENTRY_KIND_LABELS[entry.kind]}
+                  </span>
+                  <span className="merlin-trash-label">{entry.label}</span>
+                  {entry.kind !== "resource" ? (
+                    <span className="merlin-metadata">Resource: {entry.resourceName}</span>
+                  ) : null}
+                  <time dateTime={entry.trashedAt}>Moved to Trash {entry.trashedAt}</time>
+                </div>
+                <div className="merlin-trash-actions">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    disabled={busy}
+                    aria-label={`Restore ${entry.label} from Trash`}
+                    onClick={() => void onRestore(entry)}
+                  >
+                    Restore
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={busy || !entry.purgeEligible || entry.blockedReason !== null}
+                    aria-label={`Permanently delete ${entry.label}`}
+                    aria-describedby={blockedReason ? reasonId : undefined}
+                    ref={(element) => {
+                      if (element) triggerRefs.current.set(entryKey(entry), element)
+                      else triggerRefs.current.delete(entryKey(entry))
+                    }}
+                    onClick={() => {
+                      setPurgeError(null)
+                      setPurgeTarget(entry)
+                    }}
+                  >
+                    Delete permanently
+                  </Button>
+                </div>
+                {blockedReason ? (
+                  <p className="merlin-metadata" id={reasonId}>
+                    {blockedReason}
+                  </p>
+                ) : (
+                  <p className="merlin-metadata">
+                    Eligible for permanent deletion after confirmation.
+                  </p>
+                )}
+              </li>
+            )
+          })}
+        </ul>
+      )}
+      <Dialog
+        open={purgeTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) closePurge()
+        }}
+        title={
+          purgeTarget ? `Permanently delete ${purgeTarget.label}?` : "Permanently delete this item?"
+        }
+        description="This cannot be undone. Project records and project activity are retained."
+        footer={
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => void confirmPurge()}
+            disabled={busy}
+          >
+            Delete permanently
+          </Button>
+        }
+      >
+        {purgeTarget ? (
+          <p className="merlin-reading">{purgeConsequence(purgeTarget.kind)}</p>
+        ) : null}
+        {purgeError ? (
+          <p className="merlin-status" data-kind="error" role="alert">
+            {purgeError}
+          </p>
+        ) : null}
+      </Dialog>
+    </section>
+  )
+}
+
+function purgeConsequence(kind: ResourceTrashEntry["kind"]): string {
+  if (kind === "resource") {
+    return "The resource and its accounts, allowances, usage records, API key metadata, models, references, allocations, and history are deleted. Credential Manager entries for this resource are removed first. Projects remain."
+  }
+  if (kind === "account") {
+    return "The account and its allowances, usage records, and API key metadata are deleted. Credential Manager entries for this account are removed first. The resource and its other accounts remain."
+  }
+  return "The allowance and its usage records are deleted. The resource, accounts, and other allowances remain."
+}
+
+function purgeAnnouncement(entry: ResourceTrashEntry, counts: PurgeCounts): string {
+  const parts: string[] = []
+  const add = (count: number, singular: string, plural: string) => {
+    if (count > 0) parts.push(`${count} ${count === 1 ? singular : plural}`)
+  }
+  add(counts.credentials, "credential", "credentials")
+  add(counts.accounts, "account", "accounts")
+  add(counts.allowances, "allowance", "allowances")
+  add(counts.usageRecords, "usage record", "usage records")
+  add(counts.models, "model", "models")
+  add(counts.references, "reference", "references")
+  add(counts.allocations, "allocation", "allocations")
+  add(counts.historyEvents, "history event", "history events")
+  const removed = parts.length > 0 ? ` Removed ${parts.join(", ")}.` : ""
+  return `${entry.label} permanently deleted.${removed}`
 }
 
 function AllowanceBadges({ summary }: { summary: ResourceAllowanceListSummary }) {
@@ -1258,8 +1707,9 @@ function ResourceDetailView({
 
       {archived ? (
         <p className="merlin-status" data-kind="warning" role="status">
-          This resource is archived. Archived resources are read-only until the archive workflow is
-          introduced in a later milestone.
+          This resource is archived and read-only. It remains in Trash and can be restored.
+          Permanent deletion is available only after the 30-day recovery window and after any
+          project allocation is removed.
         </p>
       ) : null}
 
@@ -1522,6 +1972,7 @@ function ResourceDetailView({
         onStatus={allowanceActions.onStatus}
         onRecordUsage={allowanceActions.onRecordUsage}
         onVerify={allowanceActions.onVerify}
+        onTrash={allowanceActions.onTrash}
       />
 
       {detail.models.length > 0 ? (
@@ -1556,6 +2007,9 @@ function ResourceDetailView({
             {detail.history.map((event) => (
               <li key={event.id}>
                 <time dateTime={event.occurredAt}>{event.occurredAt}</time>
+                <span className="merlin-resource-badge" data-kind="source">
+                  Merlin
+                </span>
                 <span className="merlin-resource-badge">
                   {RESOURCE_HISTORY_EVENT_LABELS[event.eventType]}
                 </span>
