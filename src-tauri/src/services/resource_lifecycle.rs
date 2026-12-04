@@ -17,6 +17,7 @@ use crate::services::allowances::{AllowanceService, AllowanceSummary};
 use crate::services::resource_accounts::{
     AccountStatus, ResourceAccountService, ResourceAccountSummary,
 };
+use crate::services::resource_attachments::ResourceAttachmentService;
 use crate::services::resources::{OwnershipStatus, ResourceService, ResourceSummary};
 
 pub const TRASH_RETENTION_DAYS: i64 = 30;
@@ -86,6 +87,11 @@ pub struct PurgeCounts {
     pub allocations: u64,
     pub references: u64,
     pub history_events: u64,
+    pub attachments: u64,
+    pub attachment_revisions: u64,
+    pub attachment_trash: u64,
+    pub attachment_pending_exports: u64,
+    pub attachment_external_exports: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -96,6 +102,7 @@ pub struct PurgeResult {
     pub resource_id: String,
     pub label: String,
     pub counts: PurgeCounts,
+    pub external_locations: Vec<String>,
 }
 
 pub struct ResourceLifecycleService<'a> {
@@ -306,6 +313,7 @@ impl<'a> ResourceLifecycleService<'a> {
         resource_id: &str,
         confirmed: bool,
     ) -> Result<PurgeResult, AppError> {
+        let _operation = self.database.try_lock_docs_filesystem_operation()?;
         ensure_confirmed(confirmed)?;
         let current = self.resource_record(resource_id)?;
         if current.ownership_status != OwnershipStatus::Archived.as_str() {
@@ -322,8 +330,11 @@ impl<'a> ResourceLifecycleService<'a> {
         if let Some(reason) = allocation_purge_guard(allocations) {
             return Err(invalid_lifecycle(reason));
         }
+        let attachments = ResourceAttachmentService::new(self.database);
+        let inventory = attachments.resource_purge_inventory(resource_id)?;
         let keys = self.api_keys.list_for_resource(resource_id)?;
         self.delete_credentials(&keys)?;
+        attachments.delete_scope_files(&inventory)?;
         let counts = self
             .resources
             .purge_with_counts(resource_id)?
@@ -333,6 +344,7 @@ impl<'a> ResourceLifecycleService<'a> {
             id: current.id.clone(),
             resource_id: current.id,
             label: current.name,
+            external_locations: inventory.external_locations,
             counts: PurgeCounts {
                 credentials: keys.len() as u64,
                 accounts: counts.accounts,
@@ -342,6 +354,11 @@ impl<'a> ResourceLifecycleService<'a> {
                 allocations: counts.allocations,
                 references: counts.references,
                 history_events: counts.history_events,
+                attachments: counts.attachments,
+                attachment_revisions: counts.attachment_revisions,
+                attachment_trash: counts.attachment_trash,
+                attachment_pending_exports: counts.attachment_pending_exports,
+                attachment_external_exports: counts.attachment_completed_exports,
             },
         })
     }
@@ -352,6 +369,7 @@ impl<'a> ResourceLifecycleService<'a> {
         account_id: &str,
         confirmed: bool,
     ) -> Result<PurgeResult, AppError> {
+        let _operation = self.database.try_lock_docs_filesystem_operation()?;
         ensure_confirmed(confirmed)?;
         let account = self.account_record(resource_id, account_id)?;
         if account.account_status != AccountStatus::Archived.as_str() {
@@ -365,8 +383,11 @@ impl<'a> ResourceLifecycleService<'a> {
             .as_deref()
             .ok_or_else(|| invalid_lifecycle("the archive timestamp is missing"))?;
         ensure_retention_elapsed(archived_at)?;
+        let attachments = ResourceAttachmentService::new(self.database);
+        let inventory = attachments.account_purge_inventory(resource_id, account_id)?;
         let keys = self.api_keys.list_for_account(resource_id, account_id)?;
         self.delete_credentials(&keys)?;
+        attachments.delete_scope_files(&inventory)?;
         let counts = self
             .accounts
             .purge_with_counts(resource_id, account_id)?
@@ -376,11 +397,17 @@ impl<'a> ResourceLifecycleService<'a> {
             id: account.id.clone(),
             resource_id: account.resource_id.clone(),
             label: account.label.clone(),
+            external_locations: inventory.external_locations,
             counts: PurgeCounts {
                 credentials: keys.len() as u64,
                 accounts: 1,
                 allowances: counts.allowances,
                 usage_records: counts.usage_records,
+                attachments: counts.attachments,
+                attachment_revisions: counts.attachment_revisions,
+                attachment_trash: counts.attachment_trash,
+                attachment_pending_exports: counts.attachment_pending_exports,
+                attachment_external_exports: counts.attachment_completed_exports,
                 ..PurgeCounts::default()
             },
         })
@@ -413,6 +440,7 @@ impl<'a> ResourceLifecycleService<'a> {
             id: allowance.id.clone(),
             resource_id: allowance.resource_id.clone(),
             label: allowance.name.clone(),
+            external_locations: Vec::new(),
             counts: PurgeCounts {
                 allowances: 1,
                 usage_records: counts.usage_records,

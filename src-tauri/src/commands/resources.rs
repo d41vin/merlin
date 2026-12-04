@@ -18,7 +18,10 @@ use crate::services::resource_allocations::{
 use crate::services::resource_attachments::{
     ResourceAttachmentExportResult, ResourceAttachmentImportOutcome, ResourceAttachmentPurgeResult,
     ResourceAttachmentQuarantineResult, ResourceAttachmentReferenceResult,
-    ResourceAttachmentService, ResourceAttachmentShareCandidate, ResourceAttachmentSummary,
+    ResourceAttachmentReplaceOutcome, ResourceAttachmentRevisionRestoreResult,
+    ResourceAttachmentRevisionSummary, ResourceAttachmentService, ResourceAttachmentShareCandidate,
+    ResourceAttachmentSummary, ResourceAttachmentTrashRestoreResult, ResourceAttachmentTrashResult,
+    ResourceAttachmentTrashSummary,
 };
 use crate::services::resource_lifecycle::{
     PurgeResult, ResourceLifecycleService, TrashEntrySummary,
@@ -750,6 +753,84 @@ pub fn purge_resource_attachment(
     ResourceAttachmentService::new(database).purge(resource_id, account_id, attachment_id)
 }
 
+pub fn replace_resource_attachment(
+    database: &AppDatabase,
+    resource_id: &str,
+    account_id: Option<&str>,
+    attachment_id: &str,
+    source_path: &str,
+    redaction_confirmed: bool,
+) -> Result<ResourceAttachmentReplaceOutcome, AppError> {
+    ResourceAttachmentService::new(database).replace(
+        resource_id,
+        account_id,
+        attachment_id,
+        source_path,
+        redaction_confirmed,
+    )
+}
+
+pub fn list_resource_attachment_revisions(
+    database: &AppDatabase,
+    resource_id: &str,
+    account_id: Option<&str>,
+    attachment_id: &str,
+) -> Result<Vec<ResourceAttachmentRevisionSummary>, AppError> {
+    ResourceAttachmentService::new(database).list_revisions(resource_id, account_id, attachment_id)
+}
+
+pub fn restore_resource_attachment_revision(
+    database: &AppDatabase,
+    resource_id: &str,
+    account_id: Option<&str>,
+    attachment_id: &str,
+    revision_id: &str,
+) -> Result<ResourceAttachmentRevisionRestoreResult, AppError> {
+    ResourceAttachmentService::new(database).restore_revision(
+        resource_id,
+        account_id,
+        attachment_id,
+        revision_id,
+    )
+}
+
+pub fn trash_resource_attachment(
+    database: &AppDatabase,
+    resource_id: &str,
+    account_id: Option<&str>,
+    attachment_id: &str,
+    confirmed: bool,
+) -> Result<ResourceAttachmentTrashResult, AppError> {
+    ResourceAttachmentService::new(database).trash(
+        resource_id,
+        account_id,
+        attachment_id,
+        confirmed,
+    )
+}
+
+pub fn list_resource_attachment_trash(
+    database: &AppDatabase,
+    resource_id: &str,
+) -> Result<Vec<ResourceAttachmentTrashSummary>, AppError> {
+    ResourceAttachmentService::new(database).list_trash(resource_id)
+}
+
+pub fn restore_resource_attachment_trash(
+    database: &AppDatabase,
+    trash_id: &str,
+) -> Result<ResourceAttachmentTrashRestoreResult, AppError> {
+    ResourceAttachmentService::new(database).restore_trash(trash_id)
+}
+
+pub fn purge_resource_attachment_trash(
+    database: &AppDatabase,
+    trash_id: &str,
+    confirmed: bool,
+) -> Result<ResourceAttachmentPurgeResult, AppError> {
+    ResourceAttachmentService::new(database).purge_trash(trash_id, confirmed)
+}
+
 fn invalid_filter(message: &str) -> AppError {
     AppError::new(AppErrorCode::InvalidResource, message)
 }
@@ -1267,6 +1348,99 @@ pub fn resource_attachment_purge(
         account_id.as_ref().map(|value| value.0.as_str()),
         &attachment_id.0,
     )
+}
+
+#[tauri::command]
+pub fn resource_attachment_replace(
+    resource_id: ContentFreeString,
+    account_id: Option<ContentFreeString>,
+    attachment_id: ContentFreeString,
+    source_path: ContentFreeString,
+    redaction_confirmed: bool,
+    database: State<'_, AppDatabase>,
+) -> Result<ResourceAttachmentReplaceOutcome, AppError> {
+    replace_resource_attachment(
+        database.inner(),
+        &resource_id.0,
+        account_id.as_ref().map(|value| value.0.as_str()),
+        &attachment_id.0,
+        &source_path.0,
+        redaction_confirmed,
+    )
+}
+
+#[tauri::command]
+pub fn resource_attachment_revisions(
+    resource_id: ContentFreeString,
+    account_id: Option<ContentFreeString>,
+    attachment_id: ContentFreeString,
+    database: State<'_, AppDatabase>,
+) -> Result<Vec<ResourceAttachmentRevisionSummary>, AppError> {
+    list_resource_attachment_revisions(
+        database.inner(),
+        &resource_id.0,
+        account_id.as_ref().map(|value| value.0.as_str()),
+        &attachment_id.0,
+    )
+}
+
+#[tauri::command]
+pub fn resource_attachment_revision_restore(
+    resource_id: ContentFreeString,
+    account_id: Option<ContentFreeString>,
+    attachment_id: ContentFreeString,
+    revision_id: ContentFreeString,
+    database: State<'_, AppDatabase>,
+) -> Result<ResourceAttachmentRevisionRestoreResult, AppError> {
+    restore_resource_attachment_revision(
+        database.inner(),
+        &resource_id.0,
+        account_id.as_ref().map(|value| value.0.as_str()),
+        &attachment_id.0,
+        &revision_id.0,
+    )
+}
+
+#[tauri::command]
+pub fn resource_attachment_trash(
+    resource_id: ContentFreeString,
+    account_id: Option<ContentFreeString>,
+    attachment_id: ContentFreeString,
+    confirm: bool,
+    database: State<'_, AppDatabase>,
+) -> Result<ResourceAttachmentTrashResult, AppError> {
+    trash_resource_attachment(
+        database.inner(),
+        &resource_id.0,
+        account_id.as_ref().map(|value| value.0.as_str()),
+        &attachment_id.0,
+        confirm,
+    )
+}
+
+#[tauri::command]
+pub fn resource_attachment_trash_list(
+    resource_id: ContentFreeString,
+    database: State<'_, AppDatabase>,
+) -> Result<Vec<ResourceAttachmentTrashSummary>, AppError> {
+    list_resource_attachment_trash(database.inner(), &resource_id.0)
+}
+
+#[tauri::command]
+pub fn resource_attachment_trash_restore(
+    trash_id: ContentFreeString,
+    database: State<'_, AppDatabase>,
+) -> Result<ResourceAttachmentTrashRestoreResult, AppError> {
+    restore_resource_attachment_trash(database.inner(), &trash_id.0)
+}
+
+#[tauri::command]
+pub fn resource_attachment_trash_purge(
+    trash_id: ContentFreeString,
+    confirm: bool,
+    database: State<'_, AppDatabase>,
+) -> Result<ResourceAttachmentPurgeResult, AppError> {
+    purge_resource_attachment_trash(database.inner(), &trash_id.0, confirm)
 }
 
 #[cfg(test)]

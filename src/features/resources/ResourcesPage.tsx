@@ -838,7 +838,7 @@ function NativeResourcesPage({
             : await store.purgeAllowance(entry.resourceId, entry.id, true)
       reloadList()
       reloadTrash()
-      announce(purgeAnnouncement(entry, result.counts))
+      announce(purgeAnnouncement(entry, result.counts, result.externalLocations))
     } catch {
       setActionError(`${entry.label} could not be permanently deleted.`)
       throw new Error("purge failed")
@@ -1551,7 +1551,11 @@ function purgeConsequence(kind: ResourceTrashEntry["kind"]): string {
   return "The allowance and its usage records are deleted. The resource, accounts, and other allowances remain."
 }
 
-function purgeAnnouncement(entry: ResourceTrashEntry, counts: PurgeCounts): string {
+function purgeAnnouncement(
+  entry: ResourceTrashEntry,
+  counts: PurgeCounts,
+  externalLocations: string[] = [],
+): string {
   const parts: string[] = []
   const add = (count: number, singular: string, plural: string) => {
     if (count > 0) parts.push(`${count} ${count === 1 ? singular : plural}`)
@@ -1564,8 +1568,16 @@ function purgeAnnouncement(entry: ResourceTrashEntry, counts: PurgeCounts): stri
   add(counts.references, "reference", "references")
   add(counts.allocations, "allocation", "allocations")
   add(counts.historyEvents, "history event", "history events")
+  add(counts.attachments, "attachment", "attachments")
+  add(counts.attachmentRevisions, "encrypted revision", "encrypted revisions")
+  add(counts.attachmentTrash, "attachment Trash entry", "attachment Trash entries")
+  add(counts.attachmentPendingExports, "pending export", "pending exports")
   const removed = parts.length > 0 ? ` Removed ${parts.join(", ")}.` : ""
-  return `${entry.label} permanently deleted.${removed}`
+  const external =
+    externalLocations.length > 0
+      ? ` Completed external exports were reported and not modified: ${externalLocations.join(", ")}.`
+      : ""
+  return `${entry.label} permanently deleted.${removed}${external}`
 }
 
 function AllowanceBadges({ summary }: { summary: ResourceAllowanceListSummary }) {

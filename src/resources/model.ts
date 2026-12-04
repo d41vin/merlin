@@ -419,6 +419,11 @@ export interface PurgeCounts {
   allocations: number
   references: number
   historyEvents: number
+  attachments: number
+  attachmentRevisions: number
+  attachmentTrash: number
+  attachmentPendingExports: number
+  attachmentExternalExports: number
 }
 
 export interface PurgeResult {
@@ -427,6 +432,7 @@ export interface PurgeResult {
   resourceId: string
   label: string
   counts: PurgeCounts
+  externalLocations: string[]
 }
 
 export interface AllowanceSummary {
@@ -673,6 +679,59 @@ export type ResourceAttachmentImportOutcome =
       reasons: string[]
     }
 
+export type ResourceAttachmentReplaceOutcome =
+  | {
+      status: "replaced"
+      attachment: ResourceAttachmentSummary
+      revisionCreated: boolean
+    }
+  | {
+      status: "refused"
+      findings: SecretFinding[]
+      reasons: string[]
+    }
+
+export interface ResourceAttachmentRevisionSummary {
+  id: string
+  contentHash: string
+  sizeBytes: number
+  mediaType: string
+  createdAt: string
+}
+
+export interface ResourceAttachmentRevisionRestoreResult {
+  attachment: ResourceAttachmentSummary
+  restoredRevisionId: string
+  revisionCreated: boolean
+}
+
+export interface ResourceAttachmentTrashResult {
+  attachmentId: string
+  trashId: string
+  trashedAt: string
+  purgeAfter: string
+  revisionsRetained: number
+}
+
+export interface ResourceAttachmentTrashEntry {
+  id: string
+  attachmentId: string
+  displayName: string
+  sizeBytes: number
+  mediaType: string
+  ownerLabel: string
+  trashedAt: string
+  purgeAfter: string
+  purgeEligible: boolean
+  restoreEligible: boolean
+  revisionCount: number
+}
+
+export interface ResourceAttachmentTrashRestoreResult {
+  attachment: ResourceAttachmentSummary
+  trashId: string
+}
+
 export interface ResourceAttachmentQuarantineResult {
   attachment: ResourceAttachmentSummary
   findings: SecretFinding[]
@@ -697,6 +756,10 @@ export interface ResourceAttachmentPurgeResult {
   displayName: string
   affectedAttachments: number
   payloadRemoved: boolean
+  derivativesRemoved: number
+  revisionsRemoved: number
+  trashEntriesRemoved: number
+  pendingExportsRemoved: number
   externalLocations: string[]
   secureDeletionLimited: boolean
 }

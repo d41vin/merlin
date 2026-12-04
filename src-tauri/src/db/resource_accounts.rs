@@ -24,6 +24,11 @@ pub(crate) struct AccountPurgeCounts {
     pub(crate) allowances: u64,
     pub(crate) usage_records: u64,
     pub(crate) api_keys: u64,
+    pub(crate) attachments: u64,
+    pub(crate) attachment_revisions: u64,
+    pub(crate) attachment_trash: u64,
+    pub(crate) attachment_pending_exports: u64,
+    pub(crate) attachment_completed_exports: u64,
 }
 
 pub(crate) struct ResourceAccountsRepository<'a> {
@@ -280,6 +285,13 @@ impl<'a> ResourceAccountsRepository<'a> {
             params![account_id, resource_id],
             |row| row.get(0),
         )?;
+        let attachment_counts = crate::db::attachments::finalize_scope_purge(
+            &transaction,
+            "account",
+            account_id,
+            &crate::db::utc_timestamp()?,
+        )?
+        .ok_or_else(AppError::database)?;
         let affected = transaction.execute(
             "DELETE FROM resource_accounts \
              WHERE id = ?1 AND resource_id = ?2 AND account_status = 'archived'",
@@ -293,6 +305,13 @@ impl<'a> ResourceAccountsRepository<'a> {
             allowances: u64::try_from(allowances).unwrap_or(0),
             usage_records: u64::try_from(usage_records).unwrap_or(0),
             api_keys: u64::try_from(api_keys).unwrap_or(0),
+            attachments: u64::try_from(attachment_counts.attachments).unwrap_or(0),
+            attachment_revisions: u64::try_from(attachment_counts.revisions).unwrap_or(0),
+            attachment_trash: u64::try_from(attachment_counts.trash_entries).unwrap_or(0),
+            attachment_pending_exports: u64::try_from(attachment_counts.pending_exports)
+                .unwrap_or(0),
+            attachment_completed_exports: u64::try_from(attachment_counts.completed_exports)
+                .unwrap_or(0),
         }))
     }
 }

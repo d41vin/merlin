@@ -6,7 +6,12 @@ import {
   ResourceAttachmentsSection,
   type ResourceAttachmentStore,
 } from "@/features/resources/ResourceAttachmentsSection"
-import type { ResourceAttachmentImportOutcome, ResourceAttachmentSummary } from "@/resources/model"
+import type {
+  ResourceAttachmentImportOutcome,
+  ResourceAttachmentRevisionSummary,
+  ResourceAttachmentSummary,
+  ResourceAttachmentTrashEntry,
+} from "@/resources/model"
 
 function attachment(overrides: Partial<ResourceAttachmentSummary> = {}): ResourceAttachmentSummary {
   return {
@@ -41,6 +46,7 @@ function attachment(overrides: Partial<ResourceAttachmentSummary> = {}): Resourc
 
 function fakeStore(initial: ResourceAttachmentSummary[]) {
   let attachments = initial.map((item) => ({ ...item }))
+  let trashEntries: ResourceAttachmentTrashEntry[] = []
   const announcements: string[] = []
   const store: ResourceAttachmentStore = {
     listResourceAttachments: vi.fn(async () => attachments.map((item) => ({ ...item }))),
@@ -84,6 +90,78 @@ function fakeStore(initial: ResourceAttachmentSummary[]) {
         displayName: "Provider evidence",
         affectedAttachments: 1,
         payloadRemoved: true,
+        derivativesRemoved: 0,
+        revisionsRemoved: 2,
+        trashEntriesRemoved: 0,
+        pendingExportsRemoved: 1,
+        externalLocations: ["C:/Exports/Provider evidence.txt"],
+        secureDeletionLimited: true,
+      }
+    }),
+    replaceResourceAttachment: vi.fn(async () => {
+      attachments = attachments.map((item) => ({
+        ...item,
+        contentHash: "replacement-hash",
+        sizeBytes: 1024,
+      }))
+      return {
+        status: "replaced" as const,
+        attachment: attachments[0],
+        revisionCreated: true,
+      }
+    }),
+    listResourceAttachmentRevisions: vi.fn(
+      async (): Promise<ResourceAttachmentRevisionSummary[]> => [],
+    ),
+    restoreResourceAttachmentRevision: vi.fn(async () => ({
+      attachment: attachments[0],
+      restoredRevisionId: "revision-1",
+      revisionCreated: true,
+    })),
+    trashResourceAttachment: vi.fn(async () => {
+      const trashed = attachments[0]
+      trashEntries = [
+        {
+          id: "trash-1",
+          attachmentId: trashed.id,
+          displayName: trashed.displayName,
+          sizeBytes: trashed.sizeBytes,
+          mediaType: trashed.mediaType,
+          ownerLabel: trashed.originLabel,
+          trashedAt: "2026-12-03T00:00:00Z",
+          purgeAfter: "2027-01-02T00:00:00Z",
+          purgeEligible: false,
+          restoreEligible: true,
+          revisionCount: 1,
+        },
+      ]
+      attachments = []
+      return {
+        attachmentId: trashed.id,
+        trashId: "trash-1",
+        trashedAt: "2026-12-03T00:00:00Z",
+        purgeAfter: "2027-01-02T00:00:00Z",
+        revisionsRetained: 1,
+      }
+    }),
+    listResourceAttachmentTrash: vi.fn(async () => trashEntries),
+    restoreResourceAttachmentTrash: vi.fn(async () => {
+      const restored = attachment()
+      attachments = [restored]
+      trashEntries = []
+      return { attachment: restored, trashId: "trash-1" }
+    }),
+    purgeResourceAttachmentTrash: vi.fn(async () => {
+      trashEntries = []
+      return {
+        attachmentId: "attachment-1",
+        displayName: "Provider evidence",
+        affectedAttachments: 1,
+        payloadRemoved: true,
+        derivativesRemoved: 0,
+        revisionsRemoved: 1,
+        trashEntriesRemoved: 1,
+        pendingExportsRemoved: 0,
         externalLocations: [],
         secureDeletionLimited: true,
       }
@@ -117,7 +195,7 @@ describe("ResourceAttachmentsSection", () => {
     expect(screen.getByText(/1 reference/)).toBeInTheDocument()
     expect(screen.getByText("Origin")).toBeInTheDocument()
     expect(
-      screen.getByText(/Attachment versions and attachment trash are not available/),
+      screen.getByText(/Replacing a file keeps the previous content as an encrypted revision/),
     ).toBeInTheDocument()
   })
 
@@ -204,9 +282,7 @@ describe("ResourceAttachmentsSection", () => {
     await user.click(screen.getByRole("button", { name: "Quarantine attachment" }))
     expect(await screen.findByText(/Attachment quarantined/)).toBeInTheDocument()
     await waitFor(() =>
-      expect(
-        screen.getByText(/Blocked from preview, new references, and export/),
-      ).toBeInTheDocument(),
+      expect(screen.getByText(/Blocked from preview, export, new references/)).toBeInTheDocument(),
     )
     await user.click(screen.getByRole("button", { name: "Purge managed copy" }))
     expect(screen.getByText(/First rotate or revoke the secret/)).toBeInTheDocument()
@@ -215,6 +291,7 @@ describe("ResourceAttachmentsSection", () => {
       within(dialogs[dialogs.length - 1]).getByRole("button", { name: "Purge managed copy" }),
     )
     expect(await screen.findByText(/Purged 1 managed record/)).toBeInTheDocument()
+    expect(await screen.findByText(/Completed external exports are outside/)).toBeInTheDocument()
     expect(store.purgeResourceAttachment).toHaveBeenCalledWith("resource-1", null, "attachment-1")
   })
 
@@ -264,6 +341,115 @@ describe("ResourceAttachmentsSection", () => {
         name: "Remove the OpenAI API reference from Provider evidence",
       }),
     ).not.toBeInTheDocument()
+  })
+
+  it("requires a redaction confirmation before replacing a file and keeps a revision", async () => {
+    const user = userEvent.setup()
+    const { store } = fakeStore([attachment()])
+    renderSection(store)
+    await user.click(await screen.findByRole("button", { name: "Replace file" }))
+    const submit = screen.getByRole("button", { name: "Replace and encrypt" })
+    expect(submit).toBeDisabled()
+    await user.type(screen.getByLabelText("Replacement file path"), "C:/replacement.txt")
+    await user.click(
+      screen.getByLabelText("I confirm that secrets in this replacement are redacted"),
+    )
+    await user.click(submit)
+    expect(await screen.findByText(/Attachment replaced/)).toBeInTheDocument()
+    expect(store.replaceResourceAttachment).toHaveBeenCalledWith(
+      "resource-1",
+      null,
+      "attachment-1",
+      "C:/replacement.txt",
+      true,
+    )
+  })
+
+  it("lists encrypted revisions and restores one with confirmation", async () => {
+    const user = userEvent.setup()
+    const { store } = fakeStore([attachment()])
+    store.listResourceAttachmentRevisions = vi.fn(async () => [
+      {
+        id: "revision-1",
+        contentHash: "old-hash",
+        sizeBytes: 1024,
+        mediaType: "text/plain",
+        createdAt: "2026-12-01T00:00:00Z",
+      },
+    ])
+    renderSection(store)
+    await user.click(await screen.findByRole("button", { name: /History/ }))
+    expect(await screen.findByText(/1 revision|old-hash|2026-12-01/)).toBeInTheDocument()
+    expect(store.listResourceAttachmentRevisions).toHaveBeenCalledWith(
+      "resource-1",
+      null,
+      "attachment-1",
+    )
+    await user.click(screen.getByRole("button", { name: "Restore revision" }))
+    const dialogs = screen.getAllByRole("dialog")
+    await user.click(
+      within(dialogs[dialogs.length - 1]).getByRole("button", { name: "Restore revision" }),
+    )
+    expect(
+      await screen.findByText(/Revision restored as the active encrypted attachment/),
+    ).toBeInTheDocument()
+    expect(store.restoreResourceAttachmentRevision).toHaveBeenCalledWith(
+      "resource-1",
+      null,
+      "attachment-1",
+      "revision-1",
+    )
+  })
+
+  it("moves an attachment to Trash, restores it, and purges only past-window entries", async () => {
+    const user = userEvent.setup()
+    const { store } = fakeStore([attachment()])
+    renderSection(store)
+    await user.click(await screen.findByRole("button", { name: "Move to Trash" }))
+    await user.click(screen.getByRole("button", { name: "Move to encrypted Trash" }))
+    expect(await screen.findByText(/Attachment moved to encrypted Trash/)).toBeInTheDocument()
+    expect(store.trashResourceAttachment).toHaveBeenCalledWith(
+      "resource-1",
+      null,
+      "attachment-1",
+      true,
+    )
+    expect(await screen.findByRole("heading", { name: "Attachment Trash" })).toBeInTheDocument()
+    await user.click(await screen.findByRole("button", { name: "Restore" }))
+    const dialogs = screen.getAllByRole("dialog")
+    await user.click(
+      within(dialogs[dialogs.length - 1]).getByRole("button", { name: "Restore attachment" }),
+    )
+    expect(await screen.findByText(/Attachment restored from Trash/)).toBeInTheDocument()
+    expect(store.restoreResourceAttachmentTrash).toHaveBeenCalledWith("trash-1")
+  })
+
+  it("purges a past-window Trash entry with an announced result", async () => {
+    const user = userEvent.setup()
+    const { store } = fakeStore([])
+    store.listResourceAttachmentTrash = vi.fn(async () => [
+      {
+        id: "trash-1",
+        attachmentId: "attachment-1",
+        displayName: "Old evidence",
+        sizeBytes: 1024,
+        mediaType: "text/plain",
+        ownerLabel: "Resource: OpenAI API",
+        trashedAt: "2026-01-01T00:00:00Z",
+        purgeAfter: "2026-01-31T00:00:00Z",
+        purgeEligible: true,
+        restoreEligible: false,
+        revisionCount: 1,
+      },
+    ])
+    renderSection(store)
+    await user.click(await screen.findByRole("button", { name: "Purge permanently" }))
+    const dialogs = screen.getAllByRole("dialog")
+    await user.click(
+      within(dialogs[dialogs.length - 1]).getByRole("button", { name: "Purge permanently" }),
+    )
+    expect(await screen.findByText(/Trashed attachment permanently deleted/)).toBeInTheDocument()
+    expect(store.purgeResourceAttachmentTrash).toHaveBeenCalledWith("trash-1", true)
   })
 
   it("is keyboard operable with accessible names and opens the import dialog from the keyboard", async () => {

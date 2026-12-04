@@ -10,8 +10,11 @@ import {
   type ResourceAttachmentExportResult,
   type ResourceAttachmentImportOutcome,
   type ResourceAttachmentPurgeResult,
+  type ResourceAttachmentReplaceOutcome,
+  type ResourceAttachmentRevisionSummary,
   type ResourceAttachmentShareCandidate,
   type ResourceAttachmentSummary,
+  type ResourceAttachmentTrashEntry,
 } from "@/resources/model"
 
 export interface ResourceAttachmentStore {
@@ -60,6 +63,36 @@ export interface ResourceAttachmentStore {
     resourceId: string,
     accountId: string | null,
     attachmentId: string,
+  ): Promise<ResourceAttachmentPurgeResult>
+  replaceResourceAttachment(
+    resourceId: string,
+    accountId: string | null,
+    attachmentId: string,
+    sourcePath: string,
+    redactionConfirmed: boolean,
+  ): Promise<ResourceAttachmentReplaceOutcome>
+  listResourceAttachmentRevisions(
+    resourceId: string,
+    accountId: string | null,
+    attachmentId: string,
+  ): Promise<ResourceAttachmentRevisionSummary[]>
+  restoreResourceAttachmentRevision(
+    resourceId: string,
+    accountId: string | null,
+    attachmentId: string,
+    revisionId: string,
+  ): Promise<unknown>
+  trashResourceAttachment(
+    resourceId: string,
+    accountId: string | null,
+    attachmentId: string,
+    confirm: boolean,
+  ): Promise<unknown>
+  listResourceAttachmentTrash(resourceId: string): Promise<ResourceAttachmentTrashEntry[]>
+  restoreResourceAttachmentTrash(trashId: string): Promise<unknown>
+  purgeResourceAttachmentTrash(
+    trashId: string,
+    confirm: boolean,
   ): Promise<ResourceAttachmentPurgeResult>
 }
 
@@ -169,6 +202,35 @@ export function ResourceAttachmentsSection({
   const [purgeBusy, setPurgeBusy] = useState(false)
   const [purgeError, setPurgeError] = useState<string | null>(null)
   const [purgeResult, setPurgeResult] = useState<ResourceAttachmentPurgeResult | null>(null)
+  const [trashEntries, setTrashEntries] = useState<ResourceAttachmentTrashEntry[] | null>(null)
+  const [trashLoadError, setTrashLoadError] = useState(false)
+  const [historyOpenId, setHistoryOpenId] = useState<string | null>(null)
+  const [revisionLists, setRevisionLists] = useState<
+    Record<string, ResourceAttachmentRevisionSummary[] | null>
+  >({})
+  const [revisionRestoreTarget, setRevisionRestoreTarget] = useState<{
+    attachment: ResourceAttachmentSummary
+    revision: ResourceAttachmentRevisionSummary
+  } | null>(null)
+  const [revisionRestoreBusy, setRevisionRestoreBusy] = useState(false)
+  const [revisionRestoreError, setRevisionRestoreError] = useState<string | null>(null)
+  const [replaceTarget, setReplaceTarget] = useState<ResourceAttachmentSummary | null>(null)
+  const [replacePath, setReplacePath] = useState("")
+  const [replaceRedacted, setReplaceRedacted] = useState(false)
+  const [replaceBusy, setReplaceBusy] = useState(false)
+  const [replaceError, setReplaceError] = useState<string | null>(null)
+  const [replaceRefusal, setReplaceRefusal] = useState<string[] | null>(null)
+  const [trashTarget, setTrashTarget] = useState<ResourceAttachmentSummary | null>(null)
+  const [trashBusy, setTrashBusy] = useState(false)
+  const [trashError, setTrashError] = useState<string | null>(null)
+  const [restoreTrashTarget, setRestoreTrashTarget] = useState<ResourceAttachmentTrashEntry | null>(
+    null,
+  )
+  const [purgeTrashTarget, setPurgeTrashTarget] = useState<ResourceAttachmentTrashEntry | null>(
+    null,
+  )
+  const [trashActionBusy, setTrashActionBusy] = useState(false)
+  const [trashActionError, setTrashActionError] = useState<string | null>(null)
   const statusRegion = useRef<HTMLParagraphElement | null>(null)
   const focusStatusOnUpdate = useRef(false)
 
@@ -179,6 +241,18 @@ export function ResourceAttachmentsSection({
     try {
       const next = await store.listResourceAttachments(resourceId, accountId)
       setAttachments(next)
+      if (accountId == null) {
+        try {
+          setTrashEntries(await store.listResourceAttachmentTrash(resourceId))
+          setTrashLoadError(false)
+        } catch {
+          setTrashEntries([])
+          setTrashLoadError(true)
+        }
+      } else {
+        setTrashEntries([])
+        setTrashLoadError(false)
+      }
       setLoadState("ready")
     } catch {
       setAttachments(null)
@@ -411,6 +485,164 @@ export function ResourceAttachmentsSection({
     }
   }
 
+  async function toggleHistory(attachment: ResourceAttachmentSummary) {
+    if (historyOpenId === attachment.id) {
+      setHistoryOpenId(null)
+      return
+    }
+    setHistoryOpenId(attachment.id)
+    if (revisionLists[attachment.id]) return
+    try {
+      const revisions = await store.listResourceAttachmentRevisions(
+        resourceId,
+        accountId,
+        attachment.id,
+      )
+      setRevisionLists((current) => ({ ...current, [attachment.id]: revisions }))
+    } catch {
+      setActionError("Attachment history could not be loaded.")
+      setRevisionLists((current) => ({ ...current, [attachment.id]: null }))
+    }
+  }
+
+  async function handleReplace() {
+    if (!replaceTarget) return
+    if (!replacePath.trim()) {
+      setReplaceError("Enter the absolute path of the replacement file.")
+      return
+    }
+    if (!replaceRedacted) {
+      setReplaceError("Confirm that full API keys, passwords, and recovery codes are redacted.")
+      return
+    }
+    setReplaceBusy(true)
+    setReplaceError(null)
+    setReplaceRefusal(null)
+    setActionError(null)
+    try {
+      const result = await store.replaceResourceAttachment(
+        resourceId,
+        accountId,
+        replaceTarget.id,
+        replacePath,
+        true,
+      )
+      if (result.status === "refused") {
+        setReplaceRefusal(result.reasons)
+        return
+      }
+      setReplaceTarget(null)
+      setReplacePath("")
+      setReplaceRedacted(false)
+      setRevisionLists({})
+      announce(
+        result.revisionCreated
+          ? "Attachment replaced. Merlin kept the previous content as one encrypted revision."
+          : "Attachment replaced. An encrypted revision for the previous content was already retained.",
+      )
+      await load()
+    } catch (error) {
+      setReplaceError(
+        errorCode(error) === "attachment"
+          ? "The replacement could not be applied. The active attachment is unchanged."
+          : "The replacement could not be applied. Confirm the file is a readable plain file within 32 MB.",
+      )
+    } finally {
+      setReplaceBusy(false)
+    }
+  }
+
+  async function handleRevisionRestore() {
+    if (!revisionRestoreTarget) return
+    setRevisionRestoreBusy(true)
+    setRevisionRestoreError(null)
+    try {
+      await store.restoreResourceAttachmentRevision(
+        resourceId,
+        accountId,
+        revisionRestoreTarget.attachment.id,
+        revisionRestoreTarget.revision.id,
+      )
+      setRevisionRestoreTarget(null)
+      setRevisionLists({})
+      announce(
+        "Revision restored as the active encrypted attachment. The previous active content was kept as a revision.",
+        "warning",
+      )
+      await load()
+    } catch (error) {
+      setRevisionRestoreError(
+        errorCode(error) === "sensitive_data"
+          ? "This attachment is quarantined. Revision restore is blocked until the issue is purged."
+          : "The revision could not be restored. The active attachment is unchanged.",
+      )
+    } finally {
+      setRevisionRestoreBusy(false)
+    }
+  }
+
+  async function handleTrash() {
+    if (!trashTarget) return
+    setTrashBusy(true)
+    setTrashError(null)
+    try {
+      await store.trashResourceAttachment(resourceId, accountId, trashTarget.id, true)
+      setTrashTarget(null)
+      setRevisionLists({})
+      announce(
+        "Attachment moved to encrypted Trash. It stays recoverable for 30 days and is never deleted automatically.",
+        "warning",
+      )
+      await load()
+    } catch {
+      setTrashError(
+        "The attachment could not be moved to Trash. Remove other shared references first or quarantine and purge it.",
+      )
+    } finally {
+      setTrashBusy(false)
+    }
+  }
+
+  async function handleRestoreTrash() {
+    if (!restoreTrashTarget) return
+    setTrashActionBusy(true)
+    setTrashActionError(null)
+    try {
+      await store.restoreResourceAttachmentTrash(restoreTrashTarget.id)
+      setRestoreTrashTarget(null)
+      announce("Attachment restored from Trash with its encrypted revisions.")
+      await load()
+    } catch {
+      setTrashActionError(
+        "The attachment could not be restored. A quarantined attachment must be purged, and the 30-day recovery window must not have elapsed.",
+      )
+    } finally {
+      setTrashActionBusy(false)
+    }
+  }
+
+  async function handlePurgeTrash() {
+    if (!purgeTrashTarget) return
+    setTrashActionBusy(true)
+    setTrashActionError(null)
+    try {
+      const result = await store.purgeResourceAttachmentTrash(purgeTrashTarget.id, true)
+      setPurgeTrashTarget(null)
+      setPurgeResult(result)
+      announce(
+        `Trashed attachment permanently deleted. Removed ${result.revisionsRemoved} encrypted revisions and ${result.pendingExportsRemoved} pending export staging entries.`,
+        "warning",
+      )
+      await load()
+    } catch {
+      setTrashActionError(
+        "The Trash entry could not be purged. The 30-day recovery window must have elapsed.",
+      )
+    } finally {
+      setTrashActionBusy(false)
+    }
+  }
+
   const ownerReference = (attachment: ResourceAttachmentSummary) =>
     attachment.references.find(
       (reference) =>
@@ -429,8 +661,9 @@ export function ResourceAttachmentsSection({
         Attachments for {ownerLabel} are encrypted private copies stored outside the repository.
         Redact full API keys, passwords, recovery codes, and private keys before importing;
         encryption does not replace redaction. Detection is best effort and cannot see text rendered
-        inside a screenshot. Attachment versions and attachment trash are not available in this
-        build.
+        inside a screenshot. Replacing a file keeps the previous content as an encrypted revision
+        (latest 30, content-hash deduplicated). Removing an attachment moves it to encrypted Trash
+        for a 30-day recovery window; nothing is deleted automatically.
       </p>
 
       <div className="merlin-resource-attachment-actions">
@@ -567,15 +800,26 @@ export function ResourceAttachmentsSection({
         <div className="merlin-status" data-kind="warning" role="status">
           <p>
             Purged {purgeResult.affectedAttachments} managed{" "}
-            {purgeResult.affectedAttachments === 1 ? "record" : "records"}.{" "}
+            {purgeResult.affectedAttachments === 1 ? "record" : "records"},{" "}
+            {purgeResult.revisionsRemoved} encrypted{" "}
+            {purgeResult.revisionsRemoved === 1 ? "revision" : "revisions"},{" "}
+            {purgeResult.trashEntriesRemoved} Trash{" "}
+            {purgeResult.trashEntriesRemoved === 1 ? "entry" : "entries"}, and{" "}
+            {purgeResult.pendingExportsRemoved} pending export staging{" "}
+            {purgeResult.pendingExportsRemoved === 1 ? "entry" : "entries"}.{" "}
             {purgeResult.payloadRemoved
-              ? "The encrypted payload was deleted."
-              : "No managed payload was deleted."}
+              ? "The encrypted active payload was deleted."
+              : "No managed active payload was deleted."}
           </p>
+          {purgeResult.externalLocations.length > 0 ? (
+            <p>
+              Completed external exports are outside Merlin&apos;s control and were not modified.
+              Redact or remove these copies yourself: {purgeResult.externalLocations.join(", ")}.
+            </p>
+          ) : null}
           <p>
-            Exported copies are outside Merlin&apos;s control; redact or remove any copy you
-            exported. Secure deletion cannot guarantee erasure from filesystem journals, backups, or
-            SSD wear-levelling.
+            Secure deletion cannot guarantee erasure from filesystem journals, backups, or SSD
+            wear-levelling.
           </p>
         </div>
       ) : null}
@@ -638,8 +882,9 @@ export function ResourceAttachmentsSection({
                 </p>
                 {attachment.quarantineState === "quarantined" ? (
                   <p className="merlin-status" data-kind="error" role="status">
-                    Blocked from preview, new references, and export. Rotate or revoke the exposed
-                    secret, then purge Merlin&apos;s active managed copy.
+                    Blocked from preview, export, new references, replacement, revision restore, and
+                    Trash restore. Rotate or revoke the exposed secret, then purge every managed
+                    copy.
                   </p>
                 ) : null}
 
@@ -709,6 +954,142 @@ export function ResourceAttachmentsSection({
                     ) : null}
                   </Dialog>
 
+                  <Dialog
+                    open={replaceTarget?.id === attachment.id}
+                    onOpenChange={(open) => {
+                      setReplaceTarget(open ? attachment : null)
+                      setReplaceError(null)
+                      setReplaceRefusal(null)
+                      setReplacePath("")
+                      setReplaceRedacted(false)
+                    }}
+                    trigger={
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={
+                          attachment.state !== "available" ||
+                          attachment.quarantineState === "quarantined" ||
+                          !editable
+                        }
+                      >
+                        Replace file
+                      </Button>
+                    }
+                    title={`Replace ${attachment.displayName}?`}
+                    description="The current content becomes an encrypted revision and the replacement becomes active. Revisions are retained newest first, capped at 30 and deduplicated by content hash."
+                    footer={
+                      <Button
+                        type="button"
+                        onClick={() => void handleReplace()}
+                        disabled={replaceBusy || !replaceRedacted}
+                      >
+                        Replace and encrypt
+                      </Button>
+                    }
+                  >
+                    <p className="merlin-status" data-kind="warning" role="status">
+                      Redact full API keys, passwords, recovery codes, and private keys before
+                      replacing. Encryption does not replace redaction.
+                    </p>
+                    <div>
+                      <Label htmlFor={`resource-attachment-replace-${attachment.id}`}>
+                        Replacement file path
+                      </Label>
+                      <Input
+                        id={`resource-attachment-replace-${attachment.id}`}
+                        value={replacePath}
+                        onChange={(event) => setReplacePath(event.target.value)}
+                        placeholder="C:/Users/you/Pictures/redacted-evidence.png"
+                        autoComplete="off"
+                      />
+                    </div>
+                    <div className="merlin-docs-attachment-confirm">
+                      <input
+                        id={`resource-attachment-replace-redaction-${attachment.id}`}
+                        type="checkbox"
+                        checked={replaceRedacted}
+                        onChange={(event) => setReplaceRedacted(event.target.checked)}
+                      />
+                      <Label htmlFor={`resource-attachment-replace-redaction-${attachment.id}`}>
+                        I confirm that secrets in this replacement are redacted
+                      </Label>
+                    </div>
+                    {replaceRefusal ? (
+                      <div className="merlin-status" data-kind="error" role="alert">
+                        <p>Merlin refused this replacement because it found:</p>
+                        <ul>
+                          {replaceRefusal.map((reason) => (
+                            <li key={reason}>{reason}</li>
+                          ))}
+                        </ul>
+                        <p>The active attachment was not changed.</p>
+                      </div>
+                    ) : null}
+                    {replaceError ? (
+                      <p className="merlin-status" data-kind="error" role="alert">
+                        {replaceError}
+                      </p>
+                    ) : null}
+                  </Dialog>
+
+                  {attachment.state === "available" ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      aria-expanded={historyOpenId === attachment.id}
+                      aria-controls={`resource-attachment-history-${attachment.id}`}
+                      onClick={() => void toggleHistory(attachment)}
+                    >
+                      History
+                      {revisionLists[attachment.id]
+                        ? ` (${revisionLists[attachment.id]?.length ?? 0})`
+                        : ""}
+                    </Button>
+                  ) : null}
+
+                  {attachment.ownedHere &&
+                  attachment.referenceCount === 1 &&
+                  attachment.state === "available" &&
+                  attachment.quarantineState !== "quarantined" ? (
+                    <Dialog
+                      open={trashTarget?.id === attachment.id}
+                      onOpenChange={(open) => {
+                        setTrashTarget(open ? attachment : null)
+                        setTrashError(null)
+                      }}
+                      trigger={
+                        <Button type="button" size="sm" variant="ghost" disabled={!editable}>
+                          Move to Trash
+                        </Button>
+                      }
+                      title={`Move ${attachment.displayName} to Trash?`}
+                      description="The attachment disappears from active records but its encrypted payload and revisions stay recoverable for 30 days. Nothing is deleted automatically."
+                      footer={
+                        <Button
+                          type="button"
+                          onClick={() => void handleTrash()}
+                          disabled={trashBusy}
+                        >
+                          Move to encrypted Trash
+                        </Button>
+                      }
+                    >
+                      <p className="merlin-status" data-kind="warning" role="status">
+                        Within the 30-day window you can restore it from the attachment Trash list.
+                        After the window, only an explicit purge deletes the encrypted payload,
+                        revisions, pending export staging, and metadata.
+                      </p>
+                      {trashError ? (
+                        <p className="merlin-status" data-kind="error" role="alert">
+                          {trashError}
+                        </p>
+                      ) : null}
+                    </Dialog>
+                  ) : null}
+
                   {ownReference && attachment.referenceCount > 1 ? (
                     <Button
                       type="button"
@@ -736,7 +1117,7 @@ export function ResourceAttachmentsSection({
                         </Button>
                       }
                       title={`Quarantine ${attachment.displayName}?`}
-                      description="Quarantine blocks preview, new references, and export immediately. Rotate or revoke the exposed secret before purging."
+                      description="Quarantine blocks preview, export, new references, replacement, revision restore, and Trash restore immediately. Rotate or revoke the exposed secret before purging."
                       footer={
                         <Button
                           type="button"
@@ -802,6 +1183,71 @@ export function ResourceAttachmentsSection({
                   ) : null}
                 </div>
 
+                {historyOpenId === attachment.id ? (
+                  <div id={`resource-attachment-history-${attachment.id}`}>
+                    {revisionLists[attachment.id] === undefined ||
+                    revisionLists[attachment.id] === null ? (
+                      <p className="merlin-status" data-kind="pending" role="status">
+                        Loading encrypted revision history
+                      </p>
+                    ) : revisionLists[attachment.id]?.length === 0 ? (
+                      <p className="merlin-metadata">
+                        No revisions yet. Replacing the file keeps the previous content here.
+                      </p>
+                    ) : (
+                      <ul
+                        className="merlin-resource-attachment-references"
+                        aria-label={`Revision history for ${attachment.displayName}`}
+                      >
+                        {revisionLists[attachment.id]?.map((revision) => (
+                          <li key={revision.id}>
+                            <span className="merlin-metadata">
+                              {formatAttachmentSize(revision.sizeBytes)} · {revision.createdAt} ·{" "}
+                              {revision.mediaType}
+                            </span>{" "}
+                            <Dialog
+                              open={revisionRestoreTarget?.revision.id === revision.id}
+                              onOpenChange={(open) => {
+                                setRevisionRestoreTarget(open ? { attachment, revision } : null)
+                                setRevisionRestoreError(null)
+                              }}
+                              trigger={
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="ghost"
+                                  disabled={
+                                    attachment.quarantineState === "quarantined" || !editable
+                                  }
+                                >
+                                  Restore revision
+                                </Button>
+                              }
+                              title={`Restore this revision of ${attachment.displayName}?`}
+                              description="The selected encrypted revision becomes active. The current active content is kept as a revision, so the restore can be reversed."
+                              footer={
+                                <Button
+                                  type="button"
+                                  onClick={() => void handleRevisionRestore()}
+                                  disabled={revisionRestoreBusy}
+                                >
+                                  Restore revision
+                                </Button>
+                              }
+                            >
+                              {revisionRestoreError ? (
+                                <p className="merlin-status" data-kind="error" role="alert">
+                                  {revisionRestoreError}
+                                </p>
+                              ) : null}
+                            </Dialog>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                ) : null}
+
                 {attachment.references.length > 0 ? (
                   <ul
                     className="merlin-resource-attachment-references"
@@ -849,6 +1295,127 @@ export function ResourceAttachmentsSection({
           })}
         </ul>
       )}
+
+      {accountId == null ? (
+        <div className="merlin-resource-attachment-trash" aria-labelledby={`${headingId}-trash`}>
+          <h4 className="merlin-section-title" id={`${headingId}-trash`}>
+            Attachment Trash
+          </h4>
+          <p className="merlin-metadata">
+            Removed attachments stay in encrypted Trash for a 30-day recovery window. Nothing is
+            deleted automatically; a past-window entry remains until you purge it explicitly.
+          </p>
+          {trashLoadError ? (
+            <p className="merlin-status" data-kind="error" role="alert">
+              Attachment Trash could not be loaded.
+            </p>
+          ) : trashEntries === null ? (
+            <p className="merlin-status" data-kind="pending" role="status">
+              Loading attachment Trash
+            </p>
+          ) : trashEntries.length === 0 ? (
+            <p className="merlin-reading">No attachments in Trash.</p>
+          ) : (
+            <ul
+              className="merlin-resource-attachment-list"
+              aria-label={`Attachment Trash for ${ownerLabel}`}
+            >
+              {trashEntries.map((entry) => (
+                <li key={entry.id} className="merlin-resource-attachment" data-state="removed">
+                  <div className="merlin-resource-attachment-main">
+                    <span className="merlin-resource-attachment-name">{entry.displayName}</span>
+                    <span className="merlin-resource-badge" data-kind="muted">
+                      {entry.purgeEligible ? "Purge eligible" : "Recoverable"}
+                    </span>
+                    <span className="merlin-metadata">
+                      {formatAttachmentSize(entry.sizeBytes)} · {entry.mediaType} ·{" "}
+                      {entry.ownerLabel} · {entry.revisionCount}{" "}
+                      {entry.revisionCount === 1 ? "revision" : "revisions"}
+                    </span>
+                  </div>
+                  <p className="merlin-metadata">
+                    Trashed {entry.trashedAt} · purge eligible after {entry.purgeAfter}
+                  </p>
+                  <div className="merlin-resource-attachment-actions">
+                    <Dialog
+                      open={restoreTrashTarget?.id === entry.id}
+                      onOpenChange={(open) => {
+                        setRestoreTrashTarget(open ? entry : null)
+                        setTrashActionError(null)
+                      }}
+                      trigger={
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={!entry.restoreEligible || !editable}
+                        >
+                          Restore
+                        </Button>
+                      }
+                      title={`Restore ${entry.displayName} from Trash?`}
+                      description="The attachment returns to its owning record with its encrypted payload and revisions. Quarantined or past-window attachments cannot be restored."
+                      footer={
+                        <Button
+                          type="button"
+                          onClick={() => void handleRestoreTrash()}
+                          disabled={trashActionBusy}
+                        >
+                          Restore attachment
+                        </Button>
+                      }
+                    >
+                      {trashActionError ? (
+                        <p className="merlin-status" data-kind="error" role="alert">
+                          {trashActionError}
+                        </p>
+                      ) : null}
+                    </Dialog>
+                    <Dialog
+                      open={purgeTrashTarget?.id === entry.id}
+                      onOpenChange={(open) => {
+                        setPurgeTrashTarget(open ? entry : null)
+                        setTrashActionError(null)
+                      }}
+                      trigger={
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          disabled={!entry.purgeEligible}
+                        >
+                          Purge permanently
+                        </Button>
+                      }
+                      title={`Permanently purge ${entry.displayName}?`}
+                      description="This deletes the encrypted payload, every encrypted revision, pending export staging, and metadata. Completed external exports are reported, never recalled."
+                      footer={
+                        <Button
+                          type="button"
+                          onClick={() => void handlePurgeTrash()}
+                          disabled={trashActionBusy}
+                        >
+                          Purge permanently
+                        </Button>
+                      }
+                    >
+                      <p className="merlin-status" data-kind="warning" role="status">
+                        This cannot be undone. External copies you already exported are outside
+                        Merlin&apos;s control and will not be modified.
+                      </p>
+                      {trashActionError ? (
+                        <p className="merlin-status" data-kind="error" role="alert">
+                          {trashActionError}
+                        </p>
+                      ) : null}
+                    </Dialog>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      ) : null}
 
       <Dialog
         open={shareOpen}

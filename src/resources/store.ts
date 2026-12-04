@@ -20,8 +20,14 @@ import type {
   ResourceAttachmentPurgeResult,
   ResourceAttachmentQuarantineResult,
   ResourceAttachmentReferenceResult,
+  ResourceAttachmentReplaceOutcome,
+  ResourceAttachmentRevisionRestoreResult,
+  ResourceAttachmentRevisionSummary,
   ResourceAttachmentShareCandidate,
   ResourceAttachmentSummary,
+  ResourceAttachmentTrashEntry,
+  ResourceAttachmentTrashRestoreResult,
+  ResourceAttachmentTrashResult,
   ResourceCreateInput,
   ResourceCreateResult,
   ResourceDetail,
@@ -179,6 +185,36 @@ export interface ResourceStore {
     resourceId: string,
     accountId: string | null,
     attachmentId: string,
+  ): Promise<ResourceAttachmentPurgeResult>
+  replaceResourceAttachment(
+    resourceId: string,
+    accountId: string | null,
+    attachmentId: string,
+    sourcePath: string,
+    redactionConfirmed: boolean,
+  ): Promise<ResourceAttachmentReplaceOutcome>
+  listResourceAttachmentRevisions(
+    resourceId: string,
+    accountId: string | null,
+    attachmentId: string,
+  ): Promise<ResourceAttachmentRevisionSummary[]>
+  restoreResourceAttachmentRevision(
+    resourceId: string,
+    accountId: string | null,
+    attachmentId: string,
+    revisionId: string,
+  ): Promise<ResourceAttachmentRevisionRestoreResult>
+  trashResourceAttachment(
+    resourceId: string,
+    accountId: string | null,
+    attachmentId: string,
+    confirm: boolean,
+  ): Promise<ResourceAttachmentTrashResult>
+  listResourceAttachmentTrash(resourceId: string): Promise<ResourceAttachmentTrashEntry[]>
+  restoreResourceAttachmentTrash(trashId: string): Promise<ResourceAttachmentTrashRestoreResult>
+  purgeResourceAttachmentTrash(
+    trashId: string,
+    confirm: boolean,
   ): Promise<ResourceAttachmentPurgeResult>
 }
 
@@ -353,6 +389,51 @@ export function createResourceStore(): ResourceStore {
           accountId,
           attachmentId,
         }),
+      replaceResourceAttachment: (
+        resourceId,
+        accountId,
+        attachmentId,
+        sourcePath,
+        redactionConfirmed,
+      ) =>
+        invoke<ResourceAttachmentReplaceOutcome>("resource_attachment_replace", {
+          resourceId,
+          accountId,
+          attachmentId,
+          sourcePath,
+          redactionConfirmed,
+        }),
+      listResourceAttachmentRevisions: (resourceId, accountId, attachmentId) =>
+        invoke<ResourceAttachmentRevisionSummary[]>("resource_attachment_revisions", {
+          resourceId,
+          accountId,
+          attachmentId,
+        }),
+      restoreResourceAttachmentRevision: (resourceId, accountId, attachmentId, revisionId) =>
+        invoke<ResourceAttachmentRevisionRestoreResult>("resource_attachment_revision_restore", {
+          resourceId,
+          accountId,
+          attachmentId,
+          revisionId,
+        }),
+      trashResourceAttachment: (resourceId, accountId, attachmentId, confirm) =>
+        invoke<ResourceAttachmentTrashResult>("resource_attachment_trash", {
+          resourceId,
+          accountId,
+          attachmentId,
+          confirm,
+        }),
+      listResourceAttachmentTrash: (resourceId) =>
+        invoke<ResourceAttachmentTrashEntry[]>("resource_attachment_trash_list", { resourceId }),
+      restoreResourceAttachmentTrash: (trashId) =>
+        invoke<ResourceAttachmentTrashRestoreResult>("resource_attachment_trash_restore", {
+          trashId,
+        }),
+      purgeResourceAttachmentTrash: (trashId, confirm) =>
+        invoke<ResourceAttachmentPurgeResult>("resource_attachment_trash_purge", {
+          trashId,
+          confirm,
+        }),
     }
   }
 
@@ -406,5 +487,12 @@ export function createResourceStore(): ResourceStore {
     exportResourceAttachment: unavailable,
     quarantineResourceAttachment: unavailable,
     purgeResourceAttachment: unavailable,
+    replaceResourceAttachment: unavailable,
+    listResourceAttachmentRevisions: unavailable,
+    restoreResourceAttachmentRevision: unavailable,
+    trashResourceAttachment: unavailable,
+    listResourceAttachmentTrash: unavailable,
+    restoreResourceAttachmentTrash: unavailable,
+    purgeResourceAttachmentTrash: unavailable,
   }
 }

@@ -193,8 +193,8 @@ fn v21_migration_adds_api_key_metadata_and_preserves_existing_resources() {
     let database = open_database(directory.path());
     assert_eq!(
         migration_count(&database),
-        25,
-        "migration tip must be V25 without duplicate history"
+        26,
+        "migration tip must be V26 without duplicate history"
     );
 
     let connection = Connection::open(&database_path).expect("inspect upgraded database");

@@ -827,7 +827,13 @@ function fakeResourceStore(initial: ResourceSummary[]) {
           allocations: 0,
           references: 0,
           historyEvents: 3,
+          attachments: 0,
+          attachmentRevisions: 0,
+          attachmentTrash: 0,
+          attachmentPendingExports: 0,
+          attachmentExternalExports: 0,
         },
+        externalLocations: [],
       }
     }),
     purgeAccount: vi.fn(async (resourceId: string, accountId: string) => {
@@ -851,7 +857,13 @@ function fakeResourceStore(initial: ResourceSummary[]) {
           allocations: 0,
           references: 0,
           historyEvents: 0,
+          attachments: 0,
+          attachmentRevisions: 0,
+          attachmentTrash: 0,
+          attachmentPendingExports: 0,
+          attachmentExternalExports: 0,
         },
+        externalLocations: [],
       }
     }),
     purgeAllowance: vi.fn(async (resourceId: string, allowanceId: string) => {
@@ -870,7 +882,13 @@ function fakeResourceStore(initial: ResourceSummary[]) {
           allocations: 0,
           references: 0,
           historyEvents: 0,
+          attachments: 0,
+          attachmentRevisions: 0,
+          attachmentTrash: 0,
+          attachmentPendingExports: 0,
+          attachmentExternalExports: 0,
         },
+        externalLocations: [],
       }
     }),
     listResourceAttachments: vi.fn(async () => []),
@@ -895,6 +913,23 @@ function fakeResourceStore(initial: ResourceSummary[]) {
     }),
     purgeResourceAttachment: vi.fn(async () => {
       throw new Error("resource attachment purge is not part of this test fixture")
+    }),
+    replaceResourceAttachment: vi.fn(async () => {
+      throw new Error("resource attachment replacement is not part of this test fixture")
+    }),
+    listResourceAttachmentRevisions: vi.fn(async () => []),
+    restoreResourceAttachmentRevision: vi.fn(async () => {
+      throw new Error("resource attachment revision restore is not part of this test fixture")
+    }),
+    trashResourceAttachment: vi.fn(async () => {
+      throw new Error("resource attachment trash is not part of this test fixture")
+    }),
+    listResourceAttachmentTrash: vi.fn(async () => []),
+    restoreResourceAttachmentTrash: vi.fn(async () => {
+      throw new Error("resource attachment trash restore is not part of this test fixture")
+    }),
+    purgeResourceAttachmentTrash: vi.fn(async () => {
+      throw new Error("resource attachment trash purge is not part of this test fixture")
     }),
   }
 
@@ -2016,9 +2051,11 @@ describe("resources page", () => {
     expect(await within(detail).findAllByRole("heading", { name: "Attachments" })).toHaveLength(2)
     expect(within(detail).getAllByText(/No attachments yet/)).toHaveLength(2)
     expect(
-      within(detail).getAllByText(/Attachment versions and attachment trash are not available/)
-        .length,
+      within(detail).getAllByText(
+        /Replacing a file keeps the previous content as an encrypted revision/,
+      ).length,
     ).toBeGreaterThan(0)
+    expect(within(detail).getAllByText(/Attachment Trash/).length).toBeGreaterThan(0)
     expect(store.listResourceAttachments).toHaveBeenCalledWith("resource-copilot", null)
     expect(store.listResourceAttachments).toHaveBeenCalledWith(
       "resource-copilot",

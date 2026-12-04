@@ -1,7 +1,7 @@
 use rusqlite::{params, OptionalExtension, Row};
 use uuid::Uuid;
 
-use crate::db::AppDatabase;
+use crate::db::{utc_timestamp, AppDatabase};
 use crate::error::{AppError, AppErrorCode};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -46,6 +46,11 @@ pub(crate) struct ResourcePurgeCounts {
     pub(crate) allocations: u64,
     pub(crate) references: u64,
     pub(crate) history_events: u64,
+    pub(crate) attachments: u64,
+    pub(crate) attachment_revisions: u64,
+    pub(crate) attachment_trash: u64,
+    pub(crate) attachment_pending_exports: u64,
+    pub(crate) attachment_completed_exports: u64,
 }
 
 pub(crate) struct ResourcesRepository<'a> {
@@ -201,7 +206,23 @@ impl<'a> ResourcesRepository<'a> {
                 "SELECT count(*) FROM resource_history_events WHERE resource_id = ?1",
                 resource_id,
             )?,
+            ..ResourcePurgeCounts::default()
         };
+        if transaction.query_row(
+            "SELECT count(*) FROM resources WHERE id = ?1 AND ownership_status = 'archived'",
+            params![resource_id],
+            |row| row.get::<_, i64>(0),
+        )? != 1
+        {
+            return Ok(None);
+        }
+        let attachment_counts = crate::db::attachments::finalize_scope_purge(
+            &transaction,
+            "resource",
+            resource_id,
+            &utc_timestamp()?,
+        )?
+        .ok_or_else(AppError::database)?;
         let affected = transaction.execute(
             "DELETE FROM resources WHERE id = ?1 AND ownership_status = 'archived'",
             params![resource_id],
@@ -210,7 +231,16 @@ impl<'a> ResourcesRepository<'a> {
             return Ok(None);
         }
         transaction.commit()?;
-        Ok(Some(counts))
+        Ok(Some(ResourcePurgeCounts {
+            attachments: u64::try_from(attachment_counts.attachments).unwrap_or(0),
+            attachment_revisions: u64::try_from(attachment_counts.revisions).unwrap_or(0),
+            attachment_trash: u64::try_from(attachment_counts.trash_entries).unwrap_or(0),
+            attachment_pending_exports: u64::try_from(attachment_counts.pending_exports)
+                .unwrap_or(0),
+            attachment_completed_exports: u64::try_from(attachment_counts.completed_exports)
+                .unwrap_or(0),
+            ..counts
+        }))
     }
 
     /// Atomically checks the normalized name and inserts only when no resource uses it.
