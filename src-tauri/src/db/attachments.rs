@@ -729,6 +729,29 @@ impl<'a> DocsAttachmentsRepository<'a> {
         Ok(attachments)
     }
 
+    pub(crate) fn list_available_for_payload(
+        &self,
+        owner_type: &str,
+        owner_id: &str,
+        storage_reference: &str,
+    ) -> Result<Vec<AttachmentRecord>, AppError> {
+        let connection = self.database.lock()?;
+        let mut statement = connection.prepare(&format!(
+            "SELECT {ATTACHMENT_COLUMNS} FROM attachments \
+             WHERE owner_type = ?1 AND owner_id = ?2 AND storage_reference = ?3 \
+               AND status = 'available' ORDER BY created_at, id"
+        ))?;
+        let rows = statement.query_map(
+            params![owner_type, owner_id, storage_reference],
+            attachment_from_row,
+        )?;
+        let mut attachments = Vec::new();
+        for attachment in rows {
+            attachments.push(attachment?);
+        }
+        Ok(attachments)
+    }
+
     pub(crate) fn find_revision_by_hash(
         &self,
         attachment_id: &str,

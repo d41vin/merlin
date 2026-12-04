@@ -668,7 +668,7 @@ impl<'a> ResourceAttachmentService<'a> {
         let findings = self.detect_attachment(&record);
         let timestamp = utc_timestamp()?;
         let storage_resource_id = self.origin_resource_id(&record)?;
-        let inventory = self.attachment_file_inventory(&storage_resource_id, &record)?;
+        let inventory = self.purge_file_inventory(&storage_resource_id, &record)?;
         let payload_removed =
             self.remove_managed_file(&storage_resource_id, &record.storage_reference)?;
         let derivatives_removed = self.remove_inventory_files(&storage_resource_id, &inventory)?;
@@ -1312,6 +1312,47 @@ impl<'a> ResourceAttachmentService<'a> {
             }
         }
         let _ = resource_id;
+        Ok(inventory)
+    }
+
+    /// A direct attachment purge finalizes every available row that shares the payload. Include
+    /// each sibling row's revisions and exports so no managed class is orphaned or unreported.
+    fn purge_file_inventory(
+        &self,
+        resource_id: &str,
+        record: &AttachmentRecord,
+    ) -> Result<AttachmentFileInventory, AppError> {
+        let mut inventory = self.attachment_file_inventory(resource_id, record)?;
+        for sibling in self.attachments.list_available_for_payload(
+            &record.owner_type,
+            &record.owner_id,
+            &record.storage_reference,
+        )? {
+            if sibling.id == record.id {
+                continue;
+            }
+            for revision in self.attachments.list_revisions(&sibling.id)? {
+                inventory
+                    .revision_references
+                    .push(revision.storage_reference);
+                inventory.revisions += 1;
+            }
+            for export in self.attachments.list_exports_for_attachment(&sibling.id)? {
+                match export.status.as_str() {
+                    "pending" => {
+                        if let Some(staging_path) = export.staging_path {
+                            inventory.pending_staging_paths.push(staging_path);
+                        }
+                        inventory.pending_exports += 1;
+                    }
+                    "completed" => {
+                        inventory.completed_locations.push(export.export_path);
+                        inventory.completed_exports += 1;
+                    }
+                    _ => {}
+                }
+            }
+        }
         Ok(inventory)
     }
 

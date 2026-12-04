@@ -774,6 +774,83 @@ fn failed_export_completion_removes_the_partial_plaintext_copy() {
 }
 
 #[test]
+fn direct_purge_includes_sibling_row_revisions_and_exports() {
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let database = open(directory.path());
+    let resource = create_resource(&database, "Sibling purge resource");
+    let service = ResourceAttachmentService::new(&database);
+    let first = b"sibling-first-bytes".to_vec();
+    let second = b"sibling-second-bytes".to_vec();
+    let first_source = write_source(directory.path(), "first.txt", &first);
+    let second_source = write_source(directory.path(), "second.txt", &second);
+    let first_row = import_ok(&service, &resource.id, None, &first_source, Some("First"));
+    replace_ok(&service, &resource.id, None, &first_row, &second_source);
+    let second_row = match service
+        .import(
+            &resource.id,
+            None,
+            second_source.to_str().expect("source path"),
+            Some("Deduplicated"),
+            true,
+        )
+        .expect("deduplicated import")
+    {
+        ResourceAttachmentImportOutcome::Imported {
+            attachment,
+            deduplicated,
+        } => {
+            assert!(deduplicated);
+            attachment.id
+        }
+        ResourceAttachmentImportOutcome::Refused { .. } => panic!("unexpected refusal"),
+    };
+    let export_directory = directory.path().join("sibling-exports");
+    fs::create_dir(&export_directory).expect("create export directory");
+    let export = service
+        .export(
+            &resource.id,
+            None,
+            &first_row,
+            export_directory.to_str().expect("export path"),
+        )
+        .expect("export from the first row");
+
+    service
+        .quarantine(&resource.id, None, &second_row)
+        .expect("quarantine the deduplicated row");
+    let purge = service
+        .purge(&resource.id, None, &second_row)
+        .expect("purge the shared payload");
+    assert_eq!(purge.affected_attachments, 2);
+    assert_eq!(purge.revisions_removed, 1);
+    assert_eq!(purge.external_locations, vec![export.export_path.clone()]);
+    assert!(store_files(&database, &resource.id).is_empty());
+    assert_eq!(
+        fs::read(&export.export_path).expect("completed export remains"),
+        second,
+        "sibling exports are reported, never modified"
+    );
+    let connection = Connection::open(database.file_path()).expect("inspect database");
+    let revisions: i64 = connection
+        .query_row("SELECT count(*) FROM attachment_revisions", [], |row| {
+            row.get(0)
+        })
+        .expect("revision count");
+    let exports: i64 = connection
+        .query_row("SELECT count(*) FROM attachment_exports", [], |row| {
+            row.get(0)
+        })
+        .expect("export count");
+    assert_eq!(revisions, 0);
+    assert_eq!(exports, 0);
+    let listed = service.list(&resource.id, None).expect("list after purge");
+    assert_eq!(listed.len(), 2);
+    assert!(listed
+        .iter()
+        .all(|attachment| attachment.state == ResourceAttachmentState::Removed));
+}
+
+#[test]
 fn purge_removes_every_managed_class_and_reports_external_locations() {
     let directory = tempfile::tempdir().expect("temporary directory");
     let database = open(directory.path());
