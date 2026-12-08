@@ -15,6 +15,8 @@ import {
   type ModelActions,
 } from "@/features/resources/ModelsSection"
 import { ResourceAttachmentsSection } from "@/features/resources/ResourceAttachmentsSection"
+import { ResourceLaunchActionsSection } from "@/features/resources/ResourceLaunchActionsSection"
+import type { LaunchActionInput } from "@/launch-actions/model"
 import { filterResources, resourceCategoryCounts } from "@/resources/list"
 import {
   ALLOWANCE_STATUS_FILTERS,
@@ -72,6 +74,14 @@ interface AllowanceActions {
   onRecordUsage: (allowanceId: string, input: UsageRecordCreateInput) => Promise<void>
   onVerify: (allowanceId: string, input: AllowanceVerifyInput) => Promise<void>
   onTrash: (allowanceId: string) => Promise<void>
+}
+
+interface LaunchActionActions {
+  onCreate: (input: LaunchActionInput) => Promise<void>
+  onUpdate: (actionId: string, input: LaunchActionInput) => Promise<void>
+  onSetEnabled: (actionId: string, enabled: boolean) => Promise<void>
+  onDelete: (actionId: string) => Promise<void>
+  onExecute: (actionId: string) => Promise<void>
 }
 
 const PAGE_DESCRIPTION =
@@ -510,6 +520,71 @@ function NativeResourcesPage({
       setStatusMessage("Reference removed.")
     } catch {
       setActionError("Reference could not be removed.")
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleCreateLaunchAction(input: LaunchActionInput) {
+    if (!detail) return
+    setBusy(true)
+    setStatusMessage(null)
+    setActionError(null)
+    try {
+      await store.createLaunchAction(detail.resource.id, input)
+      await refreshSelectedResource()
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleUpdateLaunchAction(actionId: string, input: LaunchActionInput) {
+    if (!detail) return
+    setBusy(true)
+    setStatusMessage(null)
+    setActionError(null)
+    try {
+      await store.updateLaunchAction(actionId, input)
+      await refreshSelectedResource()
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleSetLaunchActionEnabled(actionId: string, enabled: boolean) {
+    if (!detail) return
+    setBusy(true)
+    setStatusMessage(null)
+    setActionError(null)
+    try {
+      await store.setLaunchActionEnabled(actionId, enabled)
+      await refreshSelectedResource()
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleDeleteLaunchAction(actionId: string) {
+    if (!detail) return
+    setBusy(true)
+    setStatusMessage(null)
+    setActionError(null)
+    try {
+      await store.deleteLaunchAction(actionId)
+      await refreshSelectedResource()
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleExecuteLaunchAction(actionId: string) {
+    if (!detail) return
+    setBusy(true)
+    setStatusMessage(null)
+    setActionError(null)
+    try {
+      await store.executeLaunchAction(actionId)
+      reloadList()
     } finally {
       setBusy(false)
     }
@@ -959,6 +1034,13 @@ function NativeResourcesPage({
               onAddAssociation: handleAddModelAssociation,
               onUpdateAssociation: handleUpdateModelAssociation,
               onRemoveAssociation: handleRemoveModelAssociation,
+            }}
+            launchActionActions={{
+              onCreate: handleCreateLaunchAction,
+              onUpdate: handleUpdateLaunchAction,
+              onSetEnabled: handleSetLaunchActionEnabled,
+              onDelete: handleDeleteLaunchAction,
+              onExecute: handleExecuteLaunchAction,
             }}
             onEditName={setEditName}
             onEditDescription={setEditDescription}
@@ -1543,7 +1625,7 @@ function TrashSection({
 
 function purgeConsequence(kind: ResourceTrashEntry["kind"]): string {
   if (kind === "resource") {
-    return "The resource and its accounts, allowances, usage records, API key metadata, models, references, allocations, and history are deleted. Credential Manager entries for this resource are removed first. Projects remain."
+    return "The resource and its accounts, allowances, usage records, API key metadata, models, references, allocations, launch actions, and history are deleted. Credential Manager entries for this resource are removed first. Projects remain."
   }
   if (kind === "account") {
     return "The account and its allowances, usage records, and API key metadata are deleted. Credential Manager entries for this account are removed first. The resource and its other accounts remain."
@@ -1568,6 +1650,7 @@ function purgeAnnouncement(
   add(counts.references, "reference", "references")
   add(counts.allocations, "allocation", "allocations")
   add(counts.historyEvents, "history event", "history events")
+  add(counts.launchActions, "launch action", "launch actions")
   add(counts.attachments, "attachment", "attachments")
   add(counts.attachmentRevisions, "encrypted revision", "encrypted revisions")
   add(counts.attachmentTrash, "attachment Trash entry", "attachment Trash entries")
@@ -1650,6 +1733,7 @@ function ResourceDetailView({
   apiKeyActions,
   allowanceActions,
   modelActions,
+  launchActionActions,
   onEditName,
   onEditDescription,
   onEditCategory,
@@ -1679,6 +1763,7 @@ function ResourceDetailView({
   apiKeyActions: ApiKeyActions
   allowanceActions: AllowanceActions
   modelActions: ModelActions
+  launchActionActions: LaunchActionActions
   onEditName: (value: string) => void
   onEditDescription: (value: string) => void
   onEditCategory: (value: ResourceCategory) => void
@@ -1894,8 +1979,8 @@ function ResourceDetailView({
           References
         </h3>
         <p className="merlin-metadata">
-          References store a label and an HTTPS URL. Merlin never fetches a stored URL, and opening
-          external references arrives with resource launch actions.
+          References store a label and an HTTPS URL. Merlin never fetches a stored URL. Use an
+          explicit URL launch action to open a link in the system browser.
         </p>
         {detail.references.length === 0 ? (
           <p className="merlin-reading">
@@ -2011,15 +2096,17 @@ function ResourceDetailView({
         />
       ) : null}
 
-      <section className="merlin-surface" aria-labelledby="resource-launch-title">
-        <h3 className="merlin-section-title" id="resource-launch-title">
-          Launch actions
-        </h3>
-        <p className="merlin-metadata">
-          Resource launch actions are not available yet. Readiness stays{" "}
-          {READINESS_LABELS[resource.readiness]} until enabled access routes can be evaluated.
-        </p>
-      </section>
+      <ResourceLaunchActionsSection
+        resourceName={resource.name}
+        actions={detail.launchActions}
+        busy={busy}
+        editable={!archived}
+        onCreate={launchActionActions.onCreate}
+        onUpdate={launchActionActions.onUpdate}
+        onSetEnabled={launchActionActions.onSetEnabled}
+        onDelete={launchActionActions.onDelete}
+        onExecute={launchActionActions.onExecute}
+      />
 
       <section className="merlin-surface" aria-labelledby="resource-history-title">
         <h3 className="merlin-section-title" id="resource-history-title">

@@ -87,6 +87,29 @@ pub fn execute_launch_action(
     LaunchActionService::new(database).execute(action_id)
 }
 
+pub fn list_resource_launch_actions(
+    database: &AppDatabase,
+    resource_id: &str,
+) -> Result<Vec<LaunchActionSummary>, AppError> {
+    LaunchActionService::new(database).list_for_resource(resource_id)
+}
+
+pub fn create_resource_launch_action(
+    database: &AppDatabase,
+    resource_id: &str,
+    input: &LaunchActionInput,
+) -> Result<LaunchActionSummary, AppError> {
+    LaunchActionService::new(database).create_for_resource(resource_id, input)
+}
+
+pub fn set_resource_launch_action_enabled(
+    database: &AppDatabase,
+    action_id: &str,
+    enabled: bool,
+) -> Result<LaunchActionSummary, AppError> {
+    LaunchActionService::new(database).set_enabled(action_id, enabled)
+}
+
 pub fn open_chatgpt_project_url(database: &AppDatabase, project_id: &str) -> Result<(), AppError> {
     ProjectService::new(database).open_chatgpt_url(project_id)
 }
@@ -127,6 +150,57 @@ pub fn launch_action_delete(
 
 #[tauri::command]
 pub fn launch_action_execute(
+    action_id: ContentFreeString,
+    database: State<'_, AppDatabase>,
+) -> Result<LaunchExecutionResult, AppError> {
+    execute_launch_action(database.inner(), &action_id.0)
+}
+
+#[tauri::command]
+pub fn resource_launch_actions_list(
+    resource_id: ContentFreeString,
+    database: State<'_, AppDatabase>,
+) -> Result<Vec<LaunchActionSummary>, AppError> {
+    list_resource_launch_actions(database.inner(), &resource_id.0)
+}
+
+#[tauri::command]
+pub fn resource_launch_action_create(
+    resource_id: ContentFreeString,
+    input: LaunchActionInputArgs,
+    database: State<'_, AppDatabase>,
+) -> Result<LaunchActionSummary, AppError> {
+    create_resource_launch_action(database.inner(), &resource_id.0, &input.into_input())
+}
+
+#[tauri::command]
+pub fn resource_launch_action_update(
+    action_id: ContentFreeString,
+    input: LaunchActionInputArgs,
+    database: State<'_, AppDatabase>,
+) -> Result<LaunchActionSummary, AppError> {
+    update_launch_action(database.inner(), &action_id.0, &input.into_input())
+}
+
+#[tauri::command]
+pub fn resource_launch_action_enabled(
+    action_id: ContentFreeString,
+    enabled: bool,
+    database: State<'_, AppDatabase>,
+) -> Result<LaunchActionSummary, AppError> {
+    set_resource_launch_action_enabled(database.inner(), &action_id.0, enabled)
+}
+
+#[tauri::command]
+pub fn resource_launch_action_delete(
+    action_id: ContentFreeString,
+    database: State<'_, AppDatabase>,
+) -> Result<(), AppError> {
+    delete_launch_action(database.inner(), &action_id.0)
+}
+
+#[tauri::command]
+pub fn resource_launch_action_execute(
     action_id: ContentFreeString,
     database: State<'_, AppDatabase>,
 ) -> Result<LaunchExecutionResult, AppError> {

@@ -216,7 +216,7 @@ fn v24_database_upgrades_to_v25_preserving_project_attachments() {
             row.get(0)
         })
         .expect("count migrations");
-    assert_eq!(migration_count, 26);
+    assert_eq!(migration_count, 27);
     let (owner_type, owner_id, classification, storage_reference): (
         String,
         String,

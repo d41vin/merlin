@@ -1,12 +1,16 @@
 export type LaunchActionKind = "application" | "terminal" | "url" | "folder"
 
+export type LaunchActionOwnerType = "project" | "resource"
+
 export type LaunchArgument = { kind: "literal"; value: string } | { kind: "repository_path" }
 
 export interface LaunchActionSummary {
   id: string
-  projectId: string
+  ownerType: LaunchActionOwnerType
+  ownerId: string
   name: string
   actionKind: LaunchActionKind
+  enabled: boolean
   executablePath: string | null
   arguments: LaunchArgument[]
   workingDirectory: string | null

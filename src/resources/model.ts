@@ -1,3 +1,5 @@
+import type { LaunchActionSummary } from "../launch-actions/model"
+
 export const RESOURCE_CATEGORIES = ["ai_coding", "llm_api", "other_developer"] as const
 
 export type ResourceCategory = (typeof RESOURCE_CATEGORIES)[number]
@@ -424,6 +426,7 @@ export interface PurgeCounts {
   attachmentTrash: number
   attachmentPendingExports: number
   attachmentExternalExports: number
+  launchActions: number
 }
 
 export interface PurgeResult {
@@ -513,6 +516,7 @@ export interface ResourceDetail {
   allowanceAggregates: AllowanceAggregate[]
   models: ResourceModelSummary[]
   projects: ModelProjectChoice[]
+  launchActions: LaunchActionSummary[]
   history: ResourceHistorySummary[]
 }
 

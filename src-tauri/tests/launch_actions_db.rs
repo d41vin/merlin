@@ -171,7 +171,7 @@ fn v16_database_upgrades_to_v17_and_reopens_idempotently() {
 
     {
         let database = open_database(directory.path());
-        assert_eq!(migration_count(&database), 26, "history must not duplicate");
+        assert_eq!(migration_count(&database), 27, "history must not duplicate");
     }
 
     let connection = Connection::open(&database_path).expect("inspect upgraded database");
@@ -187,7 +187,7 @@ fn v16_database_upgrades_to_v17_and_reopens_idempotently() {
     let index: i64 = connection
         .query_row(
             "SELECT count(*) FROM sqlite_master \
-             WHERE type = 'index' AND name = 'launch_actions_project_order_idx'",
+             WHERE type = 'index' AND name = 'launch_actions_owner_order_idx'",
             [],
             |row| row.get(0),
         )
@@ -375,9 +375,9 @@ fn launch_action_table_enforces_per_kind_field_exclusivity() {
      -> rusqlite::Result<usize> {
         connection.execute(
             "INSERT INTO launch_actions (\
-                id, project_id, name, action_kind, executable_path, arguments_json, \
-                working_directory, url, folder_path, created_at, updated_at\
-             ) VALUES (?1, ?2, 'Fixture', ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9)",
+                id, owner_type, owner_id, name, action_kind, executable_path, arguments_json, \
+                working_directory, url, folder_path, enabled, created_at, updated_at\
+             ) VALUES (?1, 'project', ?2, 'Fixture', ?3, ?4, ?5, ?6, ?7, ?8, 1, ?9, ?9)",
             params![
                 format!("{:?}", (kind, executable, arguments, working, url, folder)),
                 project_id,

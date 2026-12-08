@@ -138,7 +138,7 @@ fn v10_database_upgrades_to_v11_with_attachment_tables() {
             row.get(0)
         })
         .expect("count migrations");
-    assert_eq!(migration_count, 26);
+    assert_eq!(migration_count, 27);
     for table in [
         "attachments",
         "attachment_references",

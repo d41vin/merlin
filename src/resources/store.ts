@@ -1,6 +1,11 @@
 import { invoke } from "@tauri-apps/api/core"
 
 import type {
+  LaunchActionInput,
+  LaunchActionSummary,
+  LaunchExecutionResult,
+} from "@/launch-actions/model"
+import type {
   AllowanceCreateInput,
   AllowanceSummary,
   AllowanceUpdateInput,
@@ -216,6 +221,12 @@ export interface ResourceStore {
     trashId: string,
     confirm: boolean,
   ): Promise<ResourceAttachmentPurgeResult>
+  listLaunchActions(resourceId: string): Promise<LaunchActionSummary[]>
+  createLaunchAction(resourceId: string, input: LaunchActionInput): Promise<LaunchActionSummary>
+  updateLaunchAction(actionId: string, input: LaunchActionInput): Promise<LaunchActionSummary>
+  setLaunchActionEnabled(actionId: string, enabled: boolean): Promise<LaunchActionSummary>
+  deleteLaunchAction(actionId: string): Promise<void>
+  executeLaunchAction(actionId: string): Promise<LaunchExecutionResult>
 }
 
 export function createResourceStore(): ResourceStore {
@@ -434,6 +445,17 @@ export function createResourceStore(): ResourceStore {
           trashId,
           confirm,
         }),
+      listLaunchActions: (resourceId) =>
+        invoke<LaunchActionSummary[]>("resource_launch_actions_list", { resourceId }),
+      createLaunchAction: (resourceId, input) =>
+        invoke<LaunchActionSummary>("resource_launch_action_create", { resourceId, input }),
+      updateLaunchAction: (actionId, input) =>
+        invoke<LaunchActionSummary>("resource_launch_action_update", { actionId, input }),
+      setLaunchActionEnabled: (actionId, enabled) =>
+        invoke<LaunchActionSummary>("resource_launch_action_enabled", { actionId, enabled }),
+      deleteLaunchAction: (actionId) => invoke<void>("resource_launch_action_delete", { actionId }),
+      executeLaunchAction: (actionId) =>
+        invoke<LaunchExecutionResult>("resource_launch_action_execute", { actionId }),
     }
   }
 
@@ -494,5 +516,11 @@ export function createResourceStore(): ResourceStore {
     listResourceAttachmentTrash: unavailable,
     restoreResourceAttachmentTrash: unavailable,
     purgeResourceAttachmentTrash: unavailable,
+    listLaunchActions: unavailable,
+    createLaunchAction: unavailable,
+    updateLaunchAction: unavailable,
+    setLaunchActionEnabled: unavailable,
+    deleteLaunchAction: unavailable,
+    executeLaunchAction: unavailable,
   }
 }

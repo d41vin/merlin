@@ -10,9 +10,11 @@ import { LaunchActionsSection } from "./LaunchActionsSection"
 function launchAction(overrides: Partial<LaunchActionSummary> = {}): LaunchActionSummary {
   return {
     id: overrides.id ?? "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
-    projectId: overrides.projectId ?? "11111111-1111-4111-8111-111111111111",
+    ownerType: "project",
+    ownerId: overrides.ownerId ?? "11111111-1111-4111-8111-111111111111",
     name: "Tool",
     actionKind: "application",
+    enabled: true,
     executablePath: "C:\\Tools\\tool.exe",
     arguments: [],
     workingDirectory: null,
@@ -39,9 +41,11 @@ function fakeLaunchStore(initial: LaunchActionSummary[] = []) {
       sequence += 1
       const created: LaunchActionSummary = {
         id: `eeeeeeee-eeee-4eee-8eee-${String(sequence).padStart(12, "0")}`,
-        projectId,
+        ownerType: "project",
+        ownerId: projectId,
         name: input.name,
         actionKind: input.actionKind,
+        enabled: true,
         executablePath: input.executablePath,
         arguments: input.arguments,
         workingDirectory: input.workingDirectory,

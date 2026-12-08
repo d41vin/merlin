@@ -233,7 +233,7 @@ fn v23_database_upgrades_to_v24_and_backfills_lifecycle_metadata() {
     }
 
     let database = open_database(directory.path());
-    assert_eq!(migration_count(&database), 26, "migration tip must be V26");
+    assert_eq!(migration_count(&database), 27, "migration tip must be V27");
 
     let connection = Connection::open(&database_path).expect("inspect upgraded database");
     for (table, column) in [

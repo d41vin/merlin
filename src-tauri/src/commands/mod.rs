@@ -18,7 +18,9 @@ pub use docs::{
 };
 pub use launch_actions::{
     launch_action_create, launch_action_delete, launch_action_execute, launch_action_update,
-    launch_actions_list, project_open_chatgpt_url,
+    launch_actions_list, project_open_chatgpt_url, resource_launch_action_create,
+    resource_launch_action_delete, resource_launch_action_enabled, resource_launch_action_execute,
+    resource_launch_action_update, resource_launch_actions_list,
 };
 pub use layout::{preflight_get_layout, preflight_save_layout};
 pub use milestones::{milestone_create, milestone_set_status, milestone_update, milestones_list};

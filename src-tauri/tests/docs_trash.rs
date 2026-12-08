@@ -173,7 +173,7 @@ fn v9_database_upgrades_to_v10_with_trash_tables() {
             row.get(0)
         })
         .expect("count migrations");
-    assert_eq!(migration_count, 26);
+    assert_eq!(migration_count, 27);
     for table in ["deletion_tombstones", "trash_entries"] {
         let count: i64 = connection
             .query_row(

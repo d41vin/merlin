@@ -301,7 +301,7 @@ fn v25_database_upgrades_to_v26_with_new_metadata_tables() {
     }
 
     let database = open(directory.path());
-    assert_eq!(migration_count(&database), 26);
+    assert_eq!(migration_count(&database), 27);
     let connection = Connection::open(database.file_path()).expect("inspect upgraded database");
     let attachment_count: i64 = connection
         .query_row(

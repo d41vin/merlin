@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vitest"
 
 import { ResourcesPage } from "@/features/resources/ResourcesPage"
+import type { LaunchActionInput, LaunchActionSummary } from "@/launch-actions/model"
 import {
   RESOURCE_BROWSER_UNAVAILABLE_DESCRIPTION,
   type AllowanceAggregate,
@@ -148,6 +149,25 @@ function projectChoice(overrides: Partial<ModelProjectChoice> = {}): ModelProjec
   return { id: "project-merlin", name: "Merlin", ...overrides }
 }
 
+function launchAction(overrides: Partial<LaunchActionSummary> = {}): LaunchActionSummary {
+  return {
+    id: "launch-action-1",
+    ownerType: "resource",
+    ownerId: "resource-copilot",
+    name: "Copilot CLI",
+    actionKind: "application",
+    enabled: true,
+    executablePath: "C:\\Tools\\copilot.exe",
+    arguments: [{ kind: "literal", value: "--interactive" }],
+    workingDirectory: null,
+    url: null,
+    folderPath: null,
+    createdAt: "2026-12-01T00:00:00Z",
+    updatedAt: "2026-12-01T00:00:00Z",
+    ...overrides,
+  }
+}
+
 function trashEntry(overrides: Partial<ResourceTrashEntry> = {}): ResourceTrashEntry {
   return {
     kind: "resource",
@@ -174,6 +194,7 @@ function fakeResourceStore(initial: ResourceSummary[]) {
   const apiKeys = new Map<string, ApiKeySummary[]>()
   const apiSecrets = new Map<string, string>()
   const models = new Map<string, ResourceModelSummary[]>()
+  const resourceLaunchActions = new Map<string, LaunchActionSummary[]>()
   let projects: ModelProjectChoice[] = [projectChoice()]
   let trash: ResourceTrashEntry[] = []
   let sequence = 0
@@ -239,6 +260,7 @@ function fakeResourceStore(initial: ResourceSummary[]) {
         allowanceAggregates: [...(aggregates.get(resourceId) ?? [])],
         models: [...(models.get(resourceId) ?? [])],
         projects: projects.map((project) => ({ ...project })),
+        launchActions: [...(resourceLaunchActions.get(resourceId) ?? [])],
         history: [...(history.get(resourceId) ?? [])],
       }
     }),
@@ -832,6 +854,7 @@ function fakeResourceStore(initial: ResourceSummary[]) {
           attachmentTrash: 0,
           attachmentPendingExports: 0,
           attachmentExternalExports: 0,
+          launchActions: 0,
         },
         externalLocations: [],
       }
@@ -862,6 +885,7 @@ function fakeResourceStore(initial: ResourceSummary[]) {
           attachmentTrash: 0,
           attachmentPendingExports: 0,
           attachmentExternalExports: 0,
+          launchActions: 0,
         },
         externalLocations: [],
       }
@@ -887,6 +911,7 @@ function fakeResourceStore(initial: ResourceSummary[]) {
           attachmentTrash: 0,
           attachmentPendingExports: 0,
           attachmentExternalExports: 0,
+          launchActions: 0,
         },
         externalLocations: [],
       }
@@ -931,6 +956,81 @@ function fakeResourceStore(initial: ResourceSummary[]) {
     purgeResourceAttachmentTrash: vi.fn(async () => {
       throw new Error("resource attachment trash purge is not part of this test fixture")
     }),
+    listLaunchActions: vi.fn(async (resourceId: string) => [
+      ...(resourceLaunchActions.get(resourceId) ?? []),
+    ]),
+    createLaunchAction: vi.fn(async (resourceId: string, input: LaunchActionInput) => {
+      sequence += 1
+      const created: LaunchActionSummary = launchAction({
+        id: `launch-action-${sequence}`,
+        ownerId: resourceId,
+        name: input.name,
+        actionKind: input.actionKind,
+        enabled: true,
+        executablePath: input.executablePath,
+        arguments: input.arguments,
+        workingDirectory: input.workingDirectory,
+        url: input.url,
+        folderPath: input.folderPath,
+      })
+      resourceLaunchActions.set(resourceId, [
+        ...(resourceLaunchActions.get(resourceId) ?? []),
+        created,
+      ])
+      return { ...created }
+    }),
+    updateLaunchAction: vi.fn(async (actionId: string, input: LaunchActionInput) => {
+      for (const [resourceId, list] of resourceLaunchActions) {
+        const found = list.find((action) => action.id === actionId)
+        if (!found) continue
+        const updated: LaunchActionSummary = {
+          ...found,
+          name: input.name,
+          actionKind: input.actionKind,
+          executablePath: input.executablePath,
+          arguments: input.arguments,
+          workingDirectory: input.workingDirectory,
+          url: input.url,
+          folderPath: input.folderPath,
+        }
+        resourceLaunchActions.set(
+          resourceId,
+          list.map((action) => (action.id === actionId ? updated : action)),
+        )
+        return { ...updated }
+      }
+      throw new Error("missing launch action")
+    }),
+    setLaunchActionEnabled: vi.fn(async (actionId: string, enabled: boolean) => {
+      for (const [resourceId, list] of resourceLaunchActions) {
+        const found = list.find((action) => action.id === actionId)
+        if (!found) continue
+        const updated: LaunchActionSummary = { ...found, enabled }
+        resourceLaunchActions.set(
+          resourceId,
+          list.map((action) => (action.id === actionId ? updated : action)),
+        )
+        return { ...updated }
+      }
+      throw new Error("missing launch action")
+    }),
+    deleteLaunchAction: vi.fn(async (actionId: string) => {
+      for (const [resourceId, list] of resourceLaunchActions) {
+        resourceLaunchActions.set(
+          resourceId,
+          list.filter((action) => action.id !== actionId),
+        )
+      }
+    }),
+    executeLaunchAction: vi.fn(async (actionId: string) => {
+      for (const list of resourceLaunchActions.values()) {
+        const found = list.find((action) => action.id === actionId)
+        if (found) {
+          return { actionId, actionKind: found.actionKind }
+        }
+      }
+      throw new Error("missing launch action")
+    }),
   }
 
   return {
@@ -949,6 +1049,8 @@ function fakeResourceStore(initial: ResourceSummary[]) {
     setProjects: (list: ModelProjectChoice[]) => {
       projects = list
     },
+    setLaunchActions: (resourceId: string, list: LaunchActionSummary[]) =>
+      resourceLaunchActions.set(resourceId, list),
     setTrash: (list: ResourceTrashEntry[]) => {
       trash = list
     },
@@ -1258,9 +1360,9 @@ describe("resources page", () => {
     expect(within(detail).getByText(/No references yet/)).toBeInTheDocument()
     expect(within(detail).getByText(/No accounts recorded/)).toBeInTheDocument()
     expect(within(detail).getByText(/No allowances recorded/)).toBeInTheDocument()
-    expect(
-      within(detail).getByText(/Resource launch actions are not available yet/),
-    ).toBeInTheDocument()
+    expect(within(detail).getByRole("heading", { name: "Launch actions" })).toBeInTheDocument()
+    expect(within(detail).getByText(/No launch actions yet/)).toBeInTheDocument()
+    expect(within(detail).getByText(/No enabled access route/)).toBeInTheDocument()
 
     expect(within(detail).getByRole("heading", { name: "Overview" })).toBeInTheDocument()
     expect(within(detail).getByRole("heading", { name: "References" })).toBeInTheDocument()
@@ -1272,6 +1374,78 @@ describe("resources page", () => {
     )
     expect(detail.textContent).not.toMatch(/[$%]/)
     expect(within(detail).queryByRole("link")).toBeNull()
+  })
+
+  it("previews a resource launch action's executable and arguments before execution", async () => {
+    const user = userEvent.setup()
+    const { store, setLaunchActions } = fakeResourceStore([resource({ readiness: "available" })])
+    setLaunchActions("resource-copilot", [launchAction()])
+    render(<ResourcesPage store={store} />)
+    await screen.findByRole("list", { name: "Resources" })
+    await user.click(screen.getByRole("button", { name: "Open GitHub Copilot" }))
+
+    const detail = await screen.findByRole("article", {
+      name: "Resource detail: GitHub Copilot",
+    })
+    expect(within(detail).getByText("Copilot CLI")).toBeInTheDocument()
+    expect(within(detail).getByText("1 enabled access route of 1.")).toBeInTheDocument()
+    expect(within(detail).getByText("Available")).toBeInTheDocument()
+
+    await user.click(within(detail).getByRole("button", { name: "Preview and launch Copilot CLI" }))
+    const dialog = await screen.findByRole("dialog")
+    expect(within(dialog).getByText("C:\\Tools\\copilot.exe")).toBeInTheDocument()
+    expect(
+      within(dialog).getByRole("list", { name: "Configured launch arguments" }),
+    ).toHaveTextContent("--interactive")
+    expect(within(dialog).getByText("Executable folder (default)")).toBeInTheDocument()
+
+    await user.click(within(dialog).getByRole("button", { name: "Launch" }))
+    expect(store.executeLaunchAction).toHaveBeenCalledWith("launch-action-1")
+    expect(
+      await screen.findByText(/Merlin did not record usage, activity, or a balance change/),
+    ).toBeInTheDocument()
+  })
+
+  it("disables a resource access route and shows that no enabled route remains", async () => {
+    const user = userEvent.setup()
+    const { store, setLaunchActions } = fakeResourceStore([resource({ readiness: "available" })])
+    setLaunchActions("resource-copilot", [launchAction()])
+    render(<ResourcesPage store={store} />)
+    await screen.findByRole("list", { name: "Resources" })
+    await user.click(screen.getByRole("button", { name: "Open GitHub Copilot" }))
+
+    const detail = await screen.findByRole("article", {
+      name: "Resource detail: GitHub Copilot",
+    })
+    await user.click(within(detail).getByRole("button", { name: "Disable Copilot CLI" }))
+    expect(store.setLaunchActionEnabled).toHaveBeenCalledWith("launch-action-1", false)
+    expect(await within(detail).findByText(/No enabled access route/)).toBeInTheDocument()
+    expect(within(detail).getAllByText("Disabled").length).toBeGreaterThan(0)
+    expect(
+      within(detail).getByText(/Disabled actions are not launched and do not establish readiness/),
+    ).toBeInTheDocument()
+  })
+
+  it("keeps Unknown distinct from Available and Unavailable in resource detail", async () => {
+    const user = userEvent.setup()
+    const { store } = fakeResourceStore([
+      resource({ id: "resource-unknown", name: "Unknown route", readiness: "unknown" }),
+      resource({ id: "resource-blocked", name: "Blocked route", readiness: "unavailable" }),
+    ])
+    render(<ResourcesPage store={store} />)
+    await screen.findByRole("list", { name: "Resources" })
+
+    await user.click(screen.getByRole("button", { name: "Open Unknown route" }))
+    let detail = await screen.findByRole("article", { name: "Resource detail: Unknown route" })
+    expect(within(detail).getAllByText("Unknown").length).toBeGreaterThan(0)
+    expect(within(detail).queryByText("Available")).toBeNull()
+
+    await user.click(screen.getByRole("button", { name: "Back to resources" }))
+    await screen.findByRole("list", { name: "Resources" })
+    await user.click(screen.getByRole("button", { name: "Open Blocked route" }))
+    detail = await screen.findByRole("article", { name: "Resource detail: Blocked route" })
+    expect(within(detail).getAllByText("Unavailable").length).toBeGreaterThan(0)
+    expect(within(detail).queryByText("Available")).toBeNull()
   })
 
   it("shows the optional model list only when models exist and labels associations descriptive", async () => {

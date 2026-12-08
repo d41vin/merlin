@@ -2,55 +2,59 @@
 
 ## Now
 
-- P4-M9 is implemented and verified. V26 adds encrypted attachment revisions, a 30-day
-  encrypted attachment trash, tracked export staging/completion metadata, and a complete
-  purge inventory for resource/account attachments. Project attachments keep their Phase 2
-  removal behavior and gain no versions or trash.
-- Revisions use the D-080 `MLATTCH1` envelope with `attachment-revision:v1:<id>` contexts,
-  are content-hash deduplicated per attachment, and retain the latest 30. Replacement and
-  revision restore are explicit; autosave creates no revision. No plaintext revision exists.
-- Trash keeps the encrypted payload and revisions for 30 days. Restore is refused after the
-  window; purge is refused before it and remains explicit. No background polling deletes files.
-- Export tracks a same-directory staging file and completed external copies. Failures remove
-  plaintext staging, purge removes pending staging only, and completed external exports are
-  reported and never modified or recalled.
-- Suspected-secret quarantine blocks preview, export, new references, replacement, revision
-  restore, and Trash restore. Purge removes active payload, derivatives, revisions, Trash
-  entries, and pending export staging before one retry-safe transactional metadata finalization.
-- Resource/account purge now uses the same attachment inventory. Shared references held outside
-  the purge tree block permanent deletion instead of orphaning another record's payload.
+- P4-M10 is implemented and verified. V27 generalizes `launch_actions` from
+  project-only ownership to explicit typed `owner_type`/`owner_id` (`project` or
+  `resource`) with an `enabled` flag. Existing Phase 3 project rows migrate
+  unchanged, keep their repository-path token behavior, and no second
+  launch-action table or shell executor exists.
+- Resource actions use the existing typed `application`, `terminal`, `url`, and
+  `folder` kinds. Executables take a structured literal argument array; resource
+  actions reject the repository-path token, shell/script hosts, and secret-like
+  labels, arguments, URLs, executables, and directories with content-free errors.
+- Resource detail exposes create/edit/enable/disable/delete plus an explicit
+  executable-and-arguments preview before execution. Launching a resource uses
+  the existing system opener/process boundaries and injected fakes in tests; it
+  creates no project activity, usage, consumption, balance change, verification
+  timestamp, or readiness change.
+- Readiness is now fully wired: enabled resource launch actions supply the
+  access-route input to the existing P4-M2 derivation. The transitional
+  `NotEvaluated` state is removed. No route or Unknown/Stale data stays Unknown;
+  disabled routes, expiry, archived/blocked states, and potential ownership stay
+  Unavailable; an enabled route with no allowance requirement or known
+  Verified/Expected shared or Active-account capacity is Available. The truth
+  table drives list, detail, filters, and summaries.
+- Resource purge inventory now includes the resource's launch actions in the same
+  transactional metadata finalization as attachments.
 
 ## Next
 
-- Phase 4 P4-M10 — resource launch actions and final readiness/access-route wiring.
+- Phase 4 P4-M11 — Phase 4 acceptance, regression, accessibility, and Windows
+  closure (corrective only).
 
 ## Blocked
 
-- Manual Windows 11 acceptance remains pending: packaged-installer smoke checks and real
-  resource/account attachment replace, revision restore, Trash, export, and purge workflows.
+- Manual Windows 11 acceptance remains pending: real resource launch smoke checks,
+  packaged-installer smoke checks, and the real Credential Manager/attachment
+  workflows. Automated tests use injected fakes and are not manual acceptance.
 - Hosted CI for the pushed tip is unverified; GitHub CLI is unavailable locally.
-- The machine-wide pnpm launcher is broken; use `scripts/native.ps1` with the documented shim.
+- The machine-wide pnpm launcher is broken; use `scripts/native.ps1` with the
+  documented temporary shim.
 
 ## Last verified
 
-- 2026-12-05 — P4-M9 attachment revisions, trash, export cleanup, and purge integration.
+- 2026-12-08 — P4-M10 resource launch actions and final readiness wiring (V27).
 - `powershell -NoProfile -File scripts/native.ps1 pnpm format:check` exit 0.
 - `powershell -NoProfile -File scripts/native.ps1 pnpm typecheck` exit 0.
 - `powershell -NoProfile -File scripts/native.ps1 pnpm lint` exit 0 (ESLint and both Clippy runs).
-- `powershell -NoProfile -File scripts/native.ps1 pnpm test:frontend` exit 0: 48 files, 365 tests.
-- `powershell -NoProfile -File scripts/native.ps1 pnpm test:rust` exit 0: 355 tests (99 unit,
-  256 integration), including 12 new `attachment_versions_db` tests.
-- `powershell -NoProfile -File scripts/native.ps1 pnpm test:rust:harness` exit 0: 358 tests
-  (99 unit, 259 integration).
+- `powershell -NoProfile -File scripts/native.ps1 pnpm test:frontend` exit 0: 49 files,
+  376 tests.
+- `powershell -NoProfile -File scripts/native.ps1 pnpm test:rust` exit 0: 366 tests
+  (102 unit, 264 integration), including 8 new `resource_launch_actions_db` tests.
+- `powershell -NoProfile -File scripts/native.ps1 pnpm test:rust:harness` exit 0: 369
+  tests (102 unit, 267 integration).
 - `powershell -NoProfile -File scripts/native.ps1 cargo test --locked --manifest-path
-  src-tauri/Cargo.toml --test docs_attachments --test attachment_envelope
-  --test attachment_sensitive_data --test dpapi_aes_gcm --test credentials` exit 0: 25
-  Phase 2 attachment regression tests.
-- `powershell -NoProfile -File scripts/native.ps1 cargo test --locked --manifest-path
-  src-tauri/Cargo.toml --test docs_edit --test docs_conflicts --test docs_backup
-  --test docs_trash --test docs_reconciliation --test docs_manifest --test docs_propagation`
-  exit 0: 74 Phase 2 Docs regression tests.
-- `powershell -NoProfile -File scripts/native.ps1 pnpm test:themes` exit 0: 74 contrast
-  pairings and 79 token-consuming production sources.
+  src-tauri/Cargo.toml --test launch_actions_db --test launch_validation` exit 0: 14
+  Phase 3 launch regression tests.
 - `git diff --check` exit 0.
-- Manual Windows 11 acceptance and hosted CI remain pending and are never inferred.
+- Manual Windows 11 acceptance, real resource launch smoke checks, packaged-installer
+  smoke checks, and hosted CI remain pending and are never inferred.

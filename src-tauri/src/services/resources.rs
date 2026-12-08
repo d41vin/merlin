@@ -6,6 +6,7 @@ use uuid::Uuid;
 
 use crate::db::allowances::AllowancesRepository;
 use crate::db::api_keys::ApiKeysRepository;
+use crate::db::launch_actions::{LaunchActionRecord, LaunchActionsRepository, LaunchRoutePresence};
 use crate::db::resource_accounts::{ResourceAccountRecord, ResourceAccountsRepository};
 use crate::db::resources::{
     NewHistoryEvent, ResourceHistoryEventRecord, ResourceRecord, ResourceReferenceRecord,
@@ -21,6 +22,7 @@ use crate::services::allowances::{
 };
 use crate::services::api_keys::ApiKeySummary;
 use crate::services::launch::ValidatedHttpsUrl;
+use crate::services::launch_actions::LaunchActionSummary;
 use crate::services::readiness::{
     combined_capacity, AccessRouteState, AccountReadiness, ReadinessInput,
 };
@@ -275,6 +277,7 @@ pub struct ResourceDetail {
     pub allowance_aggregates: Vec<AllowanceAggregate>,
     pub models: Vec<ResourceModelSummary>,
     pub projects: Vec<ModelProjectChoice>,
+    pub launch_actions: Vec<LaunchActionSummary>,
     pub history: Vec<ResourceHistorySummary>,
 }
 
@@ -327,6 +330,7 @@ pub struct ResourceService<'a> {
     usage: UsageRepository<'a>,
     api_keys: ApiKeysRepository<'a>,
     models: ResourceModelService<'a>,
+    launch_actions: LaunchActionsRepository<'a>,
 }
 
 impl<'a> ResourceService<'a> {
@@ -338,6 +342,7 @@ impl<'a> ResourceService<'a> {
             usage: UsageRepository::new(database),
             api_keys: ApiKeysRepository::new(database),
             models: ResourceModelService::new(database),
+            launch_actions: LaunchActionsRepository::new(database),
         }
     }
 
@@ -346,6 +351,7 @@ impl<'a> ResourceService<'a> {
         let account_records = self.accounts.list_all()?;
         let allowance_records = self.allowances.list_all()?;
         let usage_records = self.usage.list_all()?;
+        let route_presence = self.launch_actions.list_route_presence("resource")?;
         let allowances = summarize_records(
             &allowance_records,
             &usage_records,
@@ -363,7 +369,17 @@ impl<'a> ResourceService<'a> {
                 .filter(|account| account.resource_id == record.id)
                 .cloned()
                 .collect();
-            let readiness = readiness_for(record, &resource_allowances, &resource_accounts)?;
+            let access_routes = route_state_from_presence(
+                route_presence
+                    .iter()
+                    .find(|presence| presence.owner_id == record.id),
+            );
+            let readiness = readiness_for(
+                record,
+                &resource_allowances,
+                &resource_accounts,
+                access_routes,
+            )?;
             summaries.push(ResourceSummary::from_record(
                 record,
                 ResourceAllowanceListSummary::from_summaries(&resource_allowances),
@@ -403,7 +419,9 @@ impl<'a> ResourceService<'a> {
             OffsetDateTime::now_utc(),
         )?;
         let allowance_summary = ResourceAllowanceListSummary::from_summaries(&allowances);
-        let readiness = readiness_for(&resource, &allowances, &account_records)?;
+        let launch_action_records = self.launch_actions.list("resource", &resource.id)?;
+        let access_routes = route_state_from_actions(&launch_action_records);
+        let readiness = readiness_for(&resource, &allowances, &account_records, access_routes)?;
         let shared_allowances = allowances
             .iter()
             .filter(|allowance| allowance.scope == AllowanceScope::ResourceShared)
@@ -430,6 +448,10 @@ impl<'a> ResourceService<'a> {
             .collect::<Result<Vec<_>, _>>()?;
         let models = self.models.summaries_for_resource(&resource.id)?;
         let projects = self.models.project_choices()?;
+        let launch_actions = launch_action_records
+            .iter()
+            .map(LaunchActionSummary::from_record)
+            .collect::<Result<Vec<_>, _>>()?;
         let history = self
             .resources
             .list_history(&resource.id)?
@@ -447,6 +469,7 @@ impl<'a> ResourceService<'a> {
             allowance_aggregates,
             models,
             projects,
+            launch_actions,
             history,
         })
     }
@@ -638,8 +661,10 @@ impl<'a> ResourceService<'a> {
         let account_records = self.accounts.list_for_resource(&resource.id)?;
         let records = self.allowances.list_for_resource(&resource.id)?;
         let usage = self.usage.list_for_resource(&resource.id)?;
+        let launch_action_records = self.launch_actions.list("resource", &resource.id)?;
+        let access_routes = route_state_from_actions(&launch_action_records);
         let allowances = summarize_records(&records, &usage, OffsetDateTime::now_utc())?;
-        let readiness = readiness_for(resource, &allowances, &account_records)?;
+        let readiness = readiness_for(resource, &allowances, &account_records, access_routes)?;
         ResourceSummary::from_record(
             resource,
             ResourceAllowanceListSummary::from_summaries(&allowances),
@@ -778,17 +803,34 @@ fn parse_category(value: &str) -> Result<ResourceCategory, AppError> {
 fn derive_current_readiness(ownership: OwnershipStatus) -> ReadinessState {
     derive_readiness(&ReadinessInput {
         ownership,
-        access_routes: AccessRouteState::NotEvaluated,
+        access_routes: AccessRouteState::None,
         allowance_required: true,
         shared_capacity: AllowanceCapacity::Missing,
         accounts: &[],
     })
 }
 
+fn route_state_from_presence(presence: Option<&LaunchRoutePresence>) -> AccessRouteState {
+    match presence {
+        Some(presence) => {
+            AccessRouteState::from_action_counts(presence.action_count, presence.enabled_count)
+        }
+        None => AccessRouteState::None,
+    }
+}
+
+fn route_state_from_actions(actions: &[LaunchActionRecord]) -> AccessRouteState {
+    let action_count = u32::try_from(actions.len()).unwrap_or(u32::MAX);
+    let enabled_count =
+        u32::try_from(actions.iter().filter(|action| action.enabled).count()).unwrap_or(u32::MAX);
+    AccessRouteState::from_action_counts(action_count, enabled_count)
+}
+
 fn readiness_for(
     record: &ResourceRecord,
     allowances: &[AllowanceSummary],
     accounts: &[ResourceAccountRecord],
+    access_routes: AccessRouteState,
 ) -> Result<ReadinessState, AppError> {
     let ownership = parse_stored_ownership(&record.ownership_status)?;
     let shared: Vec<&AllowanceSummary> = allowances
@@ -829,7 +871,7 @@ fn readiness_for(
     }
     Ok(derive_readiness(&ReadinessInput {
         ownership,
-        access_routes: AccessRouteState::NotEvaluated,
+        access_routes,
         allowance_required: !allowances.is_empty(),
         shared_capacity,
         accounts: &account_readiness,
@@ -910,7 +952,7 @@ mod tests {
     fn m2_readiness(ownership: OwnershipStatus) -> ReadinessState {
         derive_readiness(&ReadinessInput {
             ownership,
-            access_routes: AccessRouteState::NotEvaluated,
+            access_routes: AccessRouteState::None,
             allowance_required: true,
             shared_capacity: AllowanceCapacity::Missing,
             accounts: &[],

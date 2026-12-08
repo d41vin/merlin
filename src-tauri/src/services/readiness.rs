@@ -2,15 +2,29 @@ use crate::services::allowances::AllowanceCapacity;
 use crate::services::resource_accounts::AccountStatus;
 use crate::services::resources::{OwnershipStatus, ReadinessState};
 
-/// Availability of declared access routes. M2 has no resource launch actions yet,
-/// so the command layer always passes `NotEvaluated` and owned resources remain
-/// Unknown. P4-M10 supplies the evaluated route state.
+/// Availability of declared access routes. P4-M1/P4-M2 had no resource launch
+/// actions and could not evaluate this input; P4-M10 evaluates the stored typed
+/// actions, so no unevaluated variant remains.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AccessRouteState {
-    NotEvaluated,
     None,
     Disabled,
     Enabled,
+}
+
+impl AccessRouteState {
+    /// Maps stored launch-action counts to the declared route state. An enabled
+    /// action is a declared route; actions that all exist but are disabled are a
+    /// blocked route, and a resource with no action has no declared route yet.
+    pub fn from_action_counts(action_count: u32, enabled_count: u32) -> Self {
+        if enabled_count > 0 {
+            Self::Enabled
+        } else if action_count > 0 {
+            Self::Disabled
+        } else {
+            Self::None
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -60,7 +74,7 @@ pub fn derive_readiness(input: &ReadinessInput<'_>) -> ReadinessState {
     match input.ownership {
         OwnershipStatus::Potential | OwnershipStatus::Archived => ReadinessState::Unavailable,
         OwnershipStatus::Owned => match input.access_routes {
-            AccessRouteState::NotEvaluated | AccessRouteState::None => ReadinessState::Unknown,
+            AccessRouteState::None => ReadinessState::Unknown,
             AccessRouteState::Disabled => ReadinessState::Unavailable,
             AccessRouteState::Enabled => {
                 if !input.allowance_required {
@@ -146,7 +160,6 @@ mod tests {
         )];
         for ownership in [OwnershipStatus::Potential, OwnershipStatus::Archived] {
             for routes in [
-                AccessRouteState::NotEvaluated,
                 AccessRouteState::None,
                 AccessRouteState::Disabled,
                 AccessRouteState::Enabled,
@@ -166,19 +179,17 @@ mod tests {
     }
 
     #[test]
-    fn owned_without_an_evaluated_or_declared_route_is_unknown() {
-        for routes in [AccessRouteState::NotEvaluated, AccessRouteState::None] {
-            assert_eq!(
-                derive_readiness(&input(
-                    OwnershipStatus::Owned,
-                    routes,
-                    false,
-                    AllowanceCapacity::Missing,
-                    &[]
-                )),
-                ReadinessState::Unknown
-            );
-        }
+    fn owned_without_a_declared_route_is_unknown() {
+        assert_eq!(
+            derive_readiness(&input(
+                OwnershipStatus::Owned,
+                AccessRouteState::None,
+                false,
+                AllowanceCapacity::Missing,
+                &[]
+            )),
+            ReadinessState::Unknown
+        );
         assert_eq!(
             derive_readiness(&input(
                 OwnershipStatus::Owned,
@@ -335,6 +346,26 @@ mod tests {
                 &blocked
             )),
             ReadinessState::Unavailable
+        );
+    }
+
+    #[test]
+    fn action_counts_map_to_distinct_route_states() {
+        assert_eq!(
+            AccessRouteState::from_action_counts(0, 0),
+            AccessRouteState::None
+        );
+        assert_eq!(
+            AccessRouteState::from_action_counts(2, 0),
+            AccessRouteState::Disabled
+        );
+        assert_eq!(
+            AccessRouteState::from_action_counts(2, 1),
+            AccessRouteState::Enabled
+        );
+        assert_eq!(
+            AccessRouteState::from_action_counts(1, 1),
+            AccessRouteState::Enabled
         );
     }
 
