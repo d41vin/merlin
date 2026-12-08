@@ -7,8 +7,11 @@ import {
   initialSidebarLayout,
   MAX_SIDEBAR_WIDTH,
   MIN_SIDEBAR_WIDTH,
+  navigationForCreate,
   navigationForDestination,
   navigationForResource,
+  withCreateIntentCleared,
+  type CreateIntent,
   type DestinationId,
   type NavigationState,
 } from "@/app/navigation"
@@ -54,6 +57,14 @@ export function AppShell() {
     setNavigation(navigationForResource(resourceId))
   }, [])
 
+  const requestCreate = useCallback((intent: CreateIntent) => {
+    setNavigation(navigationForCreate(intent))
+  }, [])
+
+  const clearCreateIntent = useCallback(() => {
+    setNavigation((current) => withCreateIntentCleared(current))
+  }, [])
+
   return (
     <Resizable className="merlin-shell" defaultLayout={sidebarLayout}>
       <ResizablePanel
@@ -73,11 +84,22 @@ export function AppShell() {
         <main className="merlin-shell-main" aria-labelledby={PAGE_HEADING_ID}>
           {settingsFailed ? <StatusMessage /> : null}
           {navigation.destination === "overview" ? (
-            <OverviewPage />
+            <OverviewPage
+              onCreateProject={() => requestCreate("project")}
+              onCreateResource={() => requestCreate("resource")}
+            />
           ) : navigation.destination === "projects" ? (
-            <ProjectsPage onOpenResource={openResource} />
+            <ProjectsPage
+              requestedCreateIntent={navigation.createIntent === "project"}
+              onCreateIntentHandled={clearCreateIntent}
+              onOpenResource={openResource}
+            />
           ) : (
-            <ResourcesPage requestedResourceId={navigation.selectedResourceId} />
+            <ResourcesPage
+              requestedResourceId={navigation.selectedResourceId}
+              requestedCreateIntent={navigation.createIntent === "resource"}
+              onCreateIntentHandled={clearCreateIntent}
+            />
           )}
         </main>
       </ResizablePanel>

@@ -2,23 +2,33 @@
 
 ## Now
 
-- P5-M1 — Overview read model, canonical snapshot, and attention eligibility — is implemented and
-  verified at the automated level. It adds the read-only `overview_snapshot` command, the
-  clock-injected `services/overview.rs` derivation, global bounded reads for due todos, upcoming
-  milestones, and open-conflict counts, and the `overview_db` integration target. No schema migration,
-  frontend change, provider call, watcher, timer, or write command was added.
+- P5-M2 — Overview page foundation, local date, factual summary, and quick-add — is implemented and
+  verified at the automated level. The frontend Overview replaces the Phase 1 placeholder with a typed
+  `overview_snapshot` read path, the current local date, exact summary counts, a standalone-todo dialog
+  through `todo_create`, one-shot project/resource create intents on the typed navigation, honest
+  loading/error/retry and browser-unavailable states, and an empty-database start block. No backend
+  command, schema migration, provider call, polling timer, browser storage, or new dependency was
+  added.
+- P5-M1 — Overview read model, canonical snapshot, and attention eligibility — remains verified at the
+  automated level. It adds the read-only `overview_snapshot` command, the clock-injected
+  `services/overview.rs` derivation, global bounded reads for due todos, upcoming milestones, and
+  open-conflict counts, and the `overview_db` integration target. No schema migration, frontend
+  change, provider call, watcher, timer, or write command was added.
 - Phase 4 remains complete at the automated acceptance level under D-092. Its closure evidence is
   preserved below; no Phase 5 acceptance is claimed.
 
 ## Next
 
-- P5-M2 — Overview page foundation, local date, factual summary, and quick-add
-  (`docs/PHASE-5-PLAN.md` §5). It depends on P5-M1 and replaces the frontend placeholder.
+- P5-M3 — Conditional attention items, canonical project links, and selected-project navigation
+  (`docs/PHASE-5-PLAN.md` §5). It depends on P5-M2 and extends the typed Overview snapshot and
+  navigation without recomputing eligibility in the frontend.
 
 ## Blocked
 
-- P5-M2 through P5-M7, Phase 5 automated acceptance, manual Overview acceptance, and product-owner
+- P5-M3 through P5-M7, Phase 5 automated acceptance, manual Overview acceptance, and product-owner
   acceptance have not been completed or claimed.
+- Real WebView2 Overview rendering, navigation, quick-add restart persistence, and canonical-record
+  linking remain P5-M7 closure work; they are not claimed by the Chromium mocked-IPC test.
 - Manual Windows 11 acceptance for Phases 1–4 remains pending: real
   resource/application/terminal/URL/folder launch smoke checks, packaged-installer smoke checks, real
   Credential Manager and attachment workflows, and product-owner acceptance. Automated fakes are not
@@ -28,6 +38,29 @@
 
 ## Last verified
 
+- 2026-12-09 — P5-M2 Overview page foundation, local date, factual summary, and quick-add.
+- `powershell -NoProfile -File scripts/native.ps1 pnpm format:check` exit 0: Prettier matched all files
+  and `cargo fmt --check` passed.
+- `powershell -NoProfile -File scripts/native.ps1 pnpm typecheck` exit 0.
+- `powershell -NoProfile -File scripts/native.ps1 pnpm lint` exit 0: frontend ESLint plus both Rust
+  Clippy runs with `-D warnings`.
+- `powershell -NoProfile -File scripts/native.ps1 pnpm test:frontend` exit 0: 50 files, 386 tests,
+  including the new 9-test `OverviewPage.test.tsx` and the updated AppShell/navigation tests.
+- `powershell -NoProfile -File scripts/native.ps1 pnpm test:e2e` exit 0: 10 Chromium tests, including
+  the updated product-shell honest-state test and a new mocked-IPC Overview foundation test covering
+  the local date, exact summary, quick-add via `todo_create`, one-shot project/resource create
+  dialogs, axe WCAG 2.0/2.1 A/AA, no browser storage, no external request, and no console error.
+- `powershell -NoProfile -File scripts/native.ps1 pnpm test:themes` exit 0: 74 contrast pairings for
+  1 bundled theme; 84 production source files consume registered tokens.
+- `git diff --check` exit 0.
+- P5-M2 uses only the existing `overview_snapshot`, `todo_create`, and navigation surfaces. The
+  Overview read path invokes `overview_snapshot` with the local calendar date only; focus/visibility
+  date rollover reloads once with no timer or polling; failures show a content-free error and explicit
+  Retry; zero counts render as zero and unavailable counts render as an error. No migration, new
+  setting key, theme/density behavior, browser storage, generic IPC, or fabricated data was added.
+- Manual Windows 11 Overview acceptance, real WebView2 quick-add restart persistence, real
+  launch/packaged-installer smoke checks, hosted CI, and product-owner acceptance remain pending and
+  are never inferred from these automated results.
 - 2026-12-09 — P5-M1 Overview read model, canonical snapshot, and attention eligibility.
 - `powershell -NoProfile -File scripts/native.ps1 pnpm format:check` exit 0: Prettier matched all files
   and `cargo fmt --check` passed.

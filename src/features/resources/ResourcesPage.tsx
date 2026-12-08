@@ -90,7 +90,14 @@ const PAGE_DESCRIPTION =
 export function ResourcesPage({
   store,
   requestedResourceId,
-}: { store?: ResourceStore; requestedResourceId?: string | null } = {}) {
+  requestedCreateIntent = false,
+  onCreateIntentHandled,
+}: {
+  store?: ResourceStore
+  requestedResourceId?: string | null
+  requestedCreateIntent?: boolean
+  onCreateIntentHandled?: () => void
+} = {}) {
   const [resourceStore] = useState(() => store ?? createResourceStore())
   if (resourceStore.kind === "browser-unavailable") {
     return (
@@ -103,15 +110,26 @@ export function ResourcesPage({
       </div>
     )
   }
-  return <NativeResourcesPage store={resourceStore} requestedResourceId={requestedResourceId} />
+  return (
+    <NativeResourcesPage
+      store={resourceStore}
+      requestedResourceId={requestedResourceId}
+      requestedCreateIntent={requestedCreateIntent}
+      onCreateIntentHandled={onCreateIntentHandled}
+    />
+  )
 }
 
 function NativeResourcesPage({
   store,
   requestedResourceId,
+  requestedCreateIntent,
+  onCreateIntentHandled,
 }: {
   store: ResourceStore
   requestedResourceId?: string | null
+  requestedCreateIntent: boolean
+  onCreateIntentHandled?: () => void
 }) {
   const [resources, setResources] = useState<ResourceSummary[] | null>(null)
   const [loadState, setLoadState] = useState<LoadState>("loading")
@@ -161,6 +179,12 @@ function NativeResourcesPage({
   const focusStatusOnUpdate = useRef(false)
   const focusDetailOnReady = useRef(false)
   const draftResourceId = useRef<string | null>(null)
+
+  useEffect(() => {
+    if (!requestedCreateIntent) return
+    setCreateOpen(true)
+    onCreateIntentHandled?.()
+  }, [requestedCreateIntent, onCreateIntentHandled])
 
   useEffect(() => {
     if (focusStatusOnUpdate.current) {
@@ -1067,7 +1091,10 @@ function NativeResourcesPage({
           open={createOpen}
           onOpenChange={(open) => {
             setCreateOpen(open)
-            if (!open) resetCreateForm()
+            if (!open) {
+              resetCreateForm()
+              onCreateIntentHandled?.()
+            }
           }}
           trigger={<Button type="button">New resource</Button>}
           title="New resource"

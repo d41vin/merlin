@@ -3,7 +3,8 @@ import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { SETTINGS_LOAD_FAILURE_MESSAGE } from "@/components/common/StatusMessage"
-import { OVERVIEW_UNAVAILABLE_DESCRIPTION } from "@/features/overview/OverviewPage"
+import { OVERVIEW_BROWSER_UNAVAILABLE_DESCRIPTION } from "@/features/overview/copy"
+import { formatLocalDateLabel, localCalendarDate } from "@/overview/date"
 import { PROJECTS_UNAVAILABLE_DESCRIPTION } from "@/projects/copy"
 import { RESOURCE_BROWSER_UNAVAILABLE_DESCRIPTION } from "@/resources/model"
 import { defaultApplicationSettings } from "@/settings/model"
@@ -51,7 +52,14 @@ describe("application shell", () => {
 
     expect(screen.getByRole("main", { name: "Overview" })).toBeInTheDocument()
     expect(screen.getByRole("heading", { level: 1, name: "Overview" })).toBeInTheDocument()
-    expect(screen.getByText(OVERVIEW_UNAVAILABLE_DESCRIPTION, { exact: true })).toBeInTheDocument()
+    const today = localCalendarDate()
+    expect(screen.getByText(formatLocalDateLabel(today))).toHaveAttribute("datetime", today)
+    expect(
+      screen.getByText(OVERVIEW_BROWSER_UNAVAILABLE_DESCRIPTION, { exact: true }),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/not implemented/i)).toBeNull()
+    expect(screen.queryByText("Active projects")).toBeNull()
+    expect(within(screen.getByRole("main")).queryAllByRole("button")).toHaveLength(0)
     expect(overview).toHaveAttribute("aria-current", "page")
     expect(projects).not.toHaveAttribute("aria-current")
     expect(resources).not.toHaveAttribute("aria-current")

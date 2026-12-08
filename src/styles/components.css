@@ -2835,3 +2835,62 @@
 .merlin-resource-badge[data-kind="muted"] {
   color: var(--text-tertiary);
 }
+
+.merlin-overview-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--panel-padding);
+}
+
+.merlin-overview-heading {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.merlin-overview-date {
+  margin: 0;
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: var(--tracking-metadata);
+}
+
+.merlin-overview-summary {
+  padding: var(--panel-padding) 0;
+  border-block: var(--border-width) solid var(--border-hairline);
+}
+
+.merlin-overview-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--section-padding);
+  margin: 0;
+}
+
+.merlin-overview-fact {
+  display: grid;
+  gap: 2px;
+  min-width: 8rem;
+}
+
+.merlin-overview-fact .merlin-label {
+  margin: 0;
+}
+
+.merlin-overview-count {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: 20px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.merlin-overview-start {
+  display: grid;
+  gap: var(--panel-padding);
+  max-width: 70ch;
+}

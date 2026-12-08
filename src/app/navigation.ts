@@ -4,22 +4,39 @@ export type DestinationId = (typeof DESTINATIONS)[number]
 
 export const INITIAL_DESTINATION: DestinationId = "overview"
 
+export type CreateIntent = "project" | "resource"
+
 export interface NavigationState {
   destination: DestinationId
   selectedResourceId: string | null
+  createIntent: CreateIntent | null
 }
 
 export const INITIAL_NAVIGATION: NavigationState = {
   destination: INITIAL_DESTINATION,
   selectedResourceId: null,
+  createIntent: null,
 }
 
 export function navigationForDestination(destination: DestinationId): NavigationState {
-  return { destination, selectedResourceId: null }
+  return { destination, selectedResourceId: null, createIntent: null }
 }
 
 export function navigationForResource(resourceId: string): NavigationState {
-  return { destination: "resources", selectedResourceId: resourceId }
+  return { destination: "resources", selectedResourceId: resourceId, createIntent: null }
+}
+
+export function navigationForCreate(intent: CreateIntent): NavigationState {
+  return {
+    destination: intent === "project" ? "projects" : "resources",
+    selectedResourceId: null,
+    createIntent: intent,
+  }
+}
+
+export function withCreateIntentCleared(state: NavigationState): NavigationState {
+  if (state.createIntent === null) return state
+  return { ...state, createIntent: null }
 }
 
 export const DEFAULT_SIDEBAR_WIDTH = 240

@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright"
 import { expect, test, type Locator, type Page } from "@playwright/test"
 
+import { OVERVIEW_BROWSER_UNAVAILABLE_DESCRIPTION } from "../../src/features/overview/copy"
 import { getFixture, MARKDOWN_FIXTURES } from "../../src/markdown/fixtures"
 import { PROJECTS_UNAVAILABLE_DESCRIPTION } from "../../src/projects/copy"
 import { RESOURCE_BROWSER_UNAVAILABLE_DESCRIPTION } from "../../src/resources/model"
@@ -578,6 +579,9 @@ test("product shell exposes three honest destinations with accessible navigation
   await expect(page.locator("html")).toHaveAttribute("data-density", "default")
   await expect(page.locator("html")).not.toHaveAttribute("data-force-reduced-motion")
   await expect(page.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible()
+  const main = page.getByRole("main")
+  await expect(main.locator("time")).toHaveAttribute("datetime", /^\d{4}-\d{2}-\d{2}$/)
+  await expect(main.getByText(/Today is/)).toBeVisible()
   await expect(page.getByText(/technical preflight|not a Merlin product screen/i)).toHaveCount(0)
   await expect(page.getByText("Verification boundary")).toHaveCount(0)
   await expect(page.getByTestId("control-state-proof")).toHaveCount(0)
@@ -592,15 +596,17 @@ test("product shell exposes three honest destinations with accessible navigation
     await expect(button).toBeEnabled()
   }
 
-  const main = page.getByRole("main")
   await expect(main.locator("button, table, ul, ol, a, input, select, textarea")).toHaveCount(0)
   await expect(page.getByText(/no projects yet|no resources yet/i)).toHaveCount(0)
-  await expect(page.getByRole("button", { name: /new project|add resource/i })).toHaveCount(0)
+  await expect(page.getByText("Active projects", { exact: true })).toHaveCount(0)
+  await expect(
+    page.getByRole("button", { name: /new project|add resource|add todo/i }),
+  ).toHaveCount(0)
 
   const destinations = [
     {
       name: "Overview",
-      copy: "Overview is not implemented in this build. Project summaries, resource readiness, and activity are not available yet.",
+      copy: OVERVIEW_BROWSER_UNAVAILABLE_DESCRIPTION,
     },
     {
       name: "Projects",
@@ -683,6 +689,177 @@ test("product shell exposes three honest destinations with accessible navigation
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
     .analyze()
   expect(accessibility.violations).toEqual([])
+  expect(consoleErrors).toEqual([])
+})
+
+test("overview foundation renders the local date, exact facts, and quick-add through native IPC", async ({
+  page,
+}) => {
+  const consoleErrors: string[] = []
+  page.on("console", (message) => {
+    if (message.type() === "error") consoleErrors.push(message.text())
+  })
+  const externalRequests: string[] = []
+  page.on("request", (request) => {
+    if (request.url().startsWith("https://")) externalRequests.push(request.url())
+  })
+  await page.addInitScript(() => {
+    window.localStorage.clear()
+    window.sessionStorage.clear()
+    const calls: Array<{ command: string; args: Record<string, unknown> }> = []
+    let overviewCalls = 0
+    const overviewSnapshots = [
+      {
+        summary: { activeProjectCount: 3, resourceCount: 2, attentionCount: 1 },
+        attentionItems: [],
+      },
+      {
+        summary: { activeProjectCount: 4, resourceCount: 2, attentionCount: 2 },
+        attentionItems: [],
+      },
+    ]
+    const internals = {
+      invoke: async (command: string, args: Record<string, unknown>) => {
+        calls.push({ command, args })
+        switch (command) {
+          case "settings_get":
+            return {
+              version: 1,
+              themeSlug: "merlin-dark",
+              density: "default",
+              forceReducedMotion: false,
+              usedDefaults: false,
+            }
+          case "overview_snapshot":
+            return overviewSnapshots[Math.min(overviewCalls++, overviewSnapshots.length - 1)]
+          case "todo_create":
+            return {
+              id: "todo-overview-1",
+              projectId: null,
+              title: "Write the slice tests",
+              status: "todo",
+              dueAt: null,
+              createdAt: "2026-12-09T00:00:00Z",
+              updatedAt: "2026-12-09T00:00:00Z",
+              completedAt: null,
+              description: "",
+              links: [],
+            }
+          case "projects_list":
+          case "todos_list":
+          case "resources_list":
+          case "resource_trash_list":
+            return []
+          case "docs_watch_stop":
+            return undefined
+          default:
+            throw new Error(`Unexpected native command: ${command}`)
+        }
+      },
+    }
+    ;(window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = internals
+    ;(
+      window as unknown as { __MERLIN_OVERVIEW_TEST__?: { calls: unknown } }
+    ).__MERLIN_OVERVIEW_TEST__ = { calls }
+  })
+
+  await page.goto("/")
+  const main = page.getByRole("main")
+  const expectedToday = await page.evaluate(() => {
+    const now = new Date()
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(
+      now.getDate(),
+    ).padStart(2, "0")}`
+  })
+  await expect(main.locator("time")).toHaveAttribute("datetime", expectedToday)
+  await expect(main.getByText(/Today is/)).toBeVisible()
+
+  const summary = page.getByRole("region", { name: "Overview summary" })
+  const facts = summary.locator(".merlin-overview-fact")
+  await expect(facts.nth(0)).toContainText("Active projects")
+  await expect(facts.nth(0).locator(".merlin-overview-count")).toHaveText("3")
+  await expect(facts.nth(1)).toContainText("Non-archived resources")
+  await expect(facts.nth(1).locator(".merlin-overview-count")).toHaveText("2")
+  await expect(facts.nth(2)).toContainText("Needs attention")
+  await expect(facts.nth(2).locator(".merlin-overview-count")).toHaveText("1")
+  await expect(page.getByRole("region", { name: "Start here" })).toHaveCount(0)
+
+  await tabToElement(page, page.getByRole("button", { name: "Add todo" }))
+  await expect(page.getByRole("button", { name: "Add todo" })).toBeFocused()
+  const addTodoFocusVisible = await page
+    .getByRole("button", { name: "Add todo" })
+    .evaluate((element) => element.matches(":focus-visible"))
+  expect(addTodoFocusVisible).toBe(true)
+  await page.keyboard.press("Enter")
+  const todoDialog = page.getByRole("dialog", { name: "Add todo" })
+  await expect(todoDialog).toBeVisible()
+  await todoDialog.getByRole("textbox", { name: "Title" }).fill("Write the slice tests")
+  await todoDialog.getByRole("button", { name: "Add todo" }).click()
+  await expect(page.getByRole("dialog")).toHaveCount(0)
+  await expect(page.getByText("Todo added.", { exact: true })).toBeVisible()
+  await expect(facts.nth(0).locator(".merlin-overview-count")).toHaveText("4")
+  await expect(facts.nth(2).locator(".merlin-overview-count")).toHaveText("2")
+
+  const calls = await page.evaluate(
+    () =>
+      (
+        window as unknown as {
+          __MERLIN_OVERVIEW_TEST__: {
+            calls: Array<{ command: string; args: Record<string, unknown> }>
+          }
+        }
+      ).__MERLIN_OVERVIEW_TEST__.calls,
+  )
+  expect(calls.find((call) => call.command === "todo_create")?.args).toEqual({
+    projectId: null,
+    title: "Write the slice tests",
+    description: "",
+    dueAt: null,
+  })
+  const overviewCalls = calls.filter((call) => call.command === "overview_snapshot")
+  expect(overviewCalls).toHaveLength(2)
+  expect(overviewCalls[1]?.args.today).toBe(expectedToday)
+
+  const navigation = page.getByRole("navigation", { name: "Primary navigation" })
+  await page.getByRole("button", { name: "New project" }).click()
+  const projectDialog = page.getByRole("dialog", { name: "New project" })
+  await expect(projectDialog).toBeVisible()
+  await expect(projectDialog.getByRole("textbox", { name: "Name" })).toHaveCount(1)
+  await expect(page.getByRole("dialog")).toHaveCount(1)
+  await projectDialog.getByRole("button", { name: "Close" }).click()
+  await expect(page.getByRole("dialog")).toHaveCount(0)
+  await expect(page.getByRole("heading", { level: 1, name: "Projects" })).toBeVisible()
+
+  await navigation.getByRole("button", { name: "Overview", exact: true }).click()
+  await expect(page.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible()
+  await navigation.getByRole("button", { name: "Projects", exact: true }).click()
+  await expect(page.getByRole("heading", { level: 1, name: "Projects" })).toBeVisible()
+  await expect(page.getByRole("dialog")).toHaveCount(0)
+
+  await navigation.getByRole("button", { name: "Overview", exact: true }).click()
+  await expect(page.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible()
+  await page.getByRole("button", { name: "New resource" }).click()
+  const resourceDialog = page.getByRole("dialog", { name: "New resource" })
+  await expect(resourceDialog).toBeVisible()
+  await expect(resourceDialog.getByRole("textbox", { name: "Name" })).toHaveCount(1)
+  await expect(page.getByRole("dialog")).toHaveCount(1)
+  await resourceDialog.getByRole("button", { name: "Close" }).click()
+  await expect(page.getByRole("dialog")).toHaveCount(0)
+  await expect(page.getByRole("heading", { level: 1, name: "Resources" })).toBeVisible()
+
+  await navigation.getByRole("button", { name: "Overview", exact: true }).click()
+  await expect(page.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible()
+  const accessibility = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+    .analyze()
+  expect(accessibility.violations).toEqual([])
+  expect(
+    await page.evaluate(() => ({
+      local: window.localStorage.length,
+      session: window.sessionStorage.length,
+    })),
+  ).toEqual({ local: 0, session: 0 })
+  expect(externalRequests).toEqual([])
   expect(consoleErrors).toEqual([])
 })
 

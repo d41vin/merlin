@@ -10,9 +10,11 @@ import {
   isDestinationId,
   MAX_SIDEBAR_WIDTH,
   MIN_SIDEBAR_WIDTH,
+  navigationForCreate,
   navigationForDestination,
   navigationForResource,
   SIDEBAR_RESIZE_HANDLE_WIDTH,
+  withCreateIntentCleared,
 } from "./navigation"
 
 describe("navigation model", () => {
@@ -28,7 +30,11 @@ describe("navigation model", () => {
 
   it("starts on Overview", () => {
     expect(INITIAL_DESTINATION).toBe("overview")
-    expect(INITIAL_NAVIGATION).toEqual({ destination: "overview", selectedResourceId: null })
+    expect(INITIAL_NAVIGATION).toEqual({
+      destination: "overview",
+      selectedResourceId: null,
+      createIntent: null,
+    })
   })
 
   it("keeps destination navigation separate from an optional selected resource id", () => {
@@ -36,12 +42,35 @@ describe("navigation model", () => {
       expect(navigationForDestination(destination)).toEqual({
         destination,
         selectedResourceId: null,
+        createIntent: null,
       })
     }
     expect(navigationForResource("resource-id")).toEqual({
       destination: "resources",
       selectedResourceId: "resource-id",
+      createIntent: null,
     })
+  })
+
+  it("requests a one-shot create intent on the canonical destination", () => {
+    expect(navigationForCreate("project")).toEqual({
+      destination: "projects",
+      selectedResourceId: null,
+      createIntent: "project",
+    })
+    expect(navigationForCreate("resource")).toEqual({
+      destination: "resources",
+      selectedResourceId: null,
+      createIntent: "resource",
+    })
+    expect(withCreateIntentCleared(navigationForCreate("project"))).toEqual({
+      destination: "projects",
+      selectedResourceId: null,
+      createIntent: null,
+    })
+    expect(withCreateIntentCleared(navigationForDestination("overview"))).toEqual(
+      navigationForDestination("overview"),
+    )
   })
 
   it("uses the approved 240px default sidebar width within 200–320px bounds", () => {

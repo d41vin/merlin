@@ -66,6 +66,8 @@ export function ProjectsPage({
   resourceStore,
   allocationStore,
   onOpenResource,
+  requestedCreateIntent = false,
+  onCreateIntentHandled,
 }: {
   store?: ProjectStore
   docsStore?: DocsStore
@@ -77,6 +79,8 @@ export function ProjectsPage({
   resourceStore?: ResourceStore
   allocationStore?: ResourceAllocationStore
   onOpenResource?: (resourceId: string) => void
+  requestedCreateIntent?: boolean
+  onCreateIntentHandled?: () => void
 } = {}) {
   const [projectStore] = useState(() => store ?? createProjectStore())
   if (projectStore.kind === "browser-unavailable") {
@@ -99,6 +103,8 @@ export function ProjectsPage({
       resourceStore={resourceStore}
       allocationStore={allocationStore}
       onOpenResource={onOpenResource}
+      requestedCreateIntent={requestedCreateIntent}
+      onCreateIntentHandled={onCreateIntentHandled}
     />
   )
 }
@@ -114,6 +120,8 @@ function NativeProjectsPage({
   resourceStore: providedResourceStore,
   allocationStore: providedAllocationStore,
   onOpenResource,
+  requestedCreateIntent,
+  onCreateIntentHandled,
 }: {
   store: ProjectStore
   docsStore?: DocsStore
@@ -125,6 +133,8 @@ function NativeProjectsPage({
   resourceStore?: ResourceStore
   allocationStore?: ResourceAllocationStore
   onOpenResource?: (resourceId: string) => void
+  requestedCreateIntent: boolean
+  onCreateIntentHandled?: () => void
 }) {
   const [docs] = useState(() => docsStore ?? createDocsStore())
   const [layoutStore] = useState(() => providedLayoutStore ?? createLayoutStore())
@@ -184,6 +194,12 @@ function NativeProjectsPage({
   const [workspaceFocusNonce, setWorkspaceFocusNonce] = useState(0)
   const [detailsOpen, setDetailsOpen] = useState(true)
   const detailsRef = useRef<HTMLElement | null>(null)
+
+  useEffect(() => {
+    if (!requestedCreateIntent) return
+    setCreateOpen(true)
+    onCreateIntentHandled?.()
+  }, [requestedCreateIntent, onCreateIntentHandled])
 
   const selected = projects?.find((project) => project.id === selectedId) ?? null
   const docsViewProjectId = docsView.kind === "workbench" ? null : docsView.projectId
@@ -674,7 +690,10 @@ function NativeProjectsPage({
           open={createOpen}
           onOpenChange={(open) => {
             setCreateOpen(open)
-            if (!open) setCreateError(null)
+            if (!open) {
+              setCreateError(null)
+              onCreateIntentHandled?.()
+            }
           }}
           trigger={<Button type="button">New project</Button>}
           title="New project"
