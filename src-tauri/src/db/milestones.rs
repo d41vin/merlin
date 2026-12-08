@@ -66,6 +66,27 @@ impl<'a> MilestonesRepository<'a> {
         Ok(milestones)
     }
 
+    /// Global upcoming milestones with a known target date on or before the
+    /// supplied canonical calendar date. Project archive filtering is applied
+    /// by the caller against the canonical project list.
+    pub(crate) fn list_upcoming_target_on_or_before(
+        &self,
+        cutoff_date: &str,
+    ) -> Result<Vec<MilestoneRecord>, AppError> {
+        let connection = self.database.lock()?;
+        let mut statement = connection.prepare(&format!(
+            "SELECT {MILESTONE_COLUMNS} FROM milestones \
+             WHERE status = 'upcoming' AND target_date IS NOT NULL AND target_date <= ?1 \
+             ORDER BY target_date, created_at, id"
+        ))?;
+        let rows = statement.query_map(params![cutoff_date], milestone_from_row)?;
+        let mut milestones = Vec::new();
+        for milestone in rows {
+            milestones.push(milestone?);
+        }
+        Ok(milestones)
+    }
+
     pub(crate) fn get(&self, milestone_id: &str) -> Result<Option<MilestoneRecord>, AppError> {
         validate_milestone_id(milestone_id)?;
         let connection = self.database.lock()?;

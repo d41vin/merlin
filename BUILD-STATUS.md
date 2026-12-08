@@ -2,20 +2,23 @@
 
 ## Now
 
-- Phase 5 planning gate is complete: `docs/PHASE-5-PLAN.md` was created, committed, and pushed on
-  2026-12-09. It sequences P5-M1 through P5-M7. No Phase 5 implementation slice has started.
+- P5-M1 — Overview read model, canonical snapshot, and attention eligibility — is implemented and
+  verified at the automated level. It adds the read-only `overview_snapshot` command, the
+  clock-injected `services/overview.rs` derivation, global bounded reads for due todos, upcoming
+  milestones, and open-conflict counts, and the `overview_db` integration target. No schema migration,
+  frontend change, provider call, watcher, timer, or write command was added.
 - Phase 4 remains complete at the automated acceptance level under D-092. Its closure evidence is
   preserved below; no Phase 5 acceptance is claimed.
 
 ## Next
 
-- P5-M1 — Overview read model, canonical snapshot, and attention eligibility
-  (`docs/PHASE-5-PLAN.md` §5). It is the first Phase 5 implementation slice.
+- P5-M2 — Overview page foundation, local date, factual summary, and quick-add
+  (`docs/PHASE-5-PLAN.md` §5). It depends on P5-M1 and replaces the frontend placeholder.
 
 ## Blocked
 
-- Phase 5 implementation, Phase 5 automated acceptance, manual Overview acceptance, and product-owner
-  acceptance have not started and are not claimed.
+- P5-M2 through P5-M7, Phase 5 automated acceptance, manual Overview acceptance, and product-owner
+  acceptance have not been completed or claimed.
 - Manual Windows 11 acceptance for Phases 1–4 remains pending: real
   resource/application/terminal/URL/folder launch smoke checks, packaged-installer smoke checks, real
   Credential Manager and attachment workflows, and product-owner acceptance. Automated fakes are not
@@ -25,6 +28,30 @@
 
 ## Last verified
 
+- 2026-12-09 — P5-M1 Overview read model, canonical snapshot, and attention eligibility.
+- `powershell -NoProfile -File scripts/native.ps1 pnpm format:check` exit 0: Prettier matched all files
+  and `cargo fmt --check` passed.
+- `powershell -NoProfile -File scripts/native.ps1 pnpm typecheck` exit 0.
+- `powershell -NoProfile -File scripts/native.ps1 pnpm lint` exit 0: frontend ESLint plus both Rust
+  Clippy runs with `-D warnings`.
+- `powershell -NoProfile -File scripts/native.ps1 pnpm test:rust` exit 0: 377 tests (107 unit, 270
+  integration), including 5 new `services::overview` unit tests and the new `overview_db` target.
+- `powershell -NoProfile -File scripts/native.ps1 pnpm test:rust:harness` exit 0: 380 tests (107 unit,
+  273 integration; the harness feature adds 3 `database_paths` tests).
+- `powershell -NoProfile -File scripts/native.ps1 cargo test --locked --manifest-path
+  src-tauri/Cargo.toml --test overview_db` exit 0: 5 tests (empty database, populated canonical IDs and
+  exact counts/readiness/ordering, unknown-vs-zero preservation, serialization canaries, invalid-date
+  rejection).
+- `git diff --check` exit 0.
+- The `overview_db` tests prove zero counts and no records on an empty database; canonical project and
+  resource IDs with exact counts; readiness equality with the accepted resource list; exclusion of
+  archived projects/resources, completed/cancelled records, resolved conflicts, non-error incomplete
+  sync operations, and unknown dates; and no serialization of filesystem paths, repository URLs,
+  document metadata/bodies, attachment metadata/payloads, credential references, API-key metadata,
+  activity metadata, or launch configuration. No migration was added; the existing V27 migration tip
+  is unchanged and `projects_db` still verifies 27 migrations.
+- Manual Windows 11 Overview acceptance, real launch/packaged-installer smoke checks, hosted CI, and
+  product-owner acceptance remain pending and are never inferred from these automated results.
 - 2026-12-09 — Phase 5 planning gate (documentation only; no product code changed).
 - `powershell -NoProfile -File scripts/native.ps1 pnpm format:check` exit 0: Prettier reported all
   matched files formatted and `cargo fmt --check` passed.

@@ -62,6 +62,27 @@ impl<'a> TodosRepository<'a> {
         Ok(todos)
     }
 
+    /// Global open todos with a known due date on or before the supplied
+    /// canonical calendar date. Project archive filtering is applied by the
+    /// caller against the canonical project list.
+    pub(crate) fn list_open_due_on_or_before(
+        &self,
+        cutoff_date: &str,
+    ) -> Result<Vec<TodoRecord>, AppError> {
+        let connection = self.database.lock()?;
+        let mut statement = connection.prepare(&format!(
+            "SELECT {TODO_COLUMNS} FROM todos \
+             WHERE status IN ('todo', 'in_progress') AND due_at IS NOT NULL AND due_at <= ?1 \
+             ORDER BY due_at, created_at, id"
+        ))?;
+        let rows = statement.query_map(params![cutoff_date], todo_from_row)?;
+        let mut todos = Vec::new();
+        for todo in rows {
+            todos.push(todo?);
+        }
+        Ok(todos)
+    }
+
     pub(crate) fn get(&self, todo_id: &str) -> Result<Option<TodoRecord>, AppError> {
         validate_todo_id(todo_id)?;
         let connection = self.database.lock()?;

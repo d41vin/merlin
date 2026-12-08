@@ -4,6 +4,7 @@ pub mod docs;
 pub mod launch_actions;
 pub mod layout;
 pub mod milestones;
+pub mod overview;
 pub mod projects;
 pub mod resources;
 pub mod settings;
@@ -24,6 +25,7 @@ pub use launch_actions::{
 };
 pub use layout::{preflight_get_layout, preflight_save_layout};
 pub use milestones::{milestone_create, milestone_set_status, milestone_update, milestones_list};
+pub use overview::{load_overview_snapshot, overview_snapshot};
 pub use projects::{
     docs_root_confirm, docs_root_create, docs_root_detect, docs_root_skip, project_create,
     project_get, projects_list, repository_connect,

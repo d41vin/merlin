@@ -88,6 +88,27 @@ impl<'a> SyncConflictRepository<'a> {
         Ok(conflicts)
     }
 
+    /// Exact open-conflict counts grouped by project. Resolved conflicts are
+    /// never counted and archived-project filtering is applied by the caller
+    /// against the canonical project list.
+    pub(crate) fn count_open_by_project(&self) -> Result<Vec<(String, usize)>, AppError> {
+        let connection = self.database.lock()?;
+        let mut statement = connection.prepare(
+            "SELECT project_id, count(*) FROM sync_conflicts \
+             WHERE status = 'open' GROUP BY project_id ORDER BY project_id",
+        )?;
+        let rows = statement.query_map([], |row| {
+            let count: i64 = row.get(1)?;
+            let count = usize::try_from(count).map_err(|_| rusqlite::Error::InvalidQuery)?;
+            Ok((row.get(0)?, count))
+        })?;
+        let mut counts = Vec::new();
+        for count in rows {
+            counts.push(count?);
+        }
+        Ok(counts)
+    }
+
     pub(crate) fn get_open(
         &self,
         project_id: &str,

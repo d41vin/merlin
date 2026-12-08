@@ -347,16 +347,22 @@ impl<'a> ResourceService<'a> {
     }
 
     pub fn list(&self, filters: &ResourceListFilters) -> Result<Vec<ResourceSummary>, AppError> {
+        self.list_at(filters, OffsetDateTime::now_utc())
+    }
+
+    /// Clock-injected list used by read models that must evaluate allowance
+    /// timing against one explicit instant.
+    pub(crate) fn list_at(
+        &self,
+        filters: &ResourceListFilters,
+        now: OffsetDateTime,
+    ) -> Result<Vec<ResourceSummary>, AppError> {
         let records = self.resources.list()?;
         let account_records = self.accounts.list_all()?;
         let allowance_records = self.allowances.list_all()?;
         let usage_records = self.usage.list_all()?;
         let route_presence = self.launch_actions.list_route_presence("resource")?;
-        let allowances = summarize_records(
-            &allowance_records,
-            &usage_records,
-            OffsetDateTime::now_utc(),
-        )?;
+        let allowances = summarize_records(&allowance_records, &usage_records, now)?;
         let mut summaries = Vec::with_capacity(records.len());
         for record in &records {
             let resource_allowances: Vec<AllowanceSummary> = allowances
@@ -390,6 +396,18 @@ impl<'a> ResourceService<'a> {
             .into_iter()
             .filter(|resource| resource_matches_filters(resource, filters))
             .collect())
+    }
+
+    /// Clock-injected live allowance summaries used by narrow read models that
+    /// need the accepted `expiring` flag and stored expiry dates without
+    /// loading credential or attachment surfaces.
+    pub(crate) fn list_allowance_summaries_at(
+        &self,
+        now: OffsetDateTime,
+    ) -> Result<Vec<AllowanceSummary>, AppError> {
+        let allowance_records = self.allowances.list_all()?;
+        let usage_records = self.usage.list_all()?;
+        summarize_records(&allowance_records, &usage_records, now)
     }
 
     pub fn get(&self, resource_id: &str) -> Result<ResourceDetail, AppError> {

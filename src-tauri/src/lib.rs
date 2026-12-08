@@ -43,6 +43,7 @@ pub fn run() {
             commands::settings::settings_set_theme,
             commands::settings::settings_set_density,
             commands::settings::settings_set_reduce_motion,
+            commands::overview::overview_snapshot,
             commands::projects::projects_list,
             commands::projects::project_get,
             commands::projects::project_create,
