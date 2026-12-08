@@ -2,33 +2,38 @@
 
 ## Now
 
-- Phase 4 (Resources) is complete at the automated acceptance level. P4-M1 through P4-M11 are
-  implemented, verified, committed, and pushed; D-092 and `docs/PHASE-4-PLAN.md` §10 record the
-  closure evidence.
-- P4-M11 was corrective-only. It corrected the plan's Phase 3 regression command (the listed
-  `project_lifecycle` integration target does not exist; `projects_db` carries that coverage), fixed a
-  real WCAG 2.5.3 Label-in-Name defect in the resource category filter buttons, added one integrated
-  resource-purge inventory test, and added Chromium plus optimized-WebView2 coverage for populated
-  resource workflows.
-- Every Phase 4 acceptance statement and every `docs/PHASE-4-PLAN.md` §6 row maps to passing
-  automated evidence or to an explicitly pending manual item. No Phase 2 Docs/attachment or Phase 3
-  project/activity/launch regression was accepted silently.
+- Phase 5 planning gate is complete: `docs/PHASE-5-PLAN.md` was created, committed, and pushed on
+  2026-12-09. It sequences P5-M1 through P5-M7. No Phase 5 implementation slice has started.
+- Phase 4 remains complete at the automated acceptance level under D-092. Its closure evidence is
+  preserved below; no Phase 5 acceptance is claimed.
 
 ## Next
 
-- Phase 5 planning gate — create `docs/PHASE-5-PLAN.md` from `docs/IMPLEMENTATION-PLAN.md` Phase 5 and
-  the cited specifications. Planning only; no Phase 5 implementation starts until that plan exists.
+- P5-M1 — Overview read model, canonical snapshot, and attention eligibility
+  (`docs/PHASE-5-PLAN.md` §5). It is the first Phase 5 implementation slice.
 
 ## Blocked
 
-- Manual Windows 11 acceptance is pending: real resource/application/terminal/URL/folder launch smoke
-  checks, packaged-installer smoke checks, real Credential Manager and attachment workflows, and
-  product-owner acceptance. Automated fakes are not manual acceptance.
+- Phase 5 implementation, Phase 5 automated acceptance, manual Overview acceptance, and product-owner
+  acceptance have not started and are not claimed.
+- Manual Windows 11 acceptance for Phases 1–4 remains pending: real
+  resource/application/terminal/URL/folder launch smoke checks, packaged-installer smoke checks, real
+  Credential Manager and attachment workflows, and product-owner acceptance. Automated fakes are not
+  manual acceptance.
 - Hosted CI for the pushed tip is unverified; GitHub CLI is unavailable locally.
 - The machine-wide pnpm launcher is broken; use `scripts/native.ps1` with the documented temporary shim.
 
 ## Last verified
 
+- 2026-12-09 — Phase 5 planning gate (documentation only; no product code changed).
+- `powershell -NoProfile -File scripts/native.ps1 pnpm format:check` exit 0: Prettier reported all
+  matched files formatted and `cargo fmt --check` passed.
+- Node assertion check over `docs/PHASE-5-PLAN.md` (status line, nine sections, P5-M1–P5-M7, seven
+  Build/Acceptance/Verification/Dependencies field sets, all three acceptance statements, and the key
+  gate commands) exit 0: `PHASE5_PLAN_STRUCTURE_OK`.
+- `git diff --check` exit 0.
+- No frontend, Rust, theme, browser, WebView2, or production-build gate was run for this
+  documentation-only slice; those remain the Phase 5 implementation gates.
 - 2026-12-09 — P4-M11 Phase 4 closure (corrective only).
 - `powershell -NoProfile -File scripts/native.ps1 pnpm format:check` exit 0.
 - `powershell -NoProfile -File scripts/native.ps1 pnpm typecheck` exit 0.
