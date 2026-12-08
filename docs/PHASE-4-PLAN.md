@@ -1,9 +1,10 @@
 # Phase 4 — Resources Milestone Plan
 
-Status: **Planning gate complete (2026-12-01).** No Phase 4 implementation slice has started. P4-M1 is
-the next slice. This plan sequences the Phase 4 contract in `docs/IMPLEMENTATION-PLAN.md`; it does not
-assert implementation, automated acceptance, manual acceptance, or product-owner acceptance. Manual
-Windows 11 acceptance and hosted CI remain pending and are never inferred.
+Status: **Phase 4 automated acceptance complete (2026-12-09).** P4-M1 through P4-M11 are implemented,
+verified, committed, and pushed. The complete §7 automated matrix passes, including the Phase 2 Docs and
+attachment regressions and the Phase 3 project/activity/launch regressions. Manual Windows 11 acceptance,
+real resource launch smoke checks, packaged-installer smoke checks, hosted CI, and product-owner
+acceptance remain pending and are never inferred. See §10 for the acceptance-closure evidence map.
 
 Date: 2026-12-01
 
@@ -794,7 +795,7 @@ and exits 0. Hosted CI is unverified because GitHub CLI is unavailable.
 | Real WebView2 | `powershell -NoProfile -File scripts/native.ps1 pnpm test:webview2` | Resources and existing project/workbench flows pass in a real WebView2 session. |
 | Phase 2 Docs regression | `powershell -NoProfile -File scripts/native.ps1 cargo test --locked --manifest-path src-tauri/Cargo.toml --test docs_edit --test docs_conflicts --test docs_backup --test docs_trash --test docs_reconciliation --test docs_manifest --test docs_propagation` | 74 existing Phase 2 Docs tests still pass; no recovery behavior weakened. |
 | Phase 2 attachment regression | `powershell -NoProfile -File scripts/native.ps1 cargo test --locked --manifest-path src-tauri/Cargo.toml --test docs_attachments --test attachment_envelope --test attachment_sensitive_data --test dpapi_aes_gcm --test credentials` | Encrypted attachment, secret detection, DPAPI, and Windows Credential Manager proofs pass. |
-| Phase 3 project/activity/launch regression | `powershell -NoProfile -File scripts/native.ps1 cargo test --locked --manifest-path src-tauri/Cargo.toml --test projects_db --test project_lifecycle --test layout_db --test settings_db --test todos_db --test milestones_db --test activity_db --test launch_actions_db --test launch_validation` | Existing Phase 3 behavior and activity/launch boundaries still pass. |
+| Phase 3 project/activity/launch regression | `powershell -NoProfile -File scripts/native.ps1 cargo test --locked --manifest-path src-tauri/Cargo.toml --test projects_db --test layout_db --test settings_db --test todos_db --test milestones_db --test activity_db --test launch_actions_db --test launch_validation` | Existing Phase 3 behavior and activity/launch boundaries still pass. `projects_db` is the integration target that carries project lifecycle coverage; there is no standalone `project_lifecycle` integration target. |
 | Phase 4 focused suites | `powershell -NoProfile -File scripts/native.ps1 cargo test --locked --manifest-path src-tauri/Cargo.toml --test resources_db --test resource_accounts_db --test resource_allowances_db --test resource_usage_db --test resource_credentials_db --test resource_models_db --test resource_allocations_db --test resource_lifecycle_db --test resource_attachments_db --test attachment_versions_db --test resource_launch_actions_db` | New Phase 4 repositories, derivation, purge, and security tests pass, including temporary-directory failure cases. |
 | Secret scans | Covered by the focused credential/attachment/security suites | Synthetic secret absent from SQLite, WAL, history, errors, Markdown fixtures, attachments, revisions, trash, and pending export staging. |
 | Build isolation | `powershell -NoProfile -File scripts/native.ps1 pnpm verify:build-isolation` | Production build excludes harness and proof surfaces. |
@@ -916,3 +917,73 @@ Phase 4 is complete at the automated level when:
 
 Product-owner acceptance is recorded separately. It is never inferred from code existing, from this
 plan being executed, or from automated checks passing.
+
+## 10. Acceptance closure evidence (2026-12-09)
+
+P4-M11 closed Phase 4 at the automated level. Exact commands, exit codes, counts, hashes, and sizes are
+recorded in `BUILD-STATUS.md`; every command below ran through
+`powershell -NoProfile -File scripts/native.ps1 <command>`. This section maps the acceptance statements
+and §6 rows to that evidence and records the residual manual items explicitly.
+
+### 10.1 Phase 4 acceptance (`docs/IMPLEMENTATION-PLAN.md`)
+
+| Acceptance statement | Automated evidence |
+| --- | --- |
+| No duplicate resource for different access methods | `resources_db`: `duplicate_names_are_detected_case_insensitively_without_creating_a_row`; `ResourcesPage.test.tsx`: "offers the existing resource instead of silently creating a duplicate"; `resource_launch_actions_db`: every access route is a launch action under the one resource, and `project_launch_actions_keep_their_phase_three_behavior` preserves project actions. |
+| Unknown is distinct from zero | `resource_allowances_db`: `unknown_versus_zero_and_base_status_write_rules_are_enforced`; `services::amount` fixed-point tests; `ResourcesPage.test.tsx`: Unknown-versus-Available/Unavailable and blank-remaining-Unknown tests; Chromium populated resource list asserts the Unknown badge without a fabricated value. |
+| Shared/account-specific allowances behave correctly | `resource_allowances_db`: `shared_and_override_allowances_round_trip_without_copying_or_adding_balances`; `services::allowances`: override-replaces-shared and capacity tests; `ResourcesPage.test.tsx`: shared shown once, overrides labeled, never added. |
+| Secrets never enter SQLite or logs | `resource_credentials_db`: `synthetic_key_is_absent_from_sqlite_wal_history_errors_and_markdown`; `attachment_sensitive_data`; `docs_attachments`; `resource_attachments_db`: secret refusal and no-trace import; `resource_launch_actions_db`: secret-like labels/arguments/URLs/executables rejected with content-free errors. |
+| Allocation does not imply consumption | `resource_allocations_db`: `allocation_and_removal_never_change_consumption_readiness_or_credentials`, `project_list_count_is_join_count_not_usage_and_opening_fabricates_nothing`; `resource_models_db`: associations never change readiness, allowances, usage, or activity. |
+
+### 10.2 §6 acceptance-requirement coverage
+
+| §6 requirement | Evidence |
+| --- | --- |
+| No duplicate resource for different access methods | `resources_db` duplicate-name test; frontend duplicate-offer test; `resource_launch_actions_db` one-route-per-action tests. |
+| Three fixed categories | `resources_db`: `invalid_categories_ownership_and_schema_values_are_rejected`; `services::resources`: `fixed_categories_and_ownership_values_parse_exactly`; frontend fixed-category create test. |
+| Resource listing and details | `resources_db` round-trip/list/filter tests; `ResourcesPage.test.tsx` 36 behavior tests; Chromium populated resource list test; WebView2 resource create/detail/list smoke. |
+| Multiple accounts | `resource_accounts_db`: restart, status, validation, foreign-ID tests; frontend account create/quick-edit/status test; `resource_lifecycle_db` account archive/restore/purge. |
+| Allowances and reset/expiry states | `resource_allowances_db`: scope/amount/derived-expiry/reset tests; `services::allowances` daily/weekly/monthly/fixed/rolling/custom and expiry-precedence units. |
+| Shared/account-specific allowance and override behavior | `resource_allowances_db`: shared/override round trip; `services::allowances`: override replaces and is never added; `resource_usage_db`: override never aggregated with shared. |
+| Unknown distinct from zero | `resource_lifecycle_db`: archive/trash do not zero unknown amounts; `resource_allowances_db`; `resources_db`; frontend Unknown and blank-amount tests. |
+| Readiness/availability derivation | `services::readiness` complete truth table; `resource_launch_actions_db`: `readiness_truth_table_uses_enabled_resource_routes_and_capacity`; `resources_db`: `commands_support_search_filters_and_never_report_owned_as_available`; frontend list/detail/filter assertions. |
+| Aggregation eligibility | `services::aggregation` every eligible/ineligible case; `resource_usage_db`: shared/override never aggregated; frontend aggregate provenance and excluded-member display. |
+| Manual usage records and verification timestamps | `resource_usage_db`: manual round trip, manual never verified, explicit-verification-only, reset/expiry re-evaluation; `services::usage`; frontend manual/verification tests. |
+| API-key metadata and Credential Manager integration | `resource_credentials_db` CRUD/reveal/copy/archive and summary serialization; `services::api_keys`; `credentials`: real Windows Credential Manager round trip with SQLite scan; frontend mask/reveal/hide/copy test. |
+| Credential Manager references | `credentials`: `credential_reference_parser_is_strict_and_versioned` and `windows_credential_manager_round_trip_keeps_synthetic_secret_out_of_sqlite`; `resource_credentials_db` V21 migration. |
+| Secrets never in SQLite/logs/Markdown | `resource_credentials_db` synthetic-key scan; `attachment_sensitive_data`; `docs_attachments`; `attachment_versions_db` content-free purge dumps; `resource_launch_actions_db` content-free unsafe-config errors. |
+| Models and descriptive associations | `resource_models_db` 6 tests including no readiness/allowance/usage/activity mutation; `services::resource_models`; frontend optional-model/descriptive-label test. |
+| Potential resources | `resources_db`: claim transitions the same record and history; `resource_models_db`: reward claim reuses one source balance; frontend claim test. |
+| Resource-project allocation | `resource_allocations_db` 7 tests; `ProjectResourcesPanel.test.tsx`; frontend project list allocation-count assertions. |
+| Allocation does not imply consumption | `resource_allocations_db`: allocation/removal never changes consumption, readiness, or credentials; `resource_models_db` association invariants. |
+| Archive/trash/history | `resource_lifecycle_db`: archive/restore, retention, allowance trash, allocation guard, credential ordering, history minimization, and the P4-M11 integrated purge test; frontend archive/trash/focus tests. |
+| Resource launch actions | `resource_launch_actions_db` 8 tests; `launch_validation` 5 tests; `services::launch_actions`; frontend preview/enable/disable/editor tests; real launch smoke checks remain manual/pending. |
+| Attachment storage | `resource_attachments_db` 9 tests; `docs_attachments` 9-test Phase 2 regression; `services::resource_attachments` atomic publication and export-staging units. |
+| Encrypted revisions and trash | `attachment_versions_db` 12 tests: V26, deduplicated bounded revisions, encrypted trash, quarantine blocking, retry safety, and purge inventory; frontend revision/trash controls. |
+| Shared references | `resource_attachments_db`: shared references are metadata links and removing one keeps the payload; `attachment_versions_db`: sibling-row purge and external shared-reference refusal. |
+| Export cleanup | `services::resource_attachments` staged export and failure tests; `attachment_versions_db`: failed export completion removes the partial copy and pending staging; frontend export warning/cleanup tests. |
+| Suspected-secret purge | `attachment_sensitive_data` 8 tests; `attachment_versions_db` purge of active/derivative/revision/trash/pending-export classes; `resource_attachments_db` refusal/quarantine/purge. |
+| Accessibility and keyboard operation | 376 frontend tests with keyboard/focus/name/reduced-motion assertions across resources; 9 Chromium tests including populated resource list axe and keyboard filtering; 3 real WebView2 tests including resource create/detail/list; theme contrast validation. |
+| Windows 11 Credential Manager/workflow verification | Automated Windows Credential Manager round trip and DB/WAL scan pass; real Windows 11 workflow and packaged-installer acceptance remain manual/pending. |
+| No fabricated analytics or states | `resources_db`, `resource_launch_actions_db`, `resource_allocations_db`, `resource_usage_db`, and frontend list/detail/empty/error states assert no fabricated availability, activity, usage, counts, or balances. |
+
+### 10.3 Corrective changes and residual manual items
+
+P4-M11 made corrective-only changes:
+
+- The §7 Phase 3 regression command listed a nonexistent `project_lifecycle` integration target and
+  exited 101. The command was corrected to use `projects_db`, which carries project lifecycle
+  integration coverage, with no test removed or assertion weakened.
+- A Chromium accessibility test for a populated resource list exposed a real WCAG 2.5.3
+  "Label in Name" violation in the category filter buttons: `aria-label` replaced the visible label.
+  The buttons now expose their visible label plus the count through accessible text, and the 36
+  frontend resource tests keep their existing accessible-name expectations.
+- One integrated purge test was added to `resource_lifecycle_db` to prove a single resource purge
+  accounts for credentials, accounts, allowances, usage, models, launch actions, active attachment
+  payloads, revisions, encrypted trash, pending export staging, and completed external exports.
+- Chromium and optimized-WebView2 coverage was extended to render a populated resource list and create
+  a real resource through the native IPC boundary.
+
+Explicitly pending and never inferred: manual Windows 11 acceptance, real resource/application/
+terminal/URL/folder launch smoke checks, packaged-installer smoke checks, hosted CI for the pushed tip,
+and product-owner acceptance. Automated fakes are not manual acceptance.

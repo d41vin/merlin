@@ -402,6 +402,23 @@ test("optimized harness launches packaged assets and typed SQLite IPC", async ()
     await expect(shellHandle).toBeVisible()
     await session.page.getByRole("button", { name: "Resources", exact: true }).click()
     await expect(session.page.getByRole("heading", { level: 1, name: "Resources" })).toBeVisible()
+    await session.page.getByRole("button", { name: "New resource" }).click()
+    const resourceDialog = session.page.getByRole("dialog", { name: "New resource" })
+    await resourceDialog.getByRole("textbox", { name: "Name" }).fill("WebView2 resource")
+    await resourceDialog.getByRole("button", { name: "Create resource" }).click()
+    await expect(resourceDialog).toBeHidden()
+    await expect(
+      session.page.getByRole("article", { name: "Resource detail: WebView2 resource" }),
+    ).toBeVisible()
+    await session.page.getByRole("button", { name: "Back to resources" }).click()
+    await expect(
+      session.page
+        .getByRole("list", { name: "Resources" })
+        .getByRole("button", { name: "Open WebView2 resource", exact: true }),
+    ).toBeVisible()
+    await expect(
+      session.page.getByText(/no resources yet|resources could not be loaded/i),
+    ).toHaveCount(0)
     expect(await sidebarWidth(session.page)).toBe(240)
     expect(await invokeNative<unknown>(session.page, "preflight_get_layout")).toBeNull()
     expect(await session.page.evaluate(() => window.localStorage.length)).toBe(0)

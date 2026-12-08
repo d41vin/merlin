@@ -1704,12 +1704,14 @@ function CategoryFilterButton({
       className="merlin-resource-category-filter"
       data-selected={active}
       aria-pressed={active}
-      aria-label={`${label}, ${count} ${count === 1 ? "resource" : "resources"}`}
       onClick={onClick}
     >
       {label}
       <span className="merlin-resource-filter-count" aria-hidden="true">
         {count}
+      </span>
+      <span className="merlin-visually-hidden">
+        {`, ${count} ${count === 1 ? "resource" : "resources"}`}
       </span>
     </Button>
   )

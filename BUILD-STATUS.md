@@ -2,59 +2,72 @@
 
 ## Now
 
-- P4-M10 is implemented and verified. V27 generalizes `launch_actions` from
-  project-only ownership to explicit typed `owner_type`/`owner_id` (`project` or
-  `resource`) with an `enabled` flag. Existing Phase 3 project rows migrate
-  unchanged, keep their repository-path token behavior, and no second
-  launch-action table or shell executor exists.
-- Resource actions use the existing typed `application`, `terminal`, `url`, and
-  `folder` kinds. Executables take a structured literal argument array; resource
-  actions reject the repository-path token, shell/script hosts, and secret-like
-  labels, arguments, URLs, executables, and directories with content-free errors.
-- Resource detail exposes create/edit/enable/disable/delete plus an explicit
-  executable-and-arguments preview before execution. Launching a resource uses
-  the existing system opener/process boundaries and injected fakes in tests; it
-  creates no project activity, usage, consumption, balance change, verification
-  timestamp, or readiness change.
-- Readiness is now fully wired: enabled resource launch actions supply the
-  access-route input to the existing P4-M2 derivation. The transitional
-  `NotEvaluated` state is removed. No route or Unknown/Stale data stays Unknown;
-  disabled routes, expiry, archived/blocked states, and potential ownership stay
-  Unavailable; an enabled route with no allowance requirement or known
-  Verified/Expected shared or Active-account capacity is Available. The truth
-  table drives list, detail, filters, and summaries.
-- Resource purge inventory now includes the resource's launch actions in the same
-  transactional metadata finalization as attachments.
+- Phase 4 (Resources) is complete at the automated acceptance level. P4-M1 through P4-M11 are
+  implemented, verified, committed, and pushed; D-092 and `docs/PHASE-4-PLAN.md` §10 record the
+  closure evidence.
+- P4-M11 was corrective-only. It corrected the plan's Phase 3 regression command (the listed
+  `project_lifecycle` integration target does not exist; `projects_db` carries that coverage), fixed a
+  real WCAG 2.5.3 Label-in-Name defect in the resource category filter buttons, added one integrated
+  resource-purge inventory test, and added Chromium plus optimized-WebView2 coverage for populated
+  resource workflows.
+- Every Phase 4 acceptance statement and every `docs/PHASE-4-PLAN.md` §6 row maps to passing
+  automated evidence or to an explicitly pending manual item. No Phase 2 Docs/attachment or Phase 3
+  project/activity/launch regression was accepted silently.
 
 ## Next
 
-- Phase 4 P4-M11 — Phase 4 acceptance, regression, accessibility, and Windows
-  closure (corrective only).
+- Phase 5 planning gate — create `docs/PHASE-5-PLAN.md` from `docs/IMPLEMENTATION-PLAN.md` Phase 5 and
+  the cited specifications. Planning only; no Phase 5 implementation starts until that plan exists.
 
 ## Blocked
 
-- Manual Windows 11 acceptance remains pending: real resource launch smoke checks,
-  packaged-installer smoke checks, and the real Credential Manager/attachment
-  workflows. Automated tests use injected fakes and are not manual acceptance.
+- Manual Windows 11 acceptance is pending: real resource/application/terminal/URL/folder launch smoke
+  checks, packaged-installer smoke checks, real Credential Manager and attachment workflows, and
+  product-owner acceptance. Automated fakes are not manual acceptance.
 - Hosted CI for the pushed tip is unverified; GitHub CLI is unavailable locally.
-- The machine-wide pnpm launcher is broken; use `scripts/native.ps1` with the
-  documented temporary shim.
+- The machine-wide pnpm launcher is broken; use `scripts/native.ps1` with the documented temporary shim.
 
 ## Last verified
 
-- 2026-12-08 — P4-M10 resource launch actions and final readiness wiring (V27).
+- 2026-12-09 — P4-M11 Phase 4 closure (corrective only).
 - `powershell -NoProfile -File scripts/native.ps1 pnpm format:check` exit 0.
 - `powershell -NoProfile -File scripts/native.ps1 pnpm typecheck` exit 0.
 - `powershell -NoProfile -File scripts/native.ps1 pnpm lint` exit 0 (ESLint and both Clippy runs).
-- `powershell -NoProfile -File scripts/native.ps1 pnpm test:frontend` exit 0: 49 files,
-  376 tests.
-- `powershell -NoProfile -File scripts/native.ps1 pnpm test:rust` exit 0: 366 tests
-  (102 unit, 264 integration), including 8 new `resource_launch_actions_db` tests.
-- `powershell -NoProfile -File scripts/native.ps1 pnpm test:rust:harness` exit 0: 369
-  tests (102 unit, 267 integration).
-- `powershell -NoProfile -File scripts/native.ps1 cargo test --locked --manifest-path
-  src-tauri/Cargo.toml --test launch_actions_db --test launch_validation` exit 0: 14
-  Phase 3 launch regression tests.
+- `powershell -NoProfile -File scripts/native.ps1 pnpm test:frontend` exit 0: 49 files, 376 tests.
+- `powershell -NoProfile -File scripts/native.ps1 pnpm test:rust` exit 0: 367 tests (102 unit, 265
+  integration), including the new `final_integrated_purge_removes_every_managed_class` test.
+- `powershell -NoProfile -File scripts/native.ps1 pnpm test:rust:harness` exit 0: 370 tests (102 unit,
+  268 integration).
+- `powershell -NoProfile -File scripts/native.ps1 pnpm test:themes` exit 0: 74 contrast pairings for
+  1 bundled theme; 80 production source files consume registered tokens.
+- `powershell -NoProfile -File scripts/native.ps1 pnpm test:e2e` exit 0: 9 Chromium tests, including
+  the new populated resource list keyboard/filter/axe test.
+- `powershell -NoProfile -File scripts/native.ps1 pnpm build:test-harness` exit 0: optimized harness
+  SHA-256 `F6E43521CD0AC96FEE8DCA91552C8E4091F210978AF5303CDAD0BCA49DCA6D16`.
+- `powershell -NoProfile -File scripts/native.ps1 pnpm test:webview2` exit 0: 3 real WebView2 tests,
+  including resource create/detail/list through the native IPC boundary.
+- Phase 2 Docs regression command exit 0: 74 tests across `docs_edit`, `docs_conflicts`, `docs_backup`,
+  `docs_trash`, `docs_reconciliation`, `docs_manifest`, and `docs_propagation`.
+- Phase 2 attachment regression command exit 0: 25 tests across `docs_attachments`,
+  `attachment_envelope`, `attachment_sensitive_data`, `dpapi_aes_gcm`, and `credentials`.
+- Phase 3 project/activity/launch regression exit 0: 64 tests across `projects_db`, `layout_db`,
+  `settings_db`, `todos_db`, `milestones_db`, `activity_db`, `launch_actions_db`, and
+  `launch_validation`. The plan's original command listed a nonexistent `project_lifecycle` target and
+  exited 101; it was corrected to `projects_db`, which carries project lifecycle integration coverage.
+  No test was removed or assertion weakened.
+- Phase 4 focused suites exit 0: 85 tests across `resources_db`, `resource_accounts_db`,
+  `resource_allowances_db`, `resource_usage_db`, `resource_credentials_db`, `resource_models_db`,
+  `resource_allocations_db`, `resource_lifecycle_db`, `resource_attachments_db`,
+  `attachment_versions_db`, and `resource_launch_actions_db`.
+- `powershell -NoProfile -File scripts/native.ps1 pnpm verify:build-isolation` exit 0: 7 checks against
+  the final production and optimized-harness executables (the pre-build run skipped the two executable
+  checks because the production executable did not yet exist; the final post-build run passed all 7).
+- `powershell -NoProfile -File scripts/native.ps1 pnpm tauri build --features
+  custom-protocol,production --no-binary-patching` exit 0: production executable
+  `D576BC9FC910F338EA3B24384DC9609439601EE4D1284357A6B5984758269991` (16,455,168 bytes); NSIS installer
+  `DF81BA24A1E202EEBEF42D151601A9934F7028016F0FE948F56C520470C45756` (4,268,774 bytes).
+- `powershell -NoProfile -File scripts/native.ps1 pnpm verify:production-boundary` exit 0: 8 gates,
+  production executable and installer hashes above, optimized harness hash above.
 - `git diff --check` exit 0.
-- Manual Windows 11 acceptance, real resource launch smoke checks, packaged-installer
-  smoke checks, and hosted CI remain pending and are never inferred.
+- Manual Windows 11 acceptance, real resource launch smoke checks, packaged-installer smoke checks,
+  hosted CI, and product-owner acceptance remain pending and are never inferred.

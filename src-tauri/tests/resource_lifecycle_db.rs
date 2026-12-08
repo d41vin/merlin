@@ -1,7 +1,9 @@
-use std::path::Path;
+use std::fs;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
+use merlin::commands::launch_actions::create_resource_launch_action;
 use merlin::commands::resources::{
     allocate_resource, archive_resource, archive_resource_account, create_resource,
     create_resource_account, create_resource_allowance, create_resource_model, get_resource,
@@ -15,8 +17,12 @@ use merlin::security::credentials::{
     delete_production_secret, get_production_secret, set_production_secret, CredentialReference,
 };
 use merlin::services::allowances::{AllowanceCreateInput, AllowanceStatus, AllowanceUpdateInput};
+use merlin::services::launch_actions::LaunchActionInput;
 use merlin::services::projects::ProjectService;
 use merlin::services::resource_accounts::{AccountStatus, ResourceAccountCreateInput};
+use merlin::services::resource_attachments::{
+    ResourceAttachmentImportOutcome, ResourceAttachmentService,
+};
 use merlin::services::resource_lifecycle::{
     CredentialDeleter, ResourceLifecycleService, TrashEntryKind,
 };
@@ -1026,4 +1032,223 @@ fn insert_api_key(database: &AppDatabase, resource_id: &str, account_id: &str, r
             ],
         )
         .expect("insert api key metadata");
+}
+
+fn import_attachment(
+    service: &ResourceAttachmentService<'_>,
+    resource_id: &str,
+    account_id: Option<&str>,
+    source: &Path,
+    display_name: &str,
+) -> String {
+    match service
+        .import(
+            resource_id,
+            account_id,
+            source.to_str().expect("source path"),
+            Some(display_name),
+            true,
+        )
+        .expect("import resource attachment")
+    {
+        ResourceAttachmentImportOutcome::Imported { attachment, .. } => attachment.id,
+        ResourceAttachmentImportOutcome::Refused { findings, reasons } => {
+            panic!("unexpected refusal: {findings:?} {reasons:?}")
+        }
+    }
+}
+
+fn resource_store_files(database: &AppDatabase, resource_id: &str) -> Vec<PathBuf> {
+    let directory = database
+        .data_directory()
+        .join("resource-store")
+        .join(resource_id)
+        .join("attachments");
+    if !directory.is_dir() {
+        return Vec::new();
+    }
+    fs::read_dir(directory)
+        .expect("read resource store")
+        .map(|entry| entry.expect("resource store entry").path())
+        .filter(|path| path.is_file())
+        .collect()
+}
+
+/// P4-M11 closure: one resource purge after the final attachment and launch-action
+/// integration must account for every managed class in a single retry-safe path.
+#[test]
+fn final_integrated_purge_removes_every_managed_class() {
+    let directory = tempfile::tempdir().expect("temporary data directory");
+    let database = open_database(directory.path());
+    let resource = create(&database, "Full inventory resource");
+    let account = create_resource_account(
+        &database,
+        &resource.id,
+        &account_input("Inventory account", "active"),
+    )
+    .expect("create account");
+    let allowance = create_resource_allowance(
+        &database,
+        &resource.id,
+        &allowance_input("Inventory quota", None),
+    )
+    .expect("create allowance");
+    record_resource_usage(&database, &resource.id, &allowance.id, &usage_input("4"))
+        .expect("record usage");
+    create_resource_model(
+        &database,
+        &resource.id,
+        &ResourceModelCreateInput {
+            name: "Inventory model".to_owned(),
+            description: String::new(),
+            pricing_note: String::new(),
+            active: true,
+        },
+    )
+    .expect("create model");
+
+    let action = LaunchActionInput {
+        name: "Inventory action".to_owned(),
+        action_kind: "url".to_owned(),
+        executable_path: None,
+        arguments: Vec::new(),
+        working_directory: None,
+        url: Some("https://example.com/inventory".to_owned()),
+        folder_path: None,
+    };
+    create_resource_launch_action(&database, &resource.id, &action).expect("create launch action");
+
+    let service = ResourceAttachmentService::new(&database);
+    let active_bytes = b"inventory-active-payload-bytes".to_vec();
+    let revision_bytes = b"inventory-revision-payload-bytes".to_vec();
+    let trashed_bytes = b"inventory-trashed-payload-bytes".to_vec();
+    let active_source = directory.path().join("active.txt");
+    fs::write(&active_source, &active_bytes).expect("write active source");
+    let revision_source = directory.path().join("revision.txt");
+    fs::write(&revision_source, &revision_bytes).expect("write revision source");
+    let trashed_source = directory.path().join("trashed.txt");
+    fs::write(&trashed_source, &trashed_bytes).expect("write trashed source");
+
+    let active_attachment = import_attachment(
+        &service,
+        &resource.id,
+        Some(&account.id),
+        &active_source,
+        "Active evidence",
+    );
+    service
+        .replace(
+            &resource.id,
+            Some(&account.id),
+            &active_attachment,
+            revision_source.to_str().expect("revision source path"),
+            true,
+        )
+        .expect("create encrypted revision");
+    let export_directory = directory.path().join("inventory-exports");
+    fs::create_dir(&export_directory).expect("create export directory");
+    let export = service
+        .export(
+            &resource.id,
+            Some(&account.id),
+            &active_attachment,
+            export_directory.to_str().expect("export path"),
+        )
+        .expect("export completed copy");
+
+    let trashed_attachment = import_attachment(
+        &service,
+        &resource.id,
+        None,
+        &trashed_source,
+        "Trashed evidence",
+    );
+    service
+        .trash(&resource.id, None, &trashed_attachment, true)
+        .expect("move attachment to encrypted trash");
+
+    let staging_directory = directory.path().join("inventory-pending");
+    fs::create_dir(&staging_directory).expect("create staging directory");
+    let staging_path =
+        staging_directory.join(format!(".merlin-export-{}.part", uuid::Uuid::new_v4()));
+    fs::write(&staging_path, b"pending export staging bytes").expect("write pending staging");
+    {
+        let connection = Connection::open(database.file_path()).expect("inspect database");
+        connection
+            .execute(
+                "INSERT INTO attachment_exports (\
+                    id, attachment_id, status, staging_path, export_path, content_hash, created_at\
+                 ) VALUES (?1, ?2, 'pending', ?3, ?4, 'abcd', '2026-12-08T00:00:00Z')",
+                params![
+                    uuid::Uuid::new_v4().to_string(),
+                    active_attachment,
+                    staging_path.to_string_lossy(),
+                    export_directory
+                        .join("pending-never-completed.txt")
+                        .to_string_lossy()
+                ],
+            )
+            .expect("insert pending export row");
+    }
+
+    let reference = CredentialReference::new_production();
+    insert_api_key(&database, &resource.id, &account.id, reference.as_str());
+
+    archive_resource(&database, &resource.id, None).expect("archive resource");
+    backdate_resource(&database, &resource.id, &days_ago(31));
+
+    let fake = Arc::new(FlakyDeleter::default());
+    let lifecycle = ResourceLifecycleService::with_credential_deleter(&database, fake.clone());
+    let result = lifecycle
+        .purge_resource(&resource.id, true)
+        .expect("purge every managed class");
+
+    assert_eq!(result.counts.credentials, 1);
+    assert_eq!(result.counts.accounts, 1);
+    assert_eq!(result.counts.allowances, 1);
+    assert_eq!(result.counts.usage_records, 1);
+    assert_eq!(result.counts.models, 1);
+    assert_eq!(result.counts.launch_actions, 1);
+    assert_eq!(result.counts.attachments, 2);
+    assert_eq!(result.counts.attachment_revisions, 1);
+    assert_eq!(result.counts.attachment_trash, 1);
+    assert_eq!(result.counts.attachment_pending_exports, 1);
+    assert_eq!(result.counts.attachment_external_exports, 1);
+    assert!(result.counts.history_events > 0);
+    assert_eq!(result.external_locations, vec![export.export_path.clone()]);
+    assert_eq!(fake.attempts.lock().expect("attempts").len(), 1);
+
+    assert!(
+        !staging_path.exists(),
+        "pending export staging plaintext must be removed"
+    );
+    assert_eq!(
+        fs::read(&export.export_path).expect("completed external export remains"),
+        revision_bytes,
+        "completed external exports are reported, never recalled"
+    );
+    assert!(
+        resource_store_files(&database, &resource.id).is_empty(),
+        "every managed resource attachment file must be removed"
+    );
+    for table in [
+        "resources",
+        "resource_accounts",
+        "allowances",
+        "usage_records",
+        "resource_models",
+        "launch_actions",
+        "attachments",
+        "attachment_revisions",
+        "attachment_trash",
+        "attachment_exports",
+        "api_keys",
+        "resource_history_events",
+    ] {
+        assert_eq!(
+            scalar_count(&database, &format!("SELECT count(*) FROM {table}")),
+            0,
+            "{table} must be empty after the integrated purge"
+        );
+    }
 }

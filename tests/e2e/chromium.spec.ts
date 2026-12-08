@@ -686,6 +686,125 @@ test("product shell exposes three honest destinations with accessible navigation
   expect(consoleErrors).toEqual([])
 })
 
+test("populated resource list filters by keyboard and passes accessibility checks", async ({
+  page,
+}) => {
+  const consoleErrors: string[] = []
+  page.on("console", (message) => {
+    if (message.type() === "error") consoleErrors.push(message.text())
+  })
+  const externalRequests: string[] = []
+  page.on("request", (request) => {
+    if (request.url().startsWith("https://")) externalRequests.push(request.url())
+  })
+  await page.addInitScript(() => {
+    window.localStorage.clear()
+    window.sessionStorage.clear()
+    const timestamp = "2026-12-08T00:00:00Z"
+    const resources = [
+      {
+        id: "resource-openai",
+        name: "OpenAI API",
+        description: "API access",
+        category: "llm_api",
+        ownership: "owned",
+        readiness: "unknown",
+        allowanceSummary: {
+          sharedCount: 1,
+          accountSpecificCount: 0,
+          statuses: ["unknown"],
+          expiring: false,
+        },
+        productInfo: "",
+        sourceUrl: null,
+        claimedAt: null,
+        archivedAt: null,
+        archiveReason: null,
+        statusBeforeArchive: null,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      },
+      {
+        id: "resource-tool",
+        name: "Developer tool",
+        description: "",
+        category: "other_developer",
+        ownership: "potential",
+        readiness: "unknown",
+        allowanceSummary: null,
+        productInfo: "",
+        sourceUrl: "https://example.com/tool",
+        claimedAt: null,
+        archivedAt: null,
+        archiveReason: null,
+        statusBeforeArchive: null,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      },
+    ]
+    const internals = {
+      invoke: async (command: string) => {
+        switch (command) {
+          case "settings_get":
+            return {
+              version: 1,
+              themeSlug: "merlin-dark",
+              density: "default",
+              forceReducedMotion: false,
+              usedDefaults: false,
+            }
+          case "resources_list":
+            return resources
+          case "resource_trash_list":
+            return []
+          default:
+            throw new Error(`Unexpected native command: ${command}`)
+        }
+      },
+    }
+    ;(window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = internals
+  })
+
+  await page.goto("/")
+  const navigation = page.getByRole("navigation", { name: "Primary navigation" })
+  await tabToElement(page, navigation.getByRole("button", { name: "Resources", exact: true }))
+  await page.keyboard.press("Enter")
+  await expect(page.getByRole("heading", { level: 1, name: "Resources" })).toBeVisible()
+
+  const list = page.getByRole("list", { name: "Resources" })
+  await expect(list.getByRole("listitem")).toHaveCount(2)
+  await expect(list.getByRole("button", { name: "Open OpenAI API", exact: true })).toBeVisible()
+  await expect(list.getByRole("button", { name: "Open Developer tool", exact: true })).toBeVisible()
+  await expect(list.getByText("Unknown", { exact: true }).first()).toBeVisible()
+  await expect(page.getByText(/no resources yet/i)).toHaveCount(0)
+
+  const search = page.getByRole("searchbox", { name: "Search resources" })
+  await search.focus()
+  await page.keyboard.type("openai")
+  await expect(list.getByRole("listitem")).toHaveCount(1)
+  await expect(list.getByRole("button", { name: "Open OpenAI API", exact: true })).toBeVisible()
+  await page.keyboard.press("Control+A")
+  await page.keyboard.press("Backspace")
+  await expect(list.getByRole("listitem")).toHaveCount(2)
+
+  const ownership = page.getByLabel("Filter by ownership")
+  await ownership.focus()
+  await page.keyboard.press("ArrowDown")
+  await expect(ownership).toHaveValue("potential")
+  await expect(list.getByRole("listitem")).toHaveCount(1)
+  await expect(list.getByRole("button", { name: "Open Developer tool", exact: true })).toBeVisible()
+  await page.keyboard.press("ArrowUp")
+  await expect(ownership).toHaveValue("all")
+  await expect(list.getByRole("listitem")).toHaveCount(2)
+
+  const accessibility = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+    .analyze()
+  expect(accessibility.violations).toEqual([])
+  expect(externalRequests).toEqual([])
+  expect(consoleErrors).toEqual([])
+})
+
 test("sidebar resizes by pointer and keyboard within session bounds and resets on reload", async ({
   page,
 }) => {
